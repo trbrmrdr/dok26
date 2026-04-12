@@ -59,33 +59,34 @@ abstract class BaseScreen extends StatelessWidget {
         child: SafeArea(
           child: LayoutBuilder(
             builder: (context, viewport) {
-              final isFullBleed =
-                  viewport.maxWidth <= AppTokens.breakpointFullBleed;
-              final isDesktop =
+              final showPreviewChrome =
                   viewport.maxWidth >= AppTokens.breakpointDesktop;
               final outerPadding = EdgeInsets.symmetric(
-                horizontal: isFullBleed ? 0 : (isDesktop ? 28 : 18),
-                vertical: isFullBleed ? 0 : (isDesktop ? 36 : 24),
+                horizontal: showPreviewChrome ? 28 : 0,
+                vertical: showPreviewChrome ? 36 : 0,
               );
-              final shellWidth = isFullBleed
-                  ? viewport.maxWidth
-                  : math
+              final shellWidth = showPreviewChrome
+                  ? math
                       .min(
                         viewport.maxWidth - outerPadding.horizontal,
-                        isDesktop
-                            ? AppTokens.phoneWidthWide
-                            : AppTokens.phoneWidth,
+                        AppTokens.phoneWidthWide,
                       )
-                      .toDouble();
-              final shellHeight = isFullBleed
-                  ? viewport.maxHeight
-                  : math
+                      .toDouble()
+                  : viewport.maxWidth;
+              final shellHeight = showPreviewChrome
+                  ? math
                       .max(
                         680.0,
                         viewport.maxHeight - outerPadding.vertical,
                       )
-                      .toDouble();
-              final phoneRadius = isFullBleed ? 0.0 : AppTokens.radiusPhone;
+                      .toDouble()
+                  : viewport.maxHeight;
+              final phoneRadius =
+                  showPreviewChrome ? AppTokens.radiusPhone : 0.0;
+              final bodyHorizontalPadding = showPreviewChrome ? 14.0 : 18.0;
+              final headerHorizontalPadding = showPreviewChrome ? 10.0 : 0.0;
+              final bodyTopPadding = showPreviewChrome ? 4.0 : 10.0;
+              final bodyBottomPadding = showPreviewChrome ? 0.0 : 12.0;
 
               return Stack(
                 children: <Widget>[
@@ -113,17 +114,17 @@ abstract class BaseScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(phoneRadius),
                             border: Border.all(
                               color: Colors.white.withOpacity(0.75),
-                              width: isFullBleed ? 0 : 1,
+                              width: showPreviewChrome ? 1 : 0,
                             ),
-                            boxShadow: isFullBleed
-                                ? const <BoxShadow>[]
-                                : const <BoxShadow>[
+                            boxShadow: showPreviewChrome
+                                ? const <BoxShadow>[
                                     BoxShadow(
                                       color: Color(0x2E2F2923),
                                       blurRadius: 72,
                                       offset: Offset(0, 28),
                                     ),
-                                  ],
+                                  ]
+                                : const <BoxShadow>[],
                           ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(phoneRadius),
@@ -131,63 +132,76 @@ abstract class BaseScreen extends StatelessWidget {
                               color: Colors.transparent,
                               child: Column(
                                 children: <Widget>[
-                                  Container(
-                                    width: 124,
-                                    height: 30,
-                                    margin: const EdgeInsets.only(top: 10),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF1A1E21),
-                                      borderRadius: BorderRadius.circular(999),
+                                  if (showPreviewChrome) ...<Widget>[
+                                    Container(
+                                      width: 124,
+                                      height: 30,
+                                      margin: const EdgeInsets.only(top: 10),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF1A1E21),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
                                     ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        22, 16, 22, 10),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: <Widget>[
-                                        const Text(
-                                          '9:41',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: 0.5,
-                                            color: Color(0xB8172229),
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          22, 16, 22, 10),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: <Widget>[
+                                          const Text(
+                                            '9:41',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.5,
+                                              color: Color(0xB8172229),
+                                            ),
                                           ),
-                                        ),
-                                        Row(
-                                          children: List<Widget>.generate(
-                                            3,
-                                            (index) => Container(
-                                              width: index == 0
-                                                  ? 8
-                                                  : index == 1
-                                                      ? 15
-                                                      : 22,
-                                              height: index == 2 ? 10 : 8,
-                                              margin: const EdgeInsets.only(
-                                                  left: 6),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xB8172229),
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
+                                          Row(
+                                            children: List<Widget>.generate(
+                                              3,
+                                              (index) => Container(
+                                                width: index == 0
+                                                    ? 8
+                                                    : index == 1
+                                                        ? 15
+                                                        : 22,
+                                                height: index == 2 ? 10 : 8,
+                                                margin: const EdgeInsets.only(
+                                                    left: 6),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xB8172229),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          999),
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                   Expanded(
                                     child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          14, 4, 14, 0),
+                                      padding: EdgeInsets.fromLTRB(
+                                        bodyHorizontalPadding,
+                                        bodyTopPadding,
+                                        bodyHorizontalPadding,
+                                        bodyBottomPadding,
+                                      ),
                                       child: Column(
                                         children: <Widget>[
                                           Padding(
-                                            padding: const EdgeInsets.fromLTRB(
-                                                10, 18, 10, 12),
+                                            padding: EdgeInsets.fromLTRB(
+                                              headerHorizontalPadding,
+                                              18,
+                                              headerHorizontalPadding,
+                                              12,
+                                            ),
                                             child: Column(
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
@@ -341,9 +355,12 @@ abstract class BaseScreen extends StatelessWidget {
                                           ],
                                           Expanded(
                                             child: SingleChildScrollView(
-                                              padding:
-                                                  const EdgeInsets.fromLTRB(
-                                                      10, 0, 10, 18),
+                                              padding: EdgeInsets.fromLTRB(
+                                                showPreviewChrome ? 10 : 0,
+                                                0,
+                                                showPreviewChrome ? 10 : 0,
+                                                18,
+                                              ),
                                               child: buildBody(
                                                   context, controller),
                                             ),
