@@ -7,7 +7,7 @@ const CopyWebpackPlugin = require("copy-webpack-plugin");
 module.exports = (env, argv) => {
   const isDev = argv.mode === "development";
   const buildDate = new Date().toISOString().replace(/[:.]/g, "-");
-  const devPort = Number(process.env.PORT || 3002);
+  const devPort = Number(process.env.PORT ||3047);
 
   return {
     entry: {
@@ -121,7 +121,7 @@ module.exports = (env, argv) => {
             from: path.resolve(__dirname, "src/assets"),
             to: "assets",
             globOptions: {
-              ignore: ["*.DS_Store"],
+              ignore: ["*.DS_Store", "**/tilda/**"],
             },
             noErrorOnMissing: true,
           },

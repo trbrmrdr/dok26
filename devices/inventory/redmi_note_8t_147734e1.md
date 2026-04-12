@@ -13,37 +13,49 @@
 
 - `adb root` не работает:
   `adbd cannot run as root in production builds`
+- `su` root работает:
+  `uid=0(root) gid=0(root) context=u:r:magisk:s0`
 - companion app часов установлено:
   `com.yingsheng.hayloufun`
 - launcher activity:
   `com.liesheng.hayloufun.SplashActivity`
 - app держит BLE/GATT соединение с устройством:
   `20:1B:88:F8:99:F4`
+- точная модель часов уже найдена локально:
+  `HAYLOU RT`
+- project/model code из MMKV:
+  `LS05s`
+- firmware из shared prefs:
+  `V21.01.004.2.1.1.3.51`
 - в `dumpsys bluetooth_manager` видно:
   - LE scan от `com.yingsheng.hayloufun`
   - GATT client connection от `com.yingsheng.hayloufun`
 - на самом телефоне нет локального сенсора heart rate;
   значит пульс не рождается на телефоне и должен приходить с часов.
+- внутренние данные app уже доступны под root:
+  - `shared_prefs`
+  - `MMKV`
+  - `Room/SQLite`
 
 ## Interpretation
 
 Текущая наиболее вероятная схема:
 
-`Haylou watch -> BLE -> Haylou Fun app -> локальная база/кэш app -> vendor API и/или app UI`
+`HAYLOU RT / LS05s -> BLE -> Haylou Fun app -> shared_prefs/MMKV/SQLite -> Health Connect и/или vendor API -> app UI`
 
 Это значит:
 
 - читать пульс из web напрямую нельзя;
 - первая точка исследования: `Haylou Fun`;
-- дальше нужно понять:
-  - хранит ли app данные локально;
-  - пишет ли что-то в Android health layer;
-  - можно ли снимать данные через логкат/сетевой трафик/локальные файлы.
+- дальше нужно разворачивать уже не "поиск", а регулярный pipeline съёма:
+  - root pull внутреннего состояния app;
+  - live logcat;
+  - BLE HCI snoop;
+  - сетевой capture при sync.
 
 ## Next Checks
 
-1. Открыть `Haylou Fun` и снять `adb_watch_logcat.sh`.
-2. Проверить, меняется ли GATT activity при открытии карточки пульса.
-3. Проверить сетевые запросы app во время sync.
-4. Понять, есть ли локальные экспортируемые файлы/базы без root.
-
+1. Открыть `Haylou Fun` и снять `scripts/adb_watch_logcat.sh 147734e1`.
+2. Снять root dump через `scripts/adb_haylou_root_pull.sh 147734e1 <out_dir>`.
+3. Включить Bluetooth snoop через `scripts/adb_bt_hci_snoop.sh 147734e1 enable`.
+4. Повторить измерение пульса/сон/SpO2 и заново снять базу для сравнения.

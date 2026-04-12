@@ -4,9 +4,10 @@ set -euo pipefail
 SERIAL="${1:-}"
 OUT_DIR="${2:-}"
 PACKAGE="${3:-com.yingsheng.hayloufun}"
+WATCH_MAC="${4:-}"
 
 if [[ -z "${SERIAL}" ]]; then
-  echo "Usage: $0 <serial> [out_dir] [package]" >&2
+  echo "Usage: $0 <serial> [out_dir] [package] [watch_mac]" >&2
   exit 1
 fi
 
@@ -15,6 +16,11 @@ if [[ -z "${OUT_DIR}" ]]; then
 fi
 
 mkdir -p "${OUT_DIR}"
+
+BT_PATTERN="${PACKAGE}"
+if [[ -n "${WATCH_MAC}" ]]; then
+  BT_PATTERN="${BT_PATTERN}|${WATCH_MAC}"
+fi
 
 run_to_file() {
   local name="$1"
@@ -32,7 +38,7 @@ dumpsys package ${PACKAGE} | grep -n -i -E 'versionName|versionCode|targetSdk|mi
 "
 
 run_to_file "haylou_bt_summary" "
-dumpsys bluetooth_manager | grep -n -i -A 8 -B 8 'com.yingsheng.hayloufun\\|20:1B:88:F8:99:F4' || true
+dumpsys bluetooth_manager | grep -n -i -E -A 8 -B 8 '${BT_PATTERN}' || true
 "
 
 echo "Done. Output: ${OUT_DIR}"

@@ -1,131 +1,20 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import AppShell from "../components/AppShell";
-import { ActionLink, Metric, Panel, StatusBadge } from "../components/Ui";
+import {
+  ActionButton,
+  ActionLink,
+  Metric,
+  Panel,
+  SelectField,
+  StatusBadge,
+  TextAreaField,
+  TextField,
+  ToggleRow,
+} from "../components/Ui";
+import { useAppState } from "../state/AppState";
 
 type Branch = "control" | "trust";
-
-const wards = [
-  {
-    id: "ward-1",
-    name: "Иванов Иван",
-    status: "online",
-    pulse: "78 bpm",
-    sync: "12 сек назад",
-    battery: "62%",
-    note: "Маршрут стабилен, тревог нет",
-  },
-  {
-    id: "ward-2",
-    name: "Максимов Максим",
-    status: "online",
-    pulse: "84 bpm",
-    sync: "1 мин назад",
-    battery: "54%",
-    note: "Ночная прогулка, геозона активна",
-  },
-  {
-    id: "ward-3",
-    name: "Петров Петр",
-    status: "warn",
-    pulse: "нет новых данных",
-    sync: "14 мин назад",
-    battery: "18%",
-    note: "Нужна проверка устройства",
-  },
-];
-
-const pulseTrend = ["74", "76", "79", "81", "78", "80", "78"];
-
-function branchCopy(branch: Branch) {
-  if (branch === "control") {
-    return {
-      kicker: "ветка контроля",
-      accent: "control" as const,
-      bullets: [
-        "Передаются только базовые сигналы: пульс, статус связи, локация по тревоге.",
-        "Точка синхронизации будет жить в mobile bridge, а web показывает уже нормализованные данные.",
-        "Любой доступ можно отключить без удаления профиля.",
-      ],
-      fields: [
-        "ФИО человека",
-        "Номер телефона",
-        "Модель часов или браслета",
-        "Экстренный контакт",
-      ],
-      sources: ["Apple Health / HealthKit", "Wear OS / Health Connect", "Vendor cloud API"],
-    };
-  }
-
-  return {
-    kicker: "ветка доверия",
-    accent: "trust" as const,
-    bullets: [
-      "Доверенное лицо получает только нужный уровень доступа: vitals, локация, тревоги.",
-      "История событий и подтверждение тревог хранятся на сервере, а не только в интерфейсе.",
-      "Список наблюдаемых людей должен быть читаемым и спокойным, без визуального шума.",
-    ],
-    fields: [
-      "ФИО доверенного лица",
-      "Канал уведомлений",
-      "Тип связи: родитель, врач, опекун",
-      "Зоны ответственности и права",
-    ],
-    sources: ["Push-уведомления", "Telegram fallback", "Сводка по последним событиям"],
-  };
-}
-
-export function HomeScreen() {
-  return (
-    <AppShell
-      step="Старт"
-      kicker="watch guard / react shell"
-      title="Спокойный интерфейс наблюдения вместо кислотного макета"
-      subtitle="Тот же flow сохранён, но визуально это уже app-first заготовка под web и будущую мобильную адаптацию."
-    >
-      <div className="screen-grid">
-        <Panel
-          tone="soft"
-          eyebrow="две роли"
-          title="Один человек носит устройство, другой получает сигналы и реагирует"
-          body="Дальше ветки расходятся, но визуальная система остаётся общей: мягкие поверхности, ясные статусы и акцент на действиях."
-        >
-          <div className="choice-grid">
-            <Link to="/1" className="choice-card choice-card--control">
-              <span className="choice-card__eyebrow">Контроль</span>
-              <strong>Носимое устройство и базовые vitals</strong>
-              <p>Подключение часов, разрешения и экстренный сценарий.</p>
-            </Link>
-            <Link to="/2" className="choice-card choice-card--trust">
-              <span className="choice-card__eyebrow">Доверие</span>
-              <strong>Наблюдение, карта и уведомления</strong>
-              <p>Доступ доверенного лица, лента событий и статусы.</p>
-            </Link>
-          </div>
-        </Panel>
-
-        <div className="metrics-grid">
-          <Metric label="Что важно" value="Pulse + sync age" note="не сырой шум, а понятный статус" />
-          <Metric label="Тревога" value="SOS + geodata" note="мгновенная отправка на сервер" />
-          <Metric label="Карточка" value="Лекарства и заметки" note="всегда рядом с текущими vitals" />
-        </div>
-
-        <Panel
-          eyebrow="дизайн-направление"
-          title="Минимум декоративного шума, максимум читаемости"
-          body="Базовая палитра построена на тёплых нейтралях, графитовом тексте и приглушённых акцентах. Это ближе к продукту про доверие и безопасность, чем яркие кислотные карточки."
-        >
-          <div className="inline-actions">
-            <ActionLink to="/1">Открыть ветку контроля</ActionLink>
-            <ActionLink to="/2" tone="secondary">
-              Открыть ветку доверия
-            </ActionLink>
-          </div>
-        </Panel>
-      </div>
-    </AppShell>
-  );
-}
 
 type ConsentScreenProps = {
   branch: Branch;
@@ -134,22 +23,102 @@ type ConsentScreenProps = {
   subtitle: string;
 };
 
-export function ConsentScreen({ branch, nextTo, title, subtitle }: ConsentScreenProps) {
-  const copy = branchCopy(branch);
+type SetupScreenProps = {
+  branch: Branch;
+  nextTo: string;
+  title: string;
+  subtitle: string;
+};
+
+function branchMeta(branch: Branch) {
+  if (branch === "control") {
+    return {
+      accent: "control" as const,
+      step: "1 / 4",
+      kicker: "роль носителя",
+      bullets: [
+        "Носимое устройство даёт pulse, статус связи, battery и тревожную геопозицию.",
+        "Вся реальная синхронизация пойдёт через native bridge, а React уже показывает готовую продуктовую логику.",
+        "Доступ к данным контролируется связями доверия, а не только экраном настройки.",
+      ],
+    };
+  }
+
+  return {
+    accent: "trust" as const,
+    step: "1 / 3",
+    kicker: "роль доверенного лица",
+    bullets: [
+      "Доверенное лицо видит последние vitals, карту, тревоги и карточку человека.",
+      "Все тревоги подтверждаются на сервере, а не просто пропадают после нажатия.",
+      "На первом этапе интерфейс должен быть понятным даже без обучения.",
+    ],
+  };
+}
+
+export function HomeScreen() {
+  const { wards, selectedWard } = useAppState();
 
   return (
     <AppShell
-      branch={copy.accent}
-      step={branch === "control" ? "1 / 4" : "1 / 3"}
-      kicker={copy.kicker}
+      step="Старт"
+      kicker="mobile mock app"
+      title="Приложение наблюдения, а не лендинг"
+      subtitle="Текущий React теперь работает как mobile-style mock: с реальными переходами, интерактивными действиями и тестовыми данными."
+    >
+      <div className="stack">
+        <Panel tone="soft" eyebrow="две роли" title="Кто входит в систему">
+          <div className="choice-grid choice-grid--mobile">
+            <ActionLink to="/1">Контроль</ActionLink>
+            <ActionLink to="/2" tone="secondary">
+              Доверие
+            </ActionLink>
+          </div>
+          <div className="micro-copy">
+            <span>Активных профилей: {wards.length}</span>
+            <span>Текущий фокус: {selectedWard.name}</span>
+          </div>
+        </Panel>
+
+        <div className="metrics-grid metrics-grid--app">
+          <Metric label="Последний pulse" value={`${selectedWard.lastPulse} bpm`} note={selectedWard.syncAge} />
+          <Metric label="SpO2" value={`${selectedWard.spo2}%`} note={selectedWard.locationLabel} />
+        </div>
+
+        <Panel
+          eyebrow="что уже работает"
+          title="Логика flow сохранена, но интерфейс теперь ведёт себя как приложение"
+          body="Каждая кнопка работает, все поля заполнены тестовыми данными, экраны читаются как app-flow для Android/iOS."
+        >
+          <div className="inline-actions">
+            <ActionLink to="/6">Открыть список людей</ActionLink>
+            <ActionLink to="/5" tone="secondary">
+              Проверить SOS flow
+            </ActionLink>
+          </div>
+        </Panel>
+      </div>
+    </AppShell>
+  );
+}
+
+export function ConsentScreen({ branch, nextTo, title, subtitle }: ConsentScreenProps) {
+  const navigate = useNavigate();
+  const meta = branchMeta(branch);
+
+  return (
+    <AppShell
+      branch={meta.accent}
+      step={meta.step}
+      kicker={meta.kicker}
       title={title}
       subtitle={subtitle}
       backTo="/"
     >
-      <div className="screen-grid">
-        <Panel tone="default" eyebrow="базовое согласие" title="Что нужно подтвердить на старте">
+      <div className="stack">
+        <Panel eyebrow="согласие" title="Что пользователь подтверждает">
           <div className="bullet-list">
-            {copy.bullets.map((item) => (
+            {meta.bullets.map((item) => (
               <div key={item} className="bullet-list__item">
                 <span className="bullet-list__dot" />
                 <span>{item}</span>
@@ -160,15 +129,15 @@ export function ConsentScreen({ branch, nextTo, title, subtitle }: ConsentScreen
 
         <Panel
           tone="accent"
-          eyebrow="mvp boundary"
-          title="На первом шаге не обещаем медицину"
-          body="Интерфейс должен сообщать состояние и ускорять реакцию доверенного лица. Это продукт про координацию и безопасность, а не про автоматический диагноз."
+          eyebrow="контур MVP"
+          title="Без ложных обещаний"
+          body="Это приложение про сигнал, наблюдение и координацию. Оно не подменяет врача и не делает медицинское заключение."
         />
 
         <div className="inline-actions">
-          <ActionLink to={nextTo}>Принять и продолжить</ActionLink>
+          <ActionButton onClick={() => navigate(nextTo)}>Принять и продолжить</ActionButton>
           <ActionLink to="/" tone="ghost">
-            Вернуться к выбору роли
+            Вернуться
           </ActionLink>
         </div>
       </div>
@@ -176,60 +145,139 @@ export function ConsentScreen({ branch, nextTo, title, subtitle }: ConsentScreen
   );
 }
 
-type SetupScreenProps = {
-  branch: Branch;
-  nextTo: string;
-  title: string;
-  subtitle: string;
-};
-
 export function SetupScreen({ branch, nextTo, title, subtitle }: SetupScreenProps) {
-  const copy = branchCopy(branch);
+  const navigate = useNavigate();
+  const { controlForm, trustForm, updateControlForm, updateTrustForm, saveBranch } = useAppState();
+  const meta = branchMeta(branch);
+
+  const saveAndContinue = () => {
+    saveBranch(branch);
+    navigate(nextTo);
+  };
 
   return (
     <AppShell
-      branch={copy.accent}
+      branch={meta.accent}
       step={branch === "control" ? "2 / 4" : "2 / 3"}
-      kicker={copy.kicker}
+      kicker={branch === "control" ? "подключение устройства" : "доступ доверенного лица"}
       title={title}
       subtitle={subtitle}
       backTo={branch === "control" ? "/1" : "/2"}
     >
-      <div className="screen-grid screen-grid--split">
-        <Panel eyebrow="поля формы" title="Минимальный набор для MVP">
-          <div className="field-list">
-            {copy.fields.map((field, index) => (
-              <div key={field} className="field-list__item">
-                <span className="field-list__index">0{index + 1}</span>
-                <div>
-                  <strong>{field}</strong>
-                  <p>Компактное поле без лишней валидационной магии на первом проходе.</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Panel>
+      <div className="stack">
+        {branch === "control" ? (
+          <Panel eyebrow="данные носителя" title="Тестовые поля уже заполнены">
+            <div className="form-grid">
+              <TextField
+                label="ФИО"
+                value={controlForm.fullName}
+                onChange={(event) => updateControlForm({ fullName: event.target.value })}
+              />
+              <TextField
+                label="Телефон"
+                value={controlForm.phone}
+                onChange={(event) => updateControlForm({ phone: event.target.value })}
+              />
+              <TextField
+                label="Модель часов"
+                value={controlForm.watchModel}
+                onChange={(event) => updateControlForm({ watchModel: event.target.value })}
+                hint="Например: Apple Watch, Galaxy Watch, Garmin."
+              />
+              <SelectField
+                label="Источник данных"
+                value={controlForm.sourceType}
+                onChange={(event) => updateControlForm({ sourceType: event.target.value })}
+                options={[
+                  { value: "healthkit", label: "HealthKit bridge" },
+                  { value: "health_connect", label: "Health Connect bridge" },
+                  { value: "vendor_cloud", label: "Vendor cloud bridge" },
+                ]}
+              />
+              <TextField
+                label="Экстренный контакт"
+                value={controlForm.emergencyContact}
+                onChange={(event) => updateControlForm({ emergencyContact: event.target.value })}
+              />
+              <TextField
+                label="Телефон контакта"
+                value={controlForm.emergencyPhone}
+                onChange={(event) => updateControlForm({ emergencyPhone: event.target.value })}
+              />
+              <TextAreaField
+                label="Комментарий для тревоги"
+                value={controlForm.medicalNote}
+                onChange={(event) => updateControlForm({ medicalNote: event.target.value })}
+                rows={4}
+              />
+            </div>
+          </Panel>
+        ) : (
+          <Panel eyebrow="данные доверенного лица" title="Права и канал уведомлений">
+            <div className="form-grid">
+              <TextField
+                label="ФИО"
+                value={trustForm.fullName}
+                onChange={(event) => updateTrustForm({ fullName: event.target.value })}
+              />
+              <TextField
+                label="Телефон"
+                value={trustForm.phone}
+                onChange={(event) => updateTrustForm({ phone: event.target.value })}
+              />
+              <TextField
+                label="Email"
+                value={trustForm.email}
+                onChange={(event) => updateTrustForm({ email: event.target.value })}
+              />
+              <SelectField
+                label="Тип связи"
+                value={trustForm.relationType}
+                onChange={(event) => updateTrustForm({ relationType: event.target.value })}
+                options={[
+                  { value: "parent", label: "Родитель" },
+                  { value: "doctor", label: "Врач" },
+                  { value: "guardian", label: "Опекун" },
+                  { value: "trusted", label: "Доверенное лицо" },
+                ]}
+              />
+              <SelectField
+                label="Канал уведомлений"
+                value={trustForm.channel}
+                onChange={(event) => updateTrustForm({ channel: event.target.value })}
+                options={[
+                  { value: "push_telegram", label: "Push + Telegram fallback" },
+                  { value: "push_only", label: "Push only" },
+                  { value: "sms_backup", label: "Push + SMS backup" },
+                ]}
+              />
+            </div>
 
-        <Panel
-          tone="soft"
-          eyebrow="источник данных"
-          title="Как эта ветка подключится к реальным часам"
-          body="Пока в React мы показываем понятный onboarding. Реальный сбор данных потом уйдёт в native bridge, но контракт сервера и смысл экранов уже закладываются здесь."
-        >
-          <div className="source-stack">
-            {copy.sources.map((source) => (
-              <div key={source} className="source-chip">
-                {source}
-              </div>
-            ))}
-          </div>
-        </Panel>
+            <div className="toggle-stack">
+              <ToggleRow
+                label="Показывать локацию"
+                checked={trustForm.canViewLocation}
+                onChange={(value) => updateTrustForm({ canViewLocation: value })}
+              />
+              <ToggleRow
+                label="Получать тревоги"
+                checked={trustForm.canReceiveAlerts}
+                onChange={(value) => updateTrustForm({ canReceiveAlerts: value })}
+              />
+              <ToggleRow
+                label="Разрешить быстрый звонок"
+                checked={trustForm.canCall}
+                onChange={(value) => updateTrustForm({ canCall: value })}
+              />
+            </div>
+          </Panel>
+        )}
 
         <div className="inline-actions">
-          <ActionLink to={nextTo}>Сохранить черновик</ActionLink>
-          <ActionLink to="/" tone="ghost">
-            На главный экран
-          </ActionLink>
+          <ActionButton onClick={saveAndContinue}>Сохранить и продолжить</ActionButton>
+          <ActionButton tone="secondary" onClick={() => saveBranch(branch)}>
+            Сохранить черновик
+          </ActionButton>
         </div>
       </div>
     </AppShell>
@@ -237,47 +285,56 @@ export function SetupScreen({ branch, nextTo, title, subtitle }: SetupScreenProp
 }
 
 export function SosScreen() {
+  const { selectedWard, triggerSos } = useAppState();
+
+  const activeAlert = selectedWard.alerts[0];
+
   return (
     <AppShell
       branch="signal"
       step="Экстренно"
-      kicker="sos / signal layer"
-      title="Крупное действие без истеричной графики"
-      subtitle="Тревожный сценарий должен выглядеть строго и уверенно: большая кнопка, понятные последствия и быстрые вторичные действия."
-      backTo="/3"
+      kicker="sos action"
+      title="Экстренный сценарий уже интерактивен"
+      subtitle="Кнопка SOS теперь реально меняет состояние mock-приложения: создаёт alert и показывает обновлённый статус."
+      backTo="/6"
     >
-      <div className="screen-grid">
-        <Panel tone="danger" eyebrow="экстренная связь" title="Одна кнопка для сигнала">
-          <button type="button" className="sos-button">
+      <div className="stack">
+        <Panel tone="danger" eyebrow="большое действие" title="Одна кнопка на весь экран">
+          <button type="button" className="sos-button" onClick={triggerSos}>
             SOS
           </button>
           <div className="sos-grid">
             <div className="sos-grid__item">
-              <strong>Контролёр</strong>
-              <p>Пуш, звонок и отметка в общей ленте тревог.</p>
+              <strong>Pulse snapshot</strong>
+              <p>{selectedWard.lastPulse} bpm, SpO2 {selectedWard.spo2}%.</p>
             </div>
             <div className="sos-grid__item">
-              <strong>Геолокация</strong>
-              <p>Последняя точка и свежесть координат уходят на сервер.</p>
+              <strong>Геоданные</strong>
+              <p>{selectedWard.locationLabel}, {selectedWard.locationAge}.</p>
             </div>
             <div className="sos-grid__item">
-              <strong>Vitals snapshot</strong>
-              <p>Последний пульс, батарея и статус устройства прикладываются к алерту.</p>
+              <strong>Получатели</strong>
+              <p>Родитель, врач и серверная лента тревог.</p>
             </div>
           </div>
         </Panel>
 
-        <Panel
-          tone="soft"
-          eyebrow="важно"
-          title="Сервер должен хранить алерт как объект"
-          body="Подтверждение тревоги, время срабатывания и список получателей нельзя оставлять только на фронте. Это отдельная серверная сущность."
-        />
+        <Panel eyebrow="последний alert" title={activeAlert?.title || "Тревог пока нет"}>
+          <div className="alert-card">
+            <div className="alert-card__row">
+              <StatusBadge tone={activeAlert?.severity === "critical" ? "critical" : "warn"}>
+                {activeAlert?.severity === "critical" ? "critical" : "warn"}
+              </StatusBadge>
+              <span>{activeAlert?.triggeredAt || "—"}</span>
+            </div>
+            <p>{activeAlert?.message || "Нажми SOS, чтобы увидеть работу mock-сценария."}</p>
+          </div>
+        </Panel>
 
         <div className="inline-actions">
-          <ActionLink to="/6">Открыть список людей</ActionLink>
-          <ActionLink to="/" tone="ghost">
-            Закрыть сценарий
+          <ActionLink to="/7">Открыть мониторинг</ActionLink>
+          <ActionLink to="/6" tone="secondary">
+            Вернуться к списку
           </ActionLink>
         </div>
       </div>
@@ -286,92 +343,105 @@ export function SosScreen() {
 }
 
 export function WardsScreen() {
+  const navigate = useNavigate();
+  const { wards, selectedWard, selectWard, addDemoWard } = useAppState();
+
+  const openWard = (wardId: string) => {
+    selectWard(wardId);
+    navigate("/7");
+  };
+
   return (
     <AppShell
       branch="trust"
-      step="3 / 3"
-      kicker="список наблюдения"
-      title="Список людей как рабочая панель, а не как рекламный лендинг"
-      subtitle="Главный экран доверенного лица должен за секунду отвечать на три вопроса: кто онлайн, когда был sync и есть ли тревога."
-      backTo="/4"
+      step="Люди"
+      kicker="wards list"
+      title="Список людей работает как экран приложения"
+      subtitle="Карточки кликабельны, статус обновляется, новый тестовый профиль добавляется в один тап."
+      backTo="/"
     >
-      <div className="screen-grid">
-        <Panel eyebrow="наблюдаемые люди" title="Активные связи">
+      <div className="stack">
+        <div className="metrics-grid metrics-grid--app">
+          <Metric label="Всего профилей" value={String(wards.length)} note="активные связи" />
+          <Metric
+            label="Текущий фокус"
+            value={`${selectedWard.lastPulse} bpm`}
+            note={`${selectedWard.name} · ${selectedWard.syncAge}`}
+          />
+        </div>
+
+        <Panel eyebrow="наблюдение" title="Активные профили">
           <div className="person-list">
-            {wards.map((ward) => (
-              <Link to="/7" key={ward.id} className="person-card">
-                <div className="person-card__row">
-                  <div>
-                    <strong>{ward.name}</strong>
-                    <p>{ward.note}</p>
+            {wards.map((ward) => {
+              const latestAlert = ward.alerts.find((alert) => alert.status === "new");
+              return (
+                <button key={ward.id} type="button" className="person-card person-card--button" onClick={() => openWard(ward.id)}>
+                  <div className="person-card__row">
+                    <div>
+                      <strong>{ward.name}</strong>
+                      <p>{ward.relation} · {ward.note}</p>
+                    </div>
+                    <StatusBadge tone={latestAlert ? "critical" : ward.online ? "online" : "warn"}>
+                      {latestAlert ? "alert" : ward.online ? "online" : "offline"}
+                    </StatusBadge>
                   </div>
-                  <StatusBadge tone={ward.status === "online" ? "online" : "warn"}>
-                    {ward.status === "online" ? "онлайн" : "нужна проверка"}
-                  </StatusBadge>
-                </div>
-                <div className="person-card__meta">
-                  <span>{ward.pulse}</span>
-                  <span>{ward.sync}</span>
-                  <span>{ward.battery}</span>
-                </div>
-              </Link>
-            ))}
+                  <div className="person-card__meta">
+                    <span>{ward.lastPulse} bpm</span>
+                    <span>{ward.syncAge}</span>
+                    <span>{ward.batteryPct}%</span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </Panel>
 
-        <Panel
-          tone="accent"
-          eyebrow="добавление"
-          title="Новый человек"
-          body="Следующий логический шаг здесь — инвайт, подтверждение роли и привязка устройства. Пока это отдельный сценарий, без перегруза главного списка."
-        >
-          <div className="inline-actions inline-actions--compact">
-            <ActionLink to="/7">Открыть карточку наблюдения</ActionLink>
-            <ActionLink to="/" tone="secondary">
-              Начать заново
-            </ActionLink>
-          </div>
-        </Panel>
+        <div className="inline-actions">
+          <ActionButton onClick={addDemoWard}>Добавить тестовый профиль</ActionButton>
+          <ActionLink to="/8" tone="secondary">
+            Карточка человека
+          </ActionLink>
+        </div>
       </div>
     </AppShell>
   );
 }
 
 export function MonitorScreen() {
+  const { selectedWard, acknowledgeAlert, refreshWard } = useAppState();
+
+  const latestAlert = selectedWard.alerts.find((alert) => alert.status === "new");
+
   return (
     <AppShell
       branch="trust"
       step="Мониторинг"
       kicker="live summary"
-      title="Одна карточка состояния для человека и доверенного лица"
-      subtitle="Идея этого экрана — быстро понять, что происходит прямо сейчас: pulse, location, sync age, активные тревоги и ближайшее действие."
+      title={selectedWard.name}
+      subtitle="Экран собран как мобильная карточка наблюдения: vitals, локация, тревоги и быстрые действия в одном потоке."
       backTo="/6"
     >
-      <div className="screen-grid">
-        <div className="metrics-grid metrics-grid--wide">
-          <Metric label="Пульс" value="78 bpm" note="спокойный диапазон" />
-          <Metric label="SpO2" value="97%" note="опционально по устройству" />
-          <Metric label="Синхронизация" value="12 сек назад" note="source: health bridge" />
-          <Metric label="Батарея" value="62%" note="устройство активно" />
-        </div>
+      <div className="stack">
+        <Panel tone="soft" eyebrow="текущее состояние" title={`${selectedWard.relation} · ${selectedWard.age} лет`}>
+          <div className="metrics-grid metrics-grid--monitor">
+            <Metric label="Pulse" value={`${selectedWard.lastPulse} bpm`} note={selectedWard.syncAge} />
+            <Metric label="SpO2" value={`${selectedWard.spo2}%`} note="по последнему sync" />
+            <Metric label="Battery" value={`${selectedWard.batteryPct}%`} note={selectedWard.online ? "устройство онлайн" : "нужна проверка"} />
+          </div>
+        </Panel>
 
-        <Panel eyebrow="пульс" title="Последние измерения">
+        <Panel eyebrow="тренд" title="Последние измерения">
           <div className="trend-card">
-            {pulseTrend.map((value, index) => (
+            {selectedWard.pulseHistory.map((value, index) => (
               <div key={`${value}-${index}`} className="trend-card__point">
-                <span style={{ height: `${28 + index * 8}px` }} />
+                <span style={{ height: `${32 + (value - 70) * 3}px` }} />
                 <small>{value}</small>
               </div>
             ))}
           </div>
         </Panel>
 
-        <Panel
-          tone="soft"
-          eyebrow="карта"
-          title="Последняя геопозиция"
-          body="Проспект Мира, 12 · точность 18 м · маршрут спокойный. В MVP этого достаточно, чтобы карта работала как средство реакции, а не как перегруженный трекер."
-        >
+        <Panel eyebrow="карта" title={selectedWard.locationLabel} body={`Последняя точка: ${selectedWard.locationAge}`}>
           <div className="map-preview">
             <div className="map-preview__marker map-preview__marker--start" />
             <div className="map-preview__path" />
@@ -379,79 +449,92 @@ export function MonitorScreen() {
           </div>
         </Panel>
 
-        <Panel eyebrow="дальше" title="Отсюда уже растут профиль и медицинская карточка">
-          <div className="inline-actions">
-            <ActionLink to="/8">Открыть карточку человека</ActionLink>
-            <ActionLink to="/9" tone="secondary">
-              Открыть финальный summary
-            </ActionLink>
+        <Panel tone={latestAlert ? "danger" : "default"} eyebrow="тревоги" title={latestAlert ? latestAlert.title : "Критических тревог нет"}>
+          <div className="alert-card">
+            <div className="alert-card__row">
+              <StatusBadge tone={latestAlert ? (latestAlert.severity === "critical" ? "critical" : "warn") : "online"}>
+                {latestAlert ? latestAlert.severity : "stable"}
+              </StatusBadge>
+              <span>{latestAlert?.triggeredAt || "сейчас спокойно"}</span>
+            </div>
+            <p>{latestAlert?.message || "Последние данные в пределах ожидаемого диапазона."}</p>
           </div>
         </Panel>
+
+        <div className="inline-actions">
+          <ActionButton onClick={() => refreshWard(selectedWard.id)}>Обновить sync</ActionButton>
+          <ActionButton tone="secondary" onClick={() => acknowledgeAlert(selectedWard.id)} disabled={!latestAlert}>
+            Подтвердить alert
+          </ActionButton>
+          <ActionLink to="/8" tone="ghost">
+            Открыть карточку
+          </ActionLink>
+        </div>
       </div>
     </AppShell>
   );
 }
 
 export function MedicalCardScreen() {
+  const { selectedWard, toggleWardPermission } = useAppState();
+
   return (
     <AppShell
       branch="trust"
       step="Карточка"
-      kicker="medical profile"
-      title="Карточка человека без перегруженного клинического интерфейса"
-      subtitle="Здесь живёт только то, что действительно нужно в тревожной ситуации: контекст, лекарства, заметки и контакты."
+      kicker="medical card"
+      title="Карточка человека"
+      subtitle="Нужные поля уже заполнены тестовыми данными, а переключатели доступа реально меняют состояние mock-приложения."
       backTo="/7"
     >
-      <div className="screen-grid screen-grid--split">
-        <Panel eyebrow="основное" title="Медицинский контекст">
+      <div className="stack">
+        <Panel eyebrow="медицинский контекст" title={selectedWard.name}>
           <div className="detail-list">
             <div className="detail-list__row">
-              <span>Возраст</span>
-              <strong>14 лет</strong>
-            </div>
-            <div className="detail-list__row">
               <span>Диагноз</span>
-              <strong>Наблюдение после синкопальных эпизодов</strong>
+              <strong>{selectedWard.diagnosis}</strong>
             </div>
             <div className="detail-list__row">
               <span>Лекарства</span>
-              <strong>Список обновляется врачом</strong>
+              <strong>{selectedWard.medicines}</strong>
             </div>
             <div className="detail-list__row">
               <span>Аллергии</span>
-              <strong>Не указаны</strong>
+              <strong>{selectedWard.allergies}</strong>
+            </div>
+            <div className="detail-list__row">
+              <span>Доктор</span>
+              <strong>{selectedWard.doctor} · {selectedWard.doctorPhone}</strong>
             </div>
           </div>
         </Panel>
 
-        <Panel tone="soft" eyebrow="контакты" title="Кого показывать при тревоге">
-          <div className="contact-stack">
-            <div className="contact-card">
-              <strong>Родитель</strong>
-              <p>Марина Иванова · приоритет 1</p>
-            </div>
-            <div className="contact-card">
-              <strong>Врач</strong>
-              <p>Доктор Смирнов · приоритет 2</p>
-            </div>
-            <div className="contact-card">
-              <strong>Опекун</strong>
-              <p>Сергей Петров · резервный контакт</p>
-            </div>
+        <Panel tone="soft" eyebrow="права доверия" title="Что сейчас видно доверенному лицу">
+          <div className="toggle-stack">
+            <ToggleRow
+              label="Vitals"
+              checked={selectedWard.permissions.vitals}
+              onChange={() => toggleWardPermission(selectedWard.id, "vitals")}
+            />
+            <ToggleRow
+              label="Location"
+              checked={selectedWard.permissions.location}
+              onChange={() => toggleWardPermission(selectedWard.id, "location")}
+            />
+            <ToggleRow
+              label="Alerts"
+              checked={selectedWard.permissions.alerts}
+              onChange={() => toggleWardPermission(selectedWard.id, "alerts")}
+            />
           </div>
         </Panel>
 
-        <Panel
-          tone="accent"
-          eyebrow="заметки"
-          title="То, что должно быть видно быстро"
-          body="Склонность к панике при резком росте пульса. В поездках не отключать геотрек и не убирать fallback-уведомление врачу."
-        />
+        <Panel eyebrow="экстренная заметка" title="Что увидит доверенное лицо при тревоге" body={selectedWard.emergencyNote} />
 
         <div className="inline-actions">
-          <ActionLink to="/9">Перейти к compact summary</ActionLink>
-          <ActionLink to="/6" tone="ghost">
-            Вернуться в список
+          <ActionLink to="/9">Открыть профиль приложения</ActionLink>
+          <ActionLink to="/6" tone="secondary">
+            Вернуться к списку
           </ActionLink>
         </div>
       </div>
@@ -460,58 +543,61 @@ export function MedicalCardScreen() {
 }
 
 export function ProfileScreen() {
+  const { settings, toggleSetting, trustForm, controlForm } = useAppState();
+
   return (
     <AppShell
       branch="neutral"
-      step="Итог"
-      kicker="compact summary"
-      title="Спокойный финальный экран состояния"
-      subtitle="Если этот React позже пойдёт в мобильную сторону, именно такой компактный summary логичнее всего переносить в native shell."
-      backTo="/8"
+      step="Профиль"
+      kicker="app settings"
+      title="Настройки приложения и связей"
+      subtitle="Этот экран уже выглядит как settings screen, а не как страница сайта: тумблеры, каналы уведомлений и текущая связка устройства."
+      backTo="/6"
     >
-      <div className="screen-grid">
-        <Panel eyebrow="профиль" title="Иванов Иван Иванович" body="Активная связь · устройство на запястье · доверенный доступ выдан">
-          <div className="summary-card">
-            <div className="summary-card__avatar">ИИ</div>
-            <div className="summary-card__body">
-              <div className="summary-card__topline">
-                <StatusBadge tone="online">онлайн</StatusBadge>
-                <span>обновлено 12 сек назад</span>
-              </div>
-              <div className="summary-card__stats">
-                <span>78 bpm</span>
-                <span>97% SpO2</span>
-                <span>62% battery</span>
-              </div>
-            </div>
+      <div className="stack">
+        <Panel eyebrow="носитель" title={controlForm.fullName} body={`${controlForm.watchModel} · ${controlForm.sourceType}`}>
+          <div className="micro-copy micro-copy--column">
+            <span>{controlForm.phone}</span>
+            <span>Экстренный контакт: {controlForm.emergencyContact} · {controlForm.emergencyPhone}</span>
           </div>
         </Panel>
 
-        <Panel tone="soft" eyebrow="доступ" title="Что уже готово как продуктовый каркас">
-          <div className="permission-grid">
-            <div className="permission-grid__item">
-              <strong>Vitals</strong>
-              <p>история и текущее состояние</p>
-            </div>
-            <div className="permission-grid__item">
-              <strong>Location</strong>
-              <p>последняя точка и тревожный маршрут</p>
-            </div>
-            <div className="permission-grid__item">
-              <strong>Alerts</strong>
-              <p>ack на сервере и fanout доверенным лицам</p>
-            </div>
-            <div className="permission-grid__item">
-              <strong>Card</strong>
-              <p>медицинские заметки и контакты</p>
-            </div>
+        <Panel tone="soft" eyebrow="доверенное лицо" title={trustForm.fullName} body={`${trustForm.relationType} · ${trustForm.channel}`}>
+          <div className="micro-copy micro-copy--column">
+            <span>{trustForm.phone}</span>
+            <span>{trustForm.email}</span>
+          </div>
+        </Panel>
+
+        <Panel eyebrow="настройки приложения" title="Базовые toggles">
+          <div className="toggle-stack">
+            <ToggleRow
+              label="Push notifications"
+              checked={settings.pushEnabled}
+              onChange={() => toggleSetting("pushEnabled")}
+            />
+            <ToggleRow
+              label="Telegram fallback"
+              checked={settings.telegramFallback}
+              onChange={() => toggleSetting("telegramFallback")}
+            />
+            <ToggleRow
+              label="Geofence alerts"
+              checked={settings.geofenceAlerts}
+              onChange={() => toggleSetting("geofenceAlerts")}
+            />
+            <ToggleRow
+              label="Weekly digest"
+              checked={settings.weeklyDigest}
+              onChange={() => toggleSetting("weeklyDigest")}
+            />
           </div>
         </Panel>
 
         <div className="inline-actions">
-          <ActionLink to="/">Вернуться на старт</ActionLink>
-          <ActionLink to="/6" tone="secondary">
-            Открыть список наблюдения
+          <ActionLink to="/">На старт</ActionLink>
+          <ActionLink to="/5" tone="secondary">
+            Проверить SOS
           </ActionLink>
         </div>
       </div>

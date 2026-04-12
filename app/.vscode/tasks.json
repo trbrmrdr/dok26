@@ -1,0 +1,143 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Flutter: pub get",
+      "type": "shell",
+      "command": "/Users/trbrmrdr/Library/Flutter/bin/flutter",
+      "args": [
+        "--no-version-check",
+        "pub",
+        "get"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Flutter: analyze",
+      "type": "shell",
+      "command": "/Users/trbrmrdr/Library/Flutter/bin/flutter",
+      "args": [
+        "--no-version-check",
+        "analyze"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": "$dart-flutter"
+    },
+    {
+      "label": "Flutter: test",
+      "type": "shell",
+      "command": "/Users/trbrmrdr/Library/Flutter/bin/flutter",
+      "args": [
+        "--no-version-check",
+        "test"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": "$dart-flutter"
+    },
+    {
+      "label": "Flutter: build web",
+      "type": "shell",
+      "command": "/Users/trbrmrdr/Library/Flutter/bin/flutter",
+      "args": [
+        "--no-version-check",
+        "build",
+        "web"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": "$dart-flutter"
+    },
+    {
+      "label": "Flutter: run web",
+      "type": "shell",
+      "command": "/Users/trbrmrdr/Library/Flutter/bin/flutter",
+      "args": [
+        "--no-version-check",
+        "run",
+        "-d",
+        "chrome"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Flutter: run android",
+      "type": "shell",
+      "command": "/Users/trbrmrdr/Library/Flutter/bin/flutter",
+      "args": [
+        "--no-version-check",
+        "run"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Flutter: run android phone",
+      "type": "shell",
+      "command": "/Users/trbrmrdr/Library/Flutter/bin/flutter",
+      "args": [
+        "--no-version-check",
+        "run",
+        "-d",
+        "147734e1"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Flutter: run android emulator",
+      "type": "shell",
+      "command": "/Users/trbrmrdr/Library/Flutter/bin/flutter",
+      "args": [
+        "--no-version-check",
+        "run",
+        "-d",
+        "emulator-5554"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Flutter: run ios",
+      "type": "shell",
+      "command": "/Users/trbrmrdr/Library/Flutter/bin/flutter",
+      "args": [
+        "--no-version-check",
+        "run"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Flutter: clean",
+      "type": "shell",
+      "command": "/Users/trbrmrdr/Library/Flutter/bin/flutter",
+      "args": [
+        "--no-version-check",
+        "clean"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    }
+  ]
+}

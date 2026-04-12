@@ -5,9 +5,10 @@
   "main": "index.js",
   "scripts": {
     "sync:tilda": "node ./scripts/sync-tilda.js",
-    "dev": "npm run sync:tilda && webpack serve --mode development",
-    "build": "npm run sync:tilda && webpack --mode production",
-    "clone:tilda": "npm run sync:tilda && npm run build"
+    "dev": "webpack serve --mode development",
+    "build": "webpack --mode production",
+    "clone:tilda": "npm run sync:tilda && npm run build",
+    "build:tilda": "npm run sync:tilda && webpack --mode production"
   },
   "keywords": [
     "react",
@@ -56,4 +57,3 @@
     "iOS >= 9"
   ]
 }
-

@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { AppStateProvider } from "./state/AppState";
 import {
   ConsentScreen,
   HomeScreen,
@@ -21,9 +22,9 @@ function ScrollToTop() {
   return null;
 }
 
-export default function App() {
+function AppRoutes() {
   return (
-    <BrowserRouter>
+    <>
       <ScrollToTop />
       <Routes>
         <Route path="/" element={<HomeScreen />} />
@@ -33,8 +34,8 @@ export default function App() {
             <ConsentScreen
               branch="control"
               nextTo="/3"
-              title="Ветка контроля"
-              subtitle="Человек с устройством соглашается на передачу базовых vitals, статуса устройства и экстренной геолокации."
+              title="Регистрация носителя устройства"
+              subtitle="Здесь начинается цепочка часы → телефон → сервер → доверенное лицо."
             />
           }
         />
@@ -44,8 +45,8 @@ export default function App() {
             <ConsentScreen
               branch="trust"
               nextTo="/4"
-              title="Ветка доверия"
-              subtitle="Доверенное лицо получает доступ только к тем данным, которые нужны для наблюдения и реакции на тревогу."
+              title="Регистрация доверенного лица"
+              subtitle="Родитель, врач или опекун получает только нужный набор данных и сигналов."
             />
           }
         />
@@ -55,8 +56,8 @@ export default function App() {
             <SetupScreen
               branch="control"
               nextTo="/5"
-              title="Подключение носимого устройства"
-              subtitle="Точка входа для будущего mobile bridge: часы, телефон и сервер уже мыслится как единая цепочка."
+              title="Профиль носителя и устройство"
+              subtitle="Тестовые поля уже заполнены и реально сохраняются в mock-state."
             />
           }
         />
@@ -66,8 +67,8 @@ export default function App() {
             <SetupScreen
               branch="trust"
               nextTo="/6"
-              title="Подключение доверенного лица"
-              subtitle="Родитель, врач или опекун получает прозрачные уровни доступа и только нужные уведомления."
+              title="Настройка доверенного доступа"
+              subtitle="Права, каналы уведомлений и базовые разрешения уже работают как часть app-flow."
             />
           }
         />
@@ -78,7 +79,16 @@ export default function App() {
         <Route path="/9" element={<ProfileScreen />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </BrowserRouter>
+    </>
   );
 }
 
+export default function App() {
+  return (
+    <AppStateProvider>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </AppStateProvider>
+  );
+}
