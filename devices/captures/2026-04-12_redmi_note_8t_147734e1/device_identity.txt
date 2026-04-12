@@ -1,0 +1,12 @@
+[identity]
+Xiaomi
+Redmi Note 8T
+willow
+10
+29
+V12
+
+[bluetooth_name]
+Redmi Note 8T
+Redmi Note 8T
+90:78:B2:A3:55:D0

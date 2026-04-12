@@ -1,0 +1,52 @@
+67:      androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE:
+68:        c713a69 com.yingsheng.hayloufun/com.leisheng.module_mine.ui.activity.SyncToGoogleHealthActivity filter 6297190
+69:          Action: "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"
+71:        c713a69 com.yingsheng.hayloufun/com.leisheng.module_mine.ui.activity.SyncToGoogleHealthActivity filter 59f6a89
+73:          Category: "android.intent.category.HEALTH_PERMISSIONS"
+224:      androidx.health.platform.client.ACTION_BIND_SDK_SERVICE:
+225:        8ae5aa com.yingsheng.hayloufun/androidx.health.platform.client.impl.sdkservice.HealthDataSdkService filter a7e73a2
+226:          Action: "androidx.health.platform.client.ACTION_BIND_SDK_SERVICE"
+297:    versionCode=248 minSdk=26 targetSdk=35
+298:    versionName=V3.7.5
+323:      android.permission.health.READ_HEART_RATE
+324:      android.permission.health.WRITE_HEART_RATE
+325:      android.permission.health.READ_STEPS
+326:      android.permission.health.WRITE_STEPS
+327:      android.permission.health.READ_EXERCISE
+328:      android.permission.health.WRITE_EXERCISE
+329:      android.permission.health.READ_SLEEP
+330:      android.permission.health.WRITE_SLEEP
+331:      android.permission.health.READ_SPEED
+332:      android.permission.health.WRITE_SPEED
+333:      android.permission.health.READ_DISTANCE
+334:      android.permission.health.WRITE_DISTANCE
+335:      android.permission.health.READ_TOTAL_CALORIES_BURNED
+336:      android.permission.health.WRITE_TOTAL_CALORIES_BURNED
+337:      android.permission.health.READ_WEIGHT
+338:      android.permission.health.WRITE_WEIGHT
+344:      android.permission.BLUETOOTH
+345:      android.permission.BLUETOOTH_SCAN
+346:      android.permission.BLUETOOTH_CONNECT
+352:      android.permission.BLUETOOTH_ADMIN
+355:      android.permission.ACCESS_COARSE_LOCATION
+356:      android.permission.ACCESS_FINE_LOCATION
+363:      android.permission.ACTIVITY_RECOGNITION
+364:      android.permission.ACCESS_BACKGROUND_LOCATION: restricted=true
+366:      android.permission.BLUETOOTH_PRIVILEGED
+367:      android.permission.POST_NOTIFICATIONS
+369:      android.permission.WAKE_LOCK
+373:      android.permission.FOREGROUND_SERVICE
+376:      android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION
+379:      android.permission.BODY_SENSORS
+380:      android.permission.FOREGROUND_SERVICE_LOCATION
+381:      android.permission.BLUETOOTH_ADVERTISE
+387:      android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE
+402:      android.permission.FOREGROUND_SERVICE: granted=true
+406:      android.permission.BLUETOOTH: granted=true
+410:      android.permission.BLUETOOTH_ADMIN: granted=true
+420:      android.permission.WAKE_LOCK: granted=true
+427:        android.permission.ACCESS_FINE_LOCATION: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+429:        android.permission.BODY_SENSORS: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+431:        android.permission.ACCESS_COARSE_LOCATION: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+437:        android.permission.ACTIVITY_RECOGNITION: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+440:        android.permission.ACCESS_BACKGROUND_LOCATION: granted=false, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|RESTRICTION_INSTALLER_EXEMPT]

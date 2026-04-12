@@ -1,0 +1,604 @@
+Captured at: 17:25:32.480
+Sensor Device:
+Total 32 h/w sensors, 32 running:
+0x00000002) active-count = 1; sampling_period(ms) = {200.0}, selected = 200.00 ms; batching_period(ms) = {300000.0}, selected = 300000.00 ms
+0x0000000a) active-count = 1; sampling_period(ms) = {200.0}, selected = 200.00 ms; batching_period(ms) = {0.0}, selected = 0.00 ms
+0x0000000c) active-count = 1; sampling_period(ms) = {200.0}, selected = 200.00 ms; batching_period(ms) = {0.0}, selected = 0.00 ms
+0x0000001e) active-count = 4; sampling_period(ms) = {200.0, 200.0, 500.0, 250.0}, selected = 200.00 ms; batching_period(ms) = {0.0, 0.0, 0.0, 0.0}, selected = 0.00 ms
+0x00000020) active-count = 2; sampling_period(ms) = {20.0, 200.0}, selected = 20.00 ms; batching_period(ms) = {2147483.8, 0.0}, selected = 200.00 ms
+Sensor List:
+0x00000001) sns_tilt  Wakeup          | qualcomm        | ver: 1 | type: android.sensor.tilt_detector(22) | perm: n/a | flags: 0x00000007
+	special-trigger | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 0) events | wakeUp | 
+0x00000002) pedometer  Wakeup         | qualcomm        | ver: 1 | type: android.sensor.step_detector(18) | perm: android.permission.ACTIVITY_RECOGNITION | flags: 0x00000007
+	special-trigger | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 300) events | wakeUp | 
+0x00000003) pedometer  Non-wakeup     | qualcomm        | ver: 1 | type: android.sensor.step_detector(18) | perm: android.permission.ACTIVITY_RECOGNITION | flags: 0x00000006
+	special-trigger | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 300) events | non-wakeUp | 
+0x00000004) pedometer  Wakeup         | qualcomm        | ver: 1 | type: android.sensor.step_counter(19) | perm: android.permission.ACTIVITY_RECOGNITION | flags: 0x00000003
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 300) events | wakeUp | 
+0x00000005) pedometer  Non-wakeup     | qualcomm        | ver: 1 | type: android.sensor.step_counter(19) | perm: android.permission.ACTIVITY_RECOGNITION | flags: 0x00000002
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 300) events | non-wakeUp | 
+0x00000006) stationary_detect_wakeup  | qualcomm        | ver: 1 | type: android.sensor.stationary_detect(29) | perm: n/a | flags: 0x00000005
+	one-shot | maxDelay=0us | minDelay=-1us | no batching | wakeUp | 
+0x00000007) stationary_detect         | qualcomm        | ver: 1 | type: android.sensor.stationary_detect(29) | perm: n/a | flags: 0x00000004
+	one-shot | maxDelay=0us | minDelay=-1us | no batching | non-wakeUp | 
+0x00000008) sns_smd  Wakeup           | qualcomm        | ver: 1 | type: android.sensor.significant_motion(17) | perm: n/a | flags: 0x00000005
+	one-shot | maxDelay=0us | minDelay=-1us | no batching | wakeUp | 
+0x00000009) Rotation Vector  Non-wakeup | qualcomm        | ver: 1 | type: android.sensor.rotation_vector(11) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.00Hz | maxRate=200.00Hz | FIFO (max,reserved) = (10000, 0) events | non-wakeUp | 
+0x0000000a) stk_stk3x3x Proximity Sensor Wakeup | sensortek       | ver: 240 | type: android.sensor.proximity(8) | perm: n/a | flags: 0x00000003
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 300) events | wakeUp | 
+0x0000000b) stk_stk3x3x Proximity Sensor Non-wakeup | sensortek       | ver: 240 | type: android.sensor.proximity(8) | perm: n/a | flags: 0x00000002
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 300) events | non-wakeUp | 
+0x0000000c) semtech_sx932x SAR Sensor Wakeup | Semtech         | ver: 4096 | type:       qti.sensor.sar(33171005) | perm: n/a | flags: 0x00000003
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 0) events | wakeUp | 
+0x0000000d) semtech_sx932x SAR Sensor Non-wakeup | Semtech         | ver: 4096 | type:       qti.sensor.sar(33171005) | perm: n/a | flags: 0x00000002
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 0) events | non-wakeUp | 
+0x0000000e) Rotation Vector  Non-wakeup | qualcomm        | ver: 1 | type: android.sensor.orientation(3) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.00Hz | maxRate=200.00Hz | FIFO (max,reserved) = (10000, 0) events | non-wakeUp | 
+0x0000000f) pickup  Wakeup            | XiaoMi          | ver: 1 | type: xiaomi.sensor.pickup(33171036) | perm: n/a | flags: 0x00000003
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 0) events | wakeUp | 
+0x00000010) pickup  Non-wakeup        | XiaoMi          | ver: 1 | type: xiaomi.sensor.pickup(33171036) | perm: n/a | flags: 0x00000002
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 0) events | non-wakeUp | 
+0x00000011) motion_detect_wakeup      | qualcomm        | ver: 1 | type: android.sensor.motion_detect(30) | perm: n/a | flags: 0x00000005
+	one-shot | maxDelay=0us | minDelay=-1us | no batching | wakeUp | 
+0x00000012) motion_detect             | qualcomm        | ver: 1 | type: android.sensor.motion_detect(30) | perm: n/a | flags: 0x00000004
+	one-shot | maxDelay=0us | minDelay=-1us | no batching | non-wakeUp | 
+0x00000013) ak0991x Magnetometer-Uncalibrated Non-wakeup | akm             | ver: 131118 | type: android.sensor.magnetic_field_uncalibrated(14) | perm: n/a | flags: 0x00000000
+	continuous | minRate=1.00Hz | maxRate=100.00Hz | FIFO (max,reserved) = (10000, 600) events | non-wakeUp | 
+0x00000014) ak0991x Magnetometer Non-wakeup | akm             | ver: 131118 | type: android.sensor.magnetic_field(2) | perm: n/a | flags: 0x00000000
+	continuous | minRate=1.00Hz | maxRate=100.00Hz | FIFO (max,reserved) = (10000, 600) events | non-wakeUp | 
+0x00000015) linear_acceleration       | qualcomm        | ver: 1 | type: android.sensor.linear_acceleration(10) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.00Hz | maxRate=200.00Hz | FIFO (max,reserved) = (10000, 300) events | non-wakeUp | 
+0x00000016) gravity  Non-wakeup       | qualcomm        | ver: 1 | type: android.sensor.gravity(9) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.00Hz | maxRate=200.00Hz | FIFO (max,reserved) = (10000, 300) events | non-wakeUp | 
+0x00000017) sns_geomag_rv  Non-wakeup | qualcomm        | ver: 1 | type: android.sensor.geomagnetic_rotation_vector(20) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.00Hz | maxRate=100.00Hz | FIFO (max,reserved) = (10000, 0) events | non-wakeUp | 
+0x00000018) Device Orientation  Wakeup | qualcomm        | ver: 1 | type: android.sensor.device_orientation(27) | perm: n/a | flags: 0x00000003
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 0) events | wakeUp | 
+0x00000019) Device Orientation  Non-wakeup | qualcomm        | ver: 1 | type: android.sensor.device_orientation(27) | perm: n/a | flags: 0x00000002
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 0) events | non-wakeUp | 
+0x0000001a) lsm6ds3c Gyroscope Non-wakeup | STMicro         | ver: 142088 | type: android.sensor.gyroscope(4) | perm: n/a | flags: 0x00000040
+	continuous | minRate=1.00Hz | maxRate=415.97Hz | FIFO (max,reserved) = (10000, 0) events | non-wakeUp | has-additional-info, 
+0x0000001b) Game Rotation Vector  Non-wakeup | qualcomm        | ver: 1 | type: android.sensor.game_rotation_vector(15) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.00Hz | maxRate=200.00Hz | FIFO (max,reserved) = (10000, 300) events | non-wakeUp | 
+0x0000001c) lsm6ds3c Gyroscope-Uncalibrated Non-wakeup | STMicro         | ver: 142088 | type: android.sensor.gyroscope_uncalibrated(16) | perm: n/a | flags: 0x00000040
+	continuous | minRate=1.00Hz | maxRate=415.97Hz | FIFO (max,reserved) = (10000, 0) events | non-wakeUp | has-additional-info, 
+0x0000001d) stk_stk3x3x Ambient Light Sensor Wakeup | sensortek       | ver: 240 | type: android.sensor.light(5) | perm: n/a | flags: 0x00000003
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 0) events | wakeUp | 
+0x0000001e) stk_stk3x3x Ambient Light Sensor Non-wakeup | sensortek       | ver: 240 | type: android.sensor.light(5) | perm: n/a | flags: 0x00000002
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (10000, 0) events | non-wakeUp | 
+0x0000001f) lsm6ds3c Accelerometer-Uncalibrated Non-wakeup | STMicro         | ver: 142088 | type: android.sensor.accelerometer_uncalibrated(35) | perm: n/a | flags: 0x00000000
+	continuous | minRate=1.00Hz | maxRate=415.97Hz | FIFO (max,reserved) = (10000, 3000) events | non-wakeUp | 
+0x00000020) lsm6ds3c Accelerometer Non-wakeup | STMicro         | ver: 142088 | type: android.sensor.accelerometer(1) | perm: n/a | flags: 0x00000000
+	continuous | minRate=1.00Hz | maxRate=415.97Hz | FIFO (max,reserved) = (10000, 3000) events | non-wakeUp | 
+0x5f636779) Corrected Gyroscope Sensor | AOSP            | ver: 1 | type: android.sensor.gyroscope(4) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=415.97Hz | no batching | non-wakeUp | 
+0x5f676172) Game Rotation Vector Sensor | AOSP            | ver: 3 | type: android.sensor.game_rotation_vector(15) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=415.97Hz | no batching | non-wakeUp | 
+0x5f676273) Gyroscope Bias (debug)    | AOSP            | ver: 1 | type: android.sensor.accelerometer(1) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=415.97Hz | no batching | non-wakeUp | 
+0x5f67656f) GeoMag Rotation Vector Sensor | AOSP            | ver: 3 | type: android.sensor.geomagnetic_rotation_vector(20) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=415.97Hz | no batching | non-wakeUp | 
+0x5f677276) Gravity Sensor            | AOSP            | ver: 3 | type: android.sensor.gravity(9) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=415.97Hz | no batching | non-wakeUp | 
+0x5f6c696e) Linear Acceleration Sensor | AOSP            | ver: 3 | type: android.sensor.linear_acceleration(10) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=415.97Hz | no batching | non-wakeUp | 
+0x5f726f76) Rotation Vector Sensor    | AOSP            | ver: 3 | type: android.sensor.rotation_vector(11) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=415.97Hz | no batching | non-wakeUp | 
+0x5f797072) Orientation Sensor        | AOSP            | ver: 1 | type: android.sensor.orientation(3) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=415.97Hz | no batching | non-wakeUp | 
+Fusion States:
+9-axis fusion disabled (0 clients), gyro-rate= 200.00Hz, q=< 0, 0, 0, 0 > (0), b=< 0, 0, 0 >
+game fusion(no mag) disabled (0 clients), gyro-rate= 200.00Hz, q=< 0, 0, 0, 0 > (0), b=< 0, 0, 0 >
+geomag fusion (no gyro) disabled (0 clients), gyro-rate= 200.00Hz, q=< 0, 0, 0, 0 > (0), b=< 0, 0, 0 >
+Recent Sensor events:
+lsm6ds3c Accelerometer Non-wakeup: last 50 events
+	 1 (ts=12356.499754352, wall=17:25:31.607) 0.23, -0.13, 9.86, 
+	 2 (ts=12356.519005706, wall=17:25:31.607) 0.22, -0.13, 9.86, 
+	 3 (ts=12356.538257060, wall=17:25:31.607) 0.22, -0.12, 9.87, 
+	 4 (ts=12356.557347789, wall=17:25:31.688) 0.23, -0.13, 9.86, 
+	 5 (ts=12356.576438519, wall=17:25:31.688) 0.23, -0.12, 9.86, 
+	 6 (ts=12356.595529248, wall=17:25:31.688) 0.23, -0.13, 9.86, 
+	 7 (ts=12356.614619977, wall=17:25:31.688) 0.21, -0.12, 9.87, 
+	 8 (ts=12356.633710706, wall=17:25:31.688) 0.23, -0.12, 9.86, 
+	 9 (ts=12356.652886331, wall=17:25:31.690) 0.23, -0.13, 9.87, 
+	10 (ts=12356.672136748, wall=17:25:31.805) 0.23, -0.12, 9.86, 
+	11 (ts=12356.691387164, wall=17:25:31.805) 0.23, -0.12, 9.85, 
+	12 (ts=12356.710637581, wall=17:25:31.805) 0.23, -0.12, 9.86, 
+	13 (ts=12356.729887998, wall=17:25:31.805) 0.23, -0.12, 9.87, 
+	14 (ts=12356.749138414, wall=17:25:31.805) 0.23, -0.13, 9.86, 
+	15 (ts=12356.768229144, wall=17:25:31.887) 0.23, -0.13, 9.86, 
+	16 (ts=12356.787319873, wall=17:25:31.887) 0.22, -0.13, 9.86, 
+	17 (ts=12356.806410602, wall=17:25:31.887) 0.22, -0.12, 9.86, 
+	18 (ts=12356.825501331, wall=17:25:31.887) 0.23, -0.13, 9.86, 
+	19 (ts=12356.844592060, wall=17:25:31.887) 0.22, -0.12, 9.86, 
+	20 (ts=12356.863842425, wall=17:25:32.088) 0.23, -0.14, 9.86, 
+	21 (ts=12356.883092789, wall=17:25:32.088) 0.23, -0.13, 9.87, 
+	22 (ts=12356.902343154, wall=17:25:32.088) 0.23, -0.12, 9.87, 
+	23 (ts=12356.921593519, wall=17:25:32.088) 0.23, -0.12, 9.87, 
+	24 (ts=12356.940843883, wall=17:25:32.089) 0.24, -0.12, 9.87, 
+	25 (ts=12356.959936487, wall=17:25:32.089) 0.22, -0.13, 9.87, 
+	26 (ts=12356.979029091, wall=17:25:32.089) 0.23, -0.11, 9.86, 
+	27 (ts=12356.998121696, wall=17:25:32.089) 0.22, -0.12, 9.87, 
+	28 (ts=12357.017214300, wall=17:25:32.089) 0.23, -0.13, 9.87, 
+	29 (ts=12357.036306904, wall=17:25:32.089) 0.22, -0.13, 9.86, 
+	30 (ts=12357.055478102, wall=17:25:32.089) 0.22, -0.13, 9.86, 
+	31 (ts=12357.074647946, wall=17:25:32.276) 0.23, -0.12, 9.87, 
+	32 (ts=12357.093817789, wall=17:25:32.276) 0.23, -0.13, 9.86, 
+	33 (ts=12357.112987633, wall=17:25:32.276) 0.22, -0.12, 9.85, 
+	34 (ts=12357.132157477, wall=17:25:32.276) 0.23, -0.12, 9.85, 
+	35 (ts=12357.151327321, wall=17:25:32.276) 0.23, -0.12, 9.87, 
+	36 (ts=12357.170497841, wall=17:25:32.282) 0.23, -0.13, 9.86, 
+	37 (ts=12357.189668362, wall=17:25:32.282) 0.21, -0.12, 9.86, 
+	38 (ts=12357.208838883, wall=17:25:32.282) 0.23, -0.12, 9.86, 
+	39 (ts=12357.228009404, wall=17:25:32.282) 0.23, -0.13, 9.86, 
+	40 (ts=12357.247179925, wall=17:25:32.282) 0.23, -0.13, 9.87, 
+	41 (ts=12357.266351487, wall=17:25:32.456) 0.22, -0.12, 9.86, 
+	42 (ts=12357.285523050, wall=17:25:32.456) 0.24, -0.12, 9.86, 
+	43 (ts=12357.304694612, wall=17:25:32.456) 0.22, -0.13, 9.86, 
+	44 (ts=12357.323866175, wall=17:25:32.456) 0.23, -0.12, 9.87, 
+	45 (ts=12357.343037737, wall=17:25:32.456) 0.22, -0.12, 9.86, 
+	46 (ts=12357.362307269, wall=17:25:32.474) 0.23, -0.12, 9.87, 
+	47 (ts=12357.381576800, wall=17:25:32.474) 0.22, -0.13, 9.86, 
+	48 (ts=12357.400846331, wall=17:25:32.474) 0.22, -0.13, 9.87, 
+	49 (ts=12357.420115862, wall=17:25:32.474) 0.22, -0.12, 9.87, 
+	50 (ts=12357.439385394, wall=17:25:32.474) 0.22, -0.13, 9.87, 
+stk_stk3x3x Ambient Light Sensor Non-wakeup: last 50 events
+	 1 (ts=12351.249161487, wall=17:25:26.336) 575.33, 0.00, 0.00, 
+	 2 (ts=12351.449158362, wall=17:25:26.518) 575.61, 0.00, 0.00, 
+	 3 (ts=12351.582491227, wall=17:25:26.699) 575.33, 0.00, 0.00, 
+	 4 (ts=12351.782488727, wall=17:25:26.878) 575.61, 0.00, 0.00, 
+	 5 (ts=12351.982485914, wall=17:25:27.056) 575.89, 0.00, 0.00, 
+	 6 (ts=12352.049164248, wall=17:25:27.071) 575.89, 0.00, 0.00, 
+	 7 (ts=12352.115820394, wall=17:25:27.237) 575.89, 0.00, 0.00, 
+	 8 (ts=12352.315816071, wall=17:25:27.416) 575.61, 0.00, 0.00, 
+	 9 (ts=12352.515815081, wall=17:25:27.596) 575.61, 0.00, 0.00, 
+	10 (ts=12352.715817269, wall=17:25:27.781) 575.89, 0.00, 0.00, 
+	11 (ts=12352.782461956, wall=17:25:27.806) 575.89, 0.00, 0.00, 
+	12 (ts=12352.849145081, wall=17:25:27.957) 576.17, 0.00, 0.00, 
+	13 (ts=12353.049144821, wall=17:25:28.136) 576.17, 0.00, 0.00, 
+	14 (ts=12353.249142633, wall=17:25:28.315) 576.45, 0.00, 0.00, 
+	15 (ts=12353.316088466, wall=17:25:28.338) 576.17, 0.00, 0.00, 
+	16 (ts=12353.382473310, wall=17:25:28.495) 576.17, 0.00, 0.00, 
+	17 (ts=12353.582472216, wall=17:25:28.677) 575.89, 0.00, 0.00, 
+	18 (ts=12353.782471123, wall=17:25:28.856) 575.89, 0.00, 0.00, 
+	19 (ts=12353.915800029, wall=17:25:29.036) 575.89, 0.00, 0.00, 
+	20 (ts=12354.049130133, wall=17:25:29.071) 575.89, 0.00, 0.00, 
+	21 (ts=12354.115802841, wall=17:25:29.217) 576.17, 0.00, 0.00, 
+	22 (ts=12354.315796904, wall=17:25:29.397) 575.89, 0.00, 0.00, 
+	23 (ts=12354.515799456, wall=17:25:29.578) 575.89, 0.00, 0.00, 
+	24 (ts=12354.582458519, wall=17:25:29.605) 576.17, 0.00, 0.00, 
+	25 (ts=12354.649137477, wall=17:25:29.755) 575.89, 0.00, 0.00, 
+	26 (ts=12354.782622685, wall=17:25:29.806) 575.89, 0.00, 0.00, 
+	27 (ts=12354.849125914, wall=17:25:29.936) 575.89, 0.00, 0.00, 
+	28 (ts=12355.049122529, wall=17:25:30.116) 575.89, 0.00, 0.00, 
+	29 (ts=12355.115771591, wall=17:25:30.139) 576.17, 0.00, 0.00, 
+	30 (ts=12355.182455966, wall=17:25:30.296) 576.45, 0.00, 0.00, 
+	31 (ts=12355.315769716, wall=17:25:30.338) 576.45, 0.00, 0.00, 
+	32 (ts=12355.382454560, wall=17:25:30.479) 576.17, 0.00, 0.00, 
+	33 (ts=12355.582451435, wall=17:25:30.659) 575.89, 0.00, 0.00, 
+	34 (ts=12355.715784456, wall=17:25:30.837) 576.17, 0.00, 0.00, 
+	35 (ts=12355.849400185, wall=17:25:30.872) 576.45, 0.00, 0.00, 
+	36 (ts=12355.915781487, wall=17:25:31.016) 576.73, 0.00, 0.00, 
+	37 (ts=12356.049386904, wall=17:25:31.073) 576.73, 0.00, 0.00, 
+	38 (ts=12356.115778466, wall=17:25:31.195) 576.45, 0.00, 0.00, 
+	39 (ts=12356.315779352, wall=17:25:31.381) 576.17, 0.00, 0.00, 
+	40 (ts=12356.382725862, wall=17:25:31.406) 576.45, 0.00, 0.00, 
+	41 (ts=12356.449107946, wall=17:25:31.556) 576.45, 0.00, 0.00, 
+	42 (ts=12356.582724821, wall=17:25:31.607) 576.45, 0.00, 0.00, 
+	43 (ts=12356.649108362, wall=17:25:31.736) 576.45, 0.00, 0.00, 
+	44 (ts=12356.782435394, wall=17:25:31.805) 576.45, 0.00, 0.00, 
+	45 (ts=12356.849104821, wall=17:25:31.916) 576.45, 0.00, 0.00, 
+	46 (ts=12356.982434925, wall=17:25:32.096) 576.45, 0.00, 0.00, 
+	47 (ts=12357.115765498, wall=17:25:32.139) 576.45, 0.00, 0.00, 
+	48 (ts=12357.182433206, wall=17:25:32.276) 576.45, 0.00, 0.00, 
+	49 (ts=12357.315763310, wall=17:25:32.338) 576.45, 0.00, 0.00, 
+	50 (ts=12357.382431279, wall=17:25:32.456) 576.17, 0.00, 0.00, 
+lsm6ds3c Gyroscope-Uncalibrated Non-wakeup: last 10 events
+	 1 (ts=3841.138476557, wall=15:03:36.185) 0.01, -0.01, 0.00, 0.00, -0.00, 0.00, 
+	 2 (ts=3841.148157130, wall=15:03:36.185) 0.01, -0.01, 0.00, 0.00, -0.00, 0.00, 
+	 3 (ts=3841.157837703, wall=15:03:36.194) 0.01, -0.01, 0.00, 0.00, -0.00, 0.00, 
+	 4 (ts=3841.167515724, wall=15:03:36.203) 0.01, -0.01, -0.00, 0.00, -0.00, 0.00, 
+	 5 (ts=3841.177196869, wall=15:03:36.212) 0.01, -0.01, 0.00, 0.00, -0.00, 0.00, 
+	 6 (ts=3841.186878015, wall=15:03:36.223) 0.01, -0.01, 0.00, 0.00, -0.00, 0.00, 
+	 7 (ts=3841.196559213, wall=15:03:36.231) 0.01, -0.01, 0.00, 0.00, -0.00, 0.00, 
+	 8 (ts=3841.206240411, wall=15:03:36.240) 0.01, -0.01, 0.00, 0.00, -0.00, 0.00, 
+	 9 (ts=3841.215921609, wall=15:03:36.249) 0.01, -0.01, 0.00, 0.00, -0.00, 0.00, 
+	10 (ts=3841.225602807, wall=15:03:36.263) 0.01, -0.01, 0.00, 0.00, -0.00, 0.00, 
+lsm6ds3c Gyroscope Non-wakeup: last 10 events
+	 1 (ts=10922.178917276, wall=17:01:37.243) -0.17, -0.05, 0.02, 
+	 2 (ts=10922.208917276, wall=17:01:37.262) -0.19, 0.06, 0.26, 
+	 3 (ts=10922.238917276, wall=17:01:37.300) 0.34, 0.30, 0.18, 
+	 4 (ts=10922.268917276, wall=17:01:37.320) 0.26, 0.15, 0.14, 
+	 5 (ts=10922.298917276, wall=17:01:37.357) -0.13, 0.18, 0.58, 
+	 6 (ts=10922.328917276, wall=17:01:37.376) -0.39, 0.64, 1.02, 
+	 7 (ts=10922.358917276, wall=17:01:37.415) -0.29, 0.59, 0.72, 
+	 8 (ts=10922.388917276, wall=17:01:37.433) -0.44, 0.30, 0.30, 
+	 9 (ts=10922.418917276, wall=17:01:37.472) -0.44, 0.89, 0.30, 
+	10 (ts=10922.448917276, wall=17:01:37.509) -0.28, 0.70, 0.23, 
+Device Orientation  Wakeup: last 10 events
+	 1 (ts=10530.841418165, wall=16:55:05.938) 0.00, 
+	 2 (ts=10791.228917969, wall=16:59:26.319) 3.00, 
+	 3 (ts=10791.778917969, wall=16:59:26.827) 0.00, 
+	 4 (ts=10868.291418184, wall=17:00:43.357) 3.00, 
+	 5 (ts=10870.291418184, wall=17:00:45.353) 0.00, 
+	 6 (ts=10874.116418184, wall=17:00:49.182) 0.00, 
+	 7 (ts=10918.866418184, wall=17:01:33.922) 1.00, 
+	 8 (ts=10922.116417276, wall=17:01:37.188) 0.00, 
+	 9 (ts=10958.903917276, wall=17:02:14.013) 1.00, 
+	10 (ts=10977.053917276, wall=17:02:32.168) 0.00, 
+gravity  Non-wakeup: last 10 events
+	 1 (ts=10922.312919828, wall=17:01:37.357) 3.26, 6.09, 6.96, 
+	 2 (ts=10922.332310661, wall=17:01:37.376) 3.28, 5.97, 7.05, 
+	 3 (ts=10922.351700192, wall=17:01:37.395) 3.29, 5.88, 7.13, 
+	 4 (ts=10922.371088630, wall=17:01:37.415) 3.30, 5.82, 7.17, 
+	 5 (ts=10922.390477067, wall=17:01:37.433) 3.30, 5.74, 7.23, 
+	 6 (ts=10922.409865765, wall=17:01:37.452) 3.23, 5.65, 7.34, 
+	 7 (ts=10922.429251859, wall=17:01:37.472) 3.11, 5.57, 7.45, 
+	 8 (ts=10922.448619255, wall=17:01:37.490) 3.04, 5.51, 7.52, 
+	 9 (ts=10922.467579880, wall=17:01:37.509) 3.00, 5.48, 7.55, 
+	10 (ts=10922.486566807, wall=17:01:37.532) 2.98, 5.48, 7.57, 
+linear_acceleration: last 10 events
+	 1 (ts=12221.260794450, wall=17:23:16.306) 0.01, -0.02, 0.01, 
+	 2 (ts=12221.280166169, wall=17:23:16.324) 0.02, -0.01, -0.01, 
+	 3 (ts=12221.299537731, wall=17:23:16.343) 0.01, -0.02, 0.00, 
+	 4 (ts=12221.318909086, wall=17:23:16.362) -0.01, -0.02, 0.00, 
+	 5 (ts=12221.338280283, wall=17:23:16.382) -0.03, -0.03, -0.00, 
+	 6 (ts=12221.357651481, wall=17:23:16.400) -0.03, -0.03, 0.00, 
+	 7 (ts=12221.377021638, wall=17:23:16.419) -0.02, -0.01, 0.01, 
+	 8 (ts=12221.396391273, wall=17:23:16.438) 0.00, -0.01, 0.01, 
+	 9 (ts=12221.415216117, wall=17:23:16.457) 0.00, 0.00, 0.00, 
+	10 (ts=12221.434201794, wall=17:23:16.476) -0.01, -0.01, -0.00, 
+ak0991x Magnetometer Non-wakeup: last 10 events
+	 1 (ts=10575.702062412, wall=16:55:50.777) 19.97, -161.32, -25.91, 
+	 2 (ts=10575.902062412, wall=16:55:50.977) 18.58, -160.72, -26.24, 
+	 3 (ts=10576.102062412, wall=16:55:51.177) 18.88, -160.99, -26.69, 
+	 4 (ts=10576.302062412, wall=16:55:51.377) 19.21, -160.80, -25.18, 
+	 5 (ts=10576.502062412, wall=16:55:51.578) 19.84, -160.63, -25.55, 
+	 6 (ts=10576.702062412, wall=16:55:51.778) 19.78, -160.12, -25.95, 
+	 7 (ts=10576.902062412, wall=16:55:51.977) 19.26, -161.40, -26.75, 
+	 8 (ts=10577.102062412, wall=16:55:52.177) 20.71, -160.23, -26.31, 
+	 9 (ts=10577.302062412, wall=16:55:52.377) 20.01, -160.48, -25.40, 
+	10 (ts=10577.502062412, wall=16:55:52.583) 19.64, -159.78, -25.43, 
+ak0991x Magnetometer-Uncalibrated Non-wakeup: last 10 events
+	 1 (ts=3841.053535359, wall=15:03:36.081) -156.02, -56.84, -341.29, -162.18, 113.05, -314.16, 
+	 2 (ts=3841.073535359, wall=15:03:36.101) -157.09, -56.17, -341.01, -162.18, 113.05, -314.16, 
+	 3 (ts=3841.093535359, wall=15:03:36.121) -157.62, -57.28, -343.11, -162.18, 113.05, -314.16, 
+	 4 (ts=3841.113535359, wall=15:03:36.139) -156.86, -57.96, -343.09, -162.18, 113.05, -314.16, 
+	 5 (ts=3841.133535359, wall=15:03:36.161) -156.70, -58.11, -342.93, -162.18, 113.05, -314.16, 
+	 6 (ts=3841.153535359, wall=15:03:36.185) -156.84, -57.55, -342.49, -162.18, 113.05, -314.16, 
+	 7 (ts=3841.173535359, wall=15:03:36.200) -157.78, -57.88, -341.89, -162.18, 113.05, -314.16, 
+	 8 (ts=3841.193535359, wall=15:03:36.219) -157.64, -58.31, -341.27, -162.18, 113.05, -314.16, 
+	 9 (ts=3841.213535359, wall=15:03:36.240) -157.04, -58.84, -342.16, -162.18, 113.05, -314.16, 
+	10 (ts=3841.233535359, wall=15:03:36.265) -157.93, -58.06, -340.52, -162.18, 113.05, -314.16, 
+Rotation Vector  Non-wakeup: last 10 events
+	 1 (ts=11740.634532915, wall=17:15:15.969) 183.28, -46.07, -6.42, 
+	 2 (ts=11740.824385155, wall=17:15:16.191) 186.21, -42.21, -5.82, 
+	 3 (ts=11741.014446561, wall=17:15:16.342) 186.58, -40.88, -5.91, 
+	 4 (ts=11901.818690866, wall=17:17:57.188) 179.41, -48.22, -8.26, 
+	 5 (ts=11902.008760137, wall=17:17:57.337) 179.58, -49.14, -8.28, 
+	 6 (ts=11902.198401595, wall=17:17:57.565) 179.92, -49.00, -8.14, 
+	 7 (ts=11902.388769460, wall=17:17:57.717) 179.49, -48.34, -7.67, 
+	 8 (ts=11902.578113574, wall=17:17:57.945) 176.01, -51.37, -9.60, 
+	 9 (ts=12016.380586810, wall=17:19:51.747) 175.29, -42.81, -11.96, 
+	10 (ts=12021.390845352, wall=17:19:56.765) 172.37, -42.71, -17.64, 
+semtech_sx932x SAR Sensor Wakeup: last 10 events
+	 1 (ts=11776.905441693, wall=17:15:51.937) 2.00, 3566.00, 2261.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 
+	 2 (ts=11781.891261328, wall=17:15:56.927) 6.00, 4126.00, 3326.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 
+	 3 (ts=11784.695168516, wall=17:15:59.724) 2.00, 3579.00, 2164.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 
+	 4 (ts=11785.551264193, wall=17:16:00.578) 6.00, 4096.00, 3708.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 
+	 5 (ts=12038.135362540, wall=17:20:13.168) 2.00, 3908.00, 2439.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 
+	 6 (ts=12105.492987777, wall=17:21:20.519) 6.00, 6237.00, 5051.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 
+	 7 (ts=12106.972280485, wall=17:21:22.006) 2.00, 4065.00, 2259.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 
+	 8 (ts=12118.497252829, wall=17:21:33.529) 6.00, 4622.00, 4325.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 
+	 9 (ts=12128.074670776, wall=17:21:43.107) 2.00, 4115.00, 2394.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 
+	10 (ts=12131.346107026, wall=17:21:46.384) 6.00, 4778.00, 3491.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 
+stk_stk3x3x Proximity Sensor Wakeup: last 30 events
+	 1 (ts=12355.515781435, wall=17:25:30.540) 5.00, 0.00, 0.00, 
+	 2 (ts=12355.582451435, wall=17:25:30.661) 5.00, 0.00, 0.00, 
+	 3 (ts=12355.649119925, wall=17:25:30.673) 5.00, 0.00, 0.00, 
+	 4 (ts=12355.715784456, wall=17:25:30.839) 5.00, 0.00, 0.00, 
+	 5 (ts=12355.782448519, wall=17:25:30.842) 5.00, 0.00, 0.00, 
+	 6 (ts=12355.849400185, wall=17:25:30.874) 5.00, 0.00, 0.00, 
+	 7 (ts=12355.915781487, wall=17:25:31.019) 5.00, 0.00, 0.00, 
+	 8 (ts=12355.982447425, wall=17:25:31.021) 5.00, 0.00, 0.00, 
+	 9 (ts=12356.049386904, wall=17:25:31.075) 5.00, 0.00, 0.00, 
+	10 (ts=12356.115778466, wall=17:25:31.198) 5.00, 0.00, 0.00, 
+	11 (ts=12356.182459352, wall=17:25:31.206) 5.00, 0.00, 0.00, 
+	12 (ts=12356.249131019, wall=17:25:31.274) 5.00, 0.00, 0.00, 
+	13 (ts=12356.315779352, wall=17:25:31.381) 5.00, 0.00, 0.00, 
+	14 (ts=12356.382725862, wall=17:25:31.408) 5.00, 0.00, 0.00, 
+	15 (ts=12356.449107946, wall=17:25:31.558) 5.00, 0.00, 0.00, 
+	16 (ts=12356.515779091, wall=17:25:31.561) 5.00, 0.00, 0.00, 
+	17 (ts=12356.582724821, wall=17:25:31.609) 5.00, 0.00, 0.00, 
+	18 (ts=12356.649108362, wall=17:25:31.738) 5.00, 0.00, 0.00, 
+	19 (ts=12356.715765081, wall=17:25:31.741) 5.00, 0.00, 0.00, 
+	20 (ts=12356.782435394, wall=17:25:31.808) 5.00, 0.00, 0.00, 
+	21 (ts=12356.849104821, wall=17:25:31.918) 5.00, 0.00, 0.00, 
+	22 (ts=12356.915768987, wall=17:25:31.941) 5.00, 0.00, 0.00, 
+	23 (ts=12356.982434925, wall=17:25:32.098) 5.00, 0.00, 0.00, 
+	24 (ts=12357.049103050, wall=17:25:32.101) 5.00, 0.00, 0.00, 
+	25 (ts=12357.115765498, wall=17:25:32.142) 5.00, 0.00, 0.00, 
+	26 (ts=12357.182433206, wall=17:25:32.282) 5.00, 0.00, 0.00, 
+	27 (ts=12357.249100914, wall=17:25:32.282) 5.00, 0.00, 0.00, 
+	28 (ts=12357.315763310, wall=17:25:32.342) 5.00, 0.00, 0.00, 
+	29 (ts=12357.382431279, wall=17:25:32.459) 5.00, 0.00, 0.00, 
+	30 (ts=12357.449101748, wall=17:25:32.474) 5.00, 0.00, 0.00, 
+Rotation Vector  Non-wakeup: last 10 events
+	 1 (ts=12221.241422158, wall=17:23:16.306) 0.01, -0.01, 1.00, 0.01, 0.00, 
+	 2 (ts=12221.260794450, wall=17:23:16.324) 0.01, -0.01, 1.00, 0.01, 0.00, 
+	 3 (ts=12221.280166169, wall=17:23:16.343) 0.01, -0.01, 1.00, 0.01, 0.00, 
+	 4 (ts=12221.299537731, wall=17:23:16.362) 0.01, -0.01, 1.00, 0.01, 0.00, 
+	 5 (ts=12221.318909086, wall=17:23:16.382) 0.01, -0.01, 1.00, 0.01, 0.00, 
+	 6 (ts=12221.338280283, wall=17:23:16.400) 0.01, -0.01, 1.00, 0.01, 0.00, 
+	 7 (ts=12221.357651481, wall=17:23:16.419) 0.01, -0.01, 1.00, 0.01, 0.00, 
+	 8 (ts=12221.377021638, wall=17:23:16.438) 0.01, -0.01, 1.00, 0.01, 0.00, 
+	 9 (ts=12221.396391273, wall=17:23:16.457) 0.01, -0.01, 1.00, 0.01, 0.00, 
+	10 (ts=12221.415216117, wall=17:23:16.476) 0.01, -0.01, 1.00, 0.01, 0.00, 
+sns_smd  Wakeup: last 5 events
+	 1 (ts=3326.053925288, wall=14:55:01.157) 1.00, 
+	 2 (ts=9683.754453644, wall=16:40:58.904) 1.00, 
+	 3 (ts=9789.253918808, wall=16:42:44.477) 1.00, 
+	 4 (ts=11692.898973406, wall=17:14:28.022) 1.00, 
+	 5 (ts=12035.303919988, wall=17:20:10.427) 1.00, 
+pedometer  Wakeup: last 10 events
+	 1 (ts=11655.379419239, wall=17:13:59.961) [value masked]
+	 2 (ts=11655.979419239, wall=17:13:59.961) [value masked]
+	 3 (ts=11656.499419239, wall=17:13:59.961) [value masked]
+	 4 (ts=11656.819419239, wall=17:13:59.961) [value masked]
+	 5 (ts=11657.259419239, wall=17:13:59.961) [value masked]
+	 6 (ts=11658.259419239, wall=17:13:59.961) [value masked]
+	 7 (ts=11658.699419239, wall=17:13:59.961) [value masked]
+	 8 (ts=11659.339419239, wall=17:13:59.961) [value masked]
+	 9 (ts=11660.259419239, wall=17:14:00.928) [value masked]
+	10 (ts=11661.419419239, wall=17:14:01.815) [value masked]
+Active sensors:
+pedometer  Wakeup (handle=0x00000002, connections=1)
+stk_stk3x3x Proximity Sensor Wakeup (handle=0x0000000a, connections=1)
+semtech_sx932x SAR Sensor Wakeup (handle=0x0000000c, connections=1)
+stk_stk3x3x Ambient Light Sensor Non-wakeup (handle=0x0000001e, connections=4)
+lsm6ds3c Accelerometer Non-wakeup (handle=0x00000020, connections=2)
+Socket Buffer size = 984 events
+WakeLock Status: not held 
+mSensorDisableNames:
+Mode : NORMAL
+Sensor Privacy: disabled
+8 active connections
+Connection Number: 0 
+	Operating Mode: NORMAL
+	 com.android.server.display.BrightnessTracker | WakeLockRefCount 0 | uid 1000 | cache size 0 | max cache size 0
+	 stk_stk3x3x Ambient Light Sensor Non-wakeup 0x0000001e | status: active | pending flush events 0 
+Connection Number: 1 
+	Operating Mode: NORMAL
+	 com.longcheertel.sarauth.SarSensorEventListener | WakeLockRefCount 0 | uid 1001 | cache size 0 | max cache size 0
+	 semtech_sx932x SAR Sensor Wakeup 0x0000000c | status: active | pending flush events 0 
+Connection Number: 2 
+	Operating Mode: NORMAL
+	 com.android.server.DisplayFeatureControl | WakeLockRefCount 0 | uid 1000 | cache size 0 | max cache size 0
+	 stk_stk3x3x Ambient Light Sensor Non-wakeup 0x0000001e | status: active | pending flush events 0 
+Connection Number: 3 
+	Operating Mode: NORMAL
+	 com.miui.powerkeeper.stepsprovider.StepsService | WakeLockRefCount 0 | uid 1000 | cache size 0 | max cache size 0
+	 pedometer  Wakeup 0x00000002 | status: active | pending flush events 0 
+Connection Number: 4 
+	Operating Mode: NORMAL
+	 com.google.android.location.collectionlib.BatchSignalCollector$BatchSensorEventListener | WakeLockRefCount 0 | uid 10188 | cache size 0 | max cache size 0
+	 lsm6ds3c Accelerometer Non-wakeup 0x00000020 | status: active | pending flush events 0 
+Connection Number: 5 
+	Operating Mode: NORMAL
+	 hidl_client_pid_752 | WakeLockRefCount 0 | uid 1000 | cache size 0 | max cache size 0
+	 stk_stk3x3x Ambient Light Sensor Non-wakeup 0x0000001e | status: active | pending flush events 0 
+Connection Number: 6 
+	Operating Mode: NORMAL
+	 com.android.server.display.AutomaticBrightnessController | WakeLockRefCount 0 | uid 1000 | cache size 0 | max cache size 0
+	 stk_stk3x3x Ambient Light Sensor Non-wakeup 0x0000001e | status: active | pending flush events 0 
+Connection Number: 7 
+	Operating Mode: NORMAL
+	 com.android.server.display.AutomaticBrightnessControllerInjector | WakeLockRefCount 0 | uid 1000 | cache size 0 | max cache size 0
+	 stk_stk3x3x Proximity Sensor Wakeup 0x0000000a | status: active | pending flush events 0 
+	 lsm6ds3c Accelerometer Non-wakeup 0x00000020 | status: active | pending flush events 0 
+0 direct connections
+0 controlled connections
+controlled apps : 
+	 10072,	 10151,	 10219,	 10220,	 10222,	 10223,	 10224,	 10225,	 10226,	 10227,	 10228,	 10230,	 10231,	 10232,	 10233,	 10234,	 10235,	 10236,	 10237,	 10238,	 10239,	 10240,	 10241,	 10242,	 10243,	 10244,	 10245,	 10246,	 10247,	 10248,	 10249,	 10250,	 10251,	 10252,	 10253,	 10254,	 10255,	 10256,	 10257,	 10258,	 10259,	 10260,	 10261,	 10262,	 10264,	 10265,	 10266,	 10267,	 10268,	 10269,	 10270,	 10271,	 10272,	 10273,	 10274,	 10275,	 10276,	 10277,	 10281,	 10282,	 10284,	 10287,	 10288,	 10291,	 10292,	 10293,	 10294,	 10298,	 10303,	 10312,	 10324,	 10327,	 10328,	 10331,	 10337,	 10340,	 10351,	 10355,	 10357,	 10371,	 10372,	 10376,	 10377,	 10379,	 10384,	 10385,	 10391,	 10397,	 10398,	 10399,	 10409,	 10410,	 10412,	 10413,	 10421,	 10426,	 10443,	 10450,	 10451,	 10453,	 10460,	 10464,	 10473,
+Previous Registrations:
+17:23:16 - 0x00000015 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b
+17:23:16 - 0x00000009 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b
+17:23:16 - 0x00000015 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b
+17:23:16 - 0x00000009 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b
+17:23:13 + 0x00000009 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b samplingPeriod=20000us batchingPeriod=0us
+17:23:13 + 0x00000015 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b samplingPeriod=20000us batchingPeriod=0us
+17:23:11 + 0x00000009 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b samplingPeriod=20000us batchingPeriod=0us
+17:23:11 + 0x00000015 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b samplingPeriod=20000us batchingPeriod=0us
+17:23:09 - 0x00000015 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b
+17:23:09 - 0x00000009 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b
+17:23:09 - 0x00000015 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b
+17:23:09 - 0x00000009 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b
+17:23:07 + 0x00000009 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b samplingPeriod=20000us batchingPeriod=0us
+17:23:07 + 0x00000015 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b samplingPeriod=20000us batchingPeriod=0us
+17:23:05 + 0x00000009 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b samplingPeriod=20000us batchingPeriod=0us
+17:23:05 + 0x00000015 pid=15537 uid=10188 package=com.google.ccc.abuse.droidguard.events.b samplingPeriod=20000us batchingPeriod=0us
+17:21:50 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:20:44 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:20:28 - 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter
+17:20:28 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:20:25 + 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter samplingPeriod=20000us batchingPeriod=0us
+17:20:20 - 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter
+17:20:16 + 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter samplingPeriod=20000us batchingPeriod=0us
+17:20:13 - 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter
+17:20:10 + 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter samplingPeriod=20000us batchingPeriod=0us
+17:20:10 + 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.BatchSignalCollector$BatchSensorEventListener samplingPeriod=20000us batchingPeriod=2147483647us
+17:19:56 - 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper
+17:19:56 + 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper samplingPeriod=200000us batchingPeriod=0us
+17:19:51 - 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper
+17:19:51 + 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper samplingPeriod=200000us batchingPeriod=0us
+17:19:44 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:19:41 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:19:17 - 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper
+17:19:17 + 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper samplingPeriod=200000us batchingPeriod=0us
+17:19:15 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:19:10 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:18:13 - 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper
+17:18:13 + 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper samplingPeriod=200000us batchingPeriod=0us
+17:17:57 - 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper
+17:17:56 + 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper samplingPeriod=200000us batchingPeriod=0us
+17:16:53 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:16:48 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:16:45 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:16:40 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:16:27 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:16:18 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:16:10 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:16:04 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:16:02 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:15:58 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:15:16 - 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper
+17:15:13 + 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper samplingPeriod=200000us batchingPeriod=0us
+17:14:49 + 0x00000008 pid= 4047 uid=10188 package=fjzk samplingPeriod=0us batchingPeriod=0us
+17:14:48 - 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.BatchSignalCollector$BatchSensorEventListener
+17:14:48 - 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter
+17:14:45 + 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter samplingPeriod=20000us batchingPeriod=0us
+17:14:40 - 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter
+17:14:36 + 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter samplingPeriod=20000us batchingPeriod=0us
+17:14:31 - 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter
+17:14:28 + 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.SensorScanner$SensorEventListenerAdapter samplingPeriod=20000us batchingPeriod=0us
+17:14:28 + 0x00000020 pid= 4047 uid=10188 package=com.google.android.location.collectionlib.BatchSignalCollector$BatchSensorEventListener samplingPeriod=20000us batchingPeriod=2147483647us
+17:14:09 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:14:05 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:13:49 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:13:40 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:13:27 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:13:11 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:12:22 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:12:15 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:12:07 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:12:04 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:12:03 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:11:58 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:10:46 - 0x0000000a pid= 1808 uid= 1000 package=miui.util.ProximitySensorWrapper
+17:10:46 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.BrightnessTracker samplingPeriod=200000us batchingPeriod=0us
+17:10:46 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:10:46 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.DisplayFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:10:46 + 0x0000001e pid= 1808 uid= 1000 package=hidl_client_pid_752 samplingPeriod=500000us batchingPeriod=0us
+17:10:46 + 0x00000020 pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector samplingPeriod=200000us batchingPeriod=0us
+17:10:46 + 0x0000000a pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector samplingPeriod=200000us batchingPeriod=0us
+17:10:46 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector
+17:10:46 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessController samplingPeriod=250000us batchingPeriod=0us
+17:10:46 + 0x0000000a pid= 1808 uid= 1000 package=miui.util.ProximitySensorWrapper samplingPeriod=0us batchingPeriod=0us
+17:09:43 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.BrightnessTracker
+17:09:43 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.DisplayFeatureControl
+17:09:43 - 0x0000001e pid= 1808 uid= 1000 package=hidl_client_pid_752
+17:09:42 - 0x00000020 pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector
+17:09:42 - 0x0000000a pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector
+17:09:42 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector samplingPeriod=200000us batchingPeriod=0us
+17:09:42 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessController
+17:04:45 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:02:47 - 0x00000018 pid= 1808 uid= 1000 package=com.android.server.policy.WindowOrientationListener
+17:02:38 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:01:37 - 0x0000001e pid= 1808 uid= 1000 package=hidl_client_pid_745
+17:01:37 - 0x00000016 pid= 1808 uid= 1000 package=hidl_client_pid_745
+17:01:37 - 0x0000001a pid= 1808 uid= 1000 package=hidl_client_pid_745
+17:01:35 - 0x0000001e pid=  597 uid=10263 package=com.huawei.hms.scankit.q
+17:01:27 + 0x00000016 pid= 1808 uid= 1000 package=hidl_client_pid_745 samplingPeriod=20000us batchingPeriod=15000us
+17:01:26 + 0x0000001e pid= 1808 uid= 1000 package=hidl_client_pid_745 samplingPeriod=30000us batchingPeriod=15000us
+17:01:26 + 0x0000001a pid= 1808 uid= 1000 package=hidl_client_pid_745 samplingPeriod=30000us batchingPeriod=15000us
+17:01:25 + 0x0000001e pid=  597 uid=10263 package=com.huawei.hms.scankit.q samplingPeriod=66667us batchingPeriod=0us
+17:01:15 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+17:00:52 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.BrightnessTracker samplingPeriod=200000us batchingPeriod=0us
+17:00:52 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.DisplayFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:00:49 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.BrightnessTracker
+17:00:49 - 0x0000000a pid= 1808 uid= 1000 package=miui.util.ProximitySensorWrapper
+17:00:48 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.DisplayFeatureControl
+17:00:48 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+17:00:48 + 0x00000018 pid= 1808 uid= 1000 package=com.android.server.policy.WindowOrientationListener samplingPeriod=66667us batchingPeriod=0us
+17:00:48 + 0x0000000a pid= 1808 uid= 1000 package=miui.util.ProximitySensorWrapper samplingPeriod=0us batchingPeriod=0us
+17:00:48 + 0x0000001e pid= 1808 uid= 1000 package=hidl_client_pid_752 samplingPeriod=500000us batchingPeriod=0us
+17:00:48 + 0x00000020 pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector samplingPeriod=200000us batchingPeriod=0us
+17:00:48 + 0x0000000a pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector samplingPeriod=200000us batchingPeriod=0us
+17:00:48 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector
+17:00:48 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessController samplingPeriod=250000us batchingPeriod=0us
+17:00:48 - 0x0000001e pid= 1808 uid= 1000 package=hidl_client_pid_752
+17:00:47 - 0x00000020 pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector
+17:00:47 - 0x0000000a pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector
+17:00:47 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector samplingPeriod=200000us batchingPeriod=0us
+17:00:47 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessController
+17:00:47 - 0x00000018 pid= 1808 uid= 1000 package=com.android.server.policy.WindowOrientationListener
+17:00:44 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+16:59:56 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+16:59:41 - 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper
+16:59:39 + 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper samplingPeriod=200000us batchingPeriod=0us
+16:59:36 - 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper
+16:59:29 + 0x0000000e pid=  597 uid=10263 package=com.liesheng.hayloufun.sport.map.SensorEventHelper samplingPeriod=200000us batchingPeriod=0us
+16:58:55 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+16:55:52 - 0x00000016 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:55:52 - 0x00000015 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:55:52 - 0x00000014 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:55:52 - 0x00000009 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:55:11 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+16:54:43 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+16:54:25 + 0x00000009 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:54:25 + 0x00000016 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:54:25 + 0x00000015 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:54:25 + 0x00000014 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:54:22 - 0x00000016 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:54:22 - 0x00000015 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:54:22 - 0x00000014 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:54:22 - 0x00000009 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:54:12 + 0x00000009 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:54:12 + 0x00000016 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:54:12 + 0x00000015 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:54:12 + 0x00000014 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:53:21 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+16:53:07 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+16:52:50 - 0x00000016 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:52:50 - 0x00000015 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:52:50 - 0x00000014 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:52:50 - 0x00000009 pid= 2573 uid=10273 package=io.castle.highwind.android.e
+16:52:41 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+16:52:33 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+16:52:30 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+16:52:27 + 0x00000009 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:52:27 + 0x00000016 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:52:27 + 0x00000015 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:52:27 + 0x00000014 pid= 2573 uid=10273 package=io.castle.highwind.android.e samplingPeriod=200000us batchingPeriod=0us
+16:51:59 + 0x00000008 pid= 4047 uid=10188 package=cvmj samplingPeriod=0us batchingPeriod=0us
+16:51:33 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+16:51:28 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+16:51:05 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+16:50:43 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+16:50:33 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+16:50:24 - 0x0000000a pid= 1808 uid= 1000 package=miui.util.ProximitySensorWrapper
+16:50:24 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.BrightnessTracker samplingPeriod=200000us batchingPeriod=0us
+16:50:24 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+16:50:24 + 0x00000018 pid= 1808 uid= 1000 package=com.android.server.policy.WindowOrientationListener samplingPeriod=66667us batchingPeriod=0us
+16:50:24 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.DisplayFeatureControl samplingPeriod=200000us batchingPeriod=0us
+16:50:24 + 0x0000001e pid= 1808 uid= 1000 package=hidl_client_pid_752 samplingPeriod=500000us batchingPeriod=0us
+16:50:24 + 0x00000020 pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector samplingPeriod=200000us batchingPeriod=0us
+16:50:24 + 0x0000000a pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector samplingPeriod=200000us batchingPeriod=0us
+16:50:24 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector
+16:50:24 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessController samplingPeriod=250000us batchingPeriod=0us
+16:50:24 + 0x0000000a pid= 1808 uid= 1000 package=miui.util.ProximitySensorWrapper samplingPeriod=0us batchingPeriod=0us
+16:49:29 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.BrightnessTracker
+16:49:29 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.DisplayFeatureControl
+16:49:29 - 0x0000001e pid= 1808 uid= 1000 package=hidl_client_pid_752
+16:49:29 - 0x00000020 pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector
+16:49:29 - 0x0000000a pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector
+16:49:29 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessControllerInjector samplingPeriod=200000us batchingPeriod=0us
+16:49:29 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.display.AutomaticBrightnessController
+16:49:29 - 0x00000018 pid= 1808 uid= 1000 package=com.android.server.policy.WindowOrientationListener
+16:44:48 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+16:44:24 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+16:44:15 - 0x00000020 pid= 1808 uid= 1000 package=hidl_client_pid_745
+16:44:15 - 0x00000016 pid= 1808 uid= 1000 package=hidl_client_pid_745
+16:44:15 - 0x0000001a pid= 1808 uid= 1000 package=hidl_client_pid_745
+16:44:15 - 0x0000001e pid= 1808 uid= 1000 package=hidl_client_pid_745
+16:44:15 - 0x00000016 pid= 1808 uid= 1000 package=hidl_client_pid_745
+16:44:15 - 0x0000001a pid= 1808 uid= 1000 package=hidl_client_pid_745
+16:44:14 - 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl
+16:44:13 - 0x00000020 pid=30105 uid=10076 package=android.view.OrientationEventListener
+16:44:13 + 0x0000001e pid= 1808 uid= 1000 package=com.android.server.lights.HBMFeatureControl samplingPeriod=200000us batchingPeriod=0us
+16:44:08 + 0x00000020 pid= 1808 uid= 1000 package=hidl_client_pid_745 samplingPeriod=500000us batchingPeriod=0us
+16:44:08 + 0x00000016 pid= 1808 uid= 1000 package=hidl_client_pid_745 samplingPeriod=200000us batchingPeriod=0us
+16:44:07 + 0x0000001a pid= 1808 uid= 1000 package=hidl_client_pid_745 samplingPeriod=500000us batchingPeriod=0us
+16:44:07 + 0x00000016 pid= 1808 uid= 1000 package=hidl_client_pid_745 samplingPeriod=20000us batchingPeriod=15000us
+16:44:07 + 0x0000001e pid= 1808 uid= 1000 package=hidl_client_pid_745 samplingPeriod=30000us batchingPeriod=15000us

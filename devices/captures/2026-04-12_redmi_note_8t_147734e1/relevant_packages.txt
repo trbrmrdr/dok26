@@ -1,0 +1,7 @@
+package:com.pzolee.bluetoothscanner
+package:com.yingsheng.hayloufun
+package:com.xiaomi.bluetooth
+package:com.xiaomi.bluetooth.overlay
+package:com.android.bluetoothmidiservice
+package:com.android.bluetooth
+package:com.android.bluetooth.overlay.common

@@ -1,0 +1,476 @@
+Activity Resolver Table:
+  Full MIME Types:
+      video/*:
+        2de8a97 com.yingsheng.hayloufun/com.liesheng.module_device.setting.activity.AddMusicActivity filter dc6819a
+          Action: "android.intent.action.GET_CONTENT"
+          Category: "android.intent.category.OPENABLE"
+          Category: "android.intent.category.DEFAULT"
+          Path: "PatternMatcher{GLOB: .*\.jpg,.png}"
+          Type: "video"
+          mPriority=0, mOrder=0, mHasPartialTypes=true
+
+  Wild MIME Types:
+      video:
+        2de8a97 com.yingsheng.hayloufun/com.liesheng.module_device.setting.activity.AddMusicActivity filter dc6819a
+          Action: "android.intent.action.GET_CONTENT"
+          Category: "android.intent.category.OPENABLE"
+          Category: "android.intent.category.DEFAULT"
+          Path: "PatternMatcher{GLOB: .*\.jpg,.png}"
+          Type: "video"
+          mPriority=0, mOrder=0, mHasPartialTypes=true
+
+  Schemes:
+      fb2797892210533983:
+        ec53484 com.yingsheng.hayloufun/com.facebook.CustomTabActivity filter 7dc16bc
+          Action: "android.intent.action.VIEW"
+          Category: "android.intent.category.DEFAULT"
+          Category: "android.intent.category.BROWSABLE"
+          Scheme: "fb2797892210533983"
+      tencent1111048503:
+        20fc46d com.yingsheng.hayloufun/com.tencent.tauth.AuthActivity filter 50732af
+          Action: "android.intent.action.VIEW"
+          Category: "android.intent.category.DEFAULT"
+          Category: "android.intent.category.BROWSABLE"
+          Scheme: "tencent1111048503"
+      http:
+        7de08a2 com.yingsheng.hayloufun/com.liesheng.hayloufun.NfcLauncherActivity filter 720a453
+          Action: "android.nfc.action.NDEF_DISCOVERED"
+          Category: "android.intent.category.DEFAULT"
+          Scheme: "http"
+          Authority: "fun-down.haylou.com": -1
+      um.6388011dba6a5259c4a07edd:
+        f773933 com.yingsheng.hayloufun/com.liesheng.hayloufun.SplashActivity filter d2bac42
+          Action: "android.intent.action.VIEW"
+          Category: "android.intent.category.DEFAULT"
+          Category: "android.intent.category.BROWSABLE"
+          Scheme: "um.6388011dba6a5259c4a07edd"
+      fbconnect:
+        ec53484 com.yingsheng.hayloufun/com.facebook.CustomTabActivity filter 90b2645
+          Action: "android.intent.action.VIEW"
+          Category: "android.intent.category.DEFAULT"
+          Category: "android.intent.category.BROWSABLE"
+          Scheme: "fbconnect"
+          Authority: "cct.com.yingsheng.hayloufun": -1
+      cc.liesheng.hayloufun:
+        9a314f0 com.yingsheng.hayloufun/com.leisheng.module_mine.ui.activity.StravaAuthCallbackActivity filter 64c4a8e
+          Action: "android.intent.action.VIEW"
+          Category: "android.intent.category.DEFAULT"
+          Category: "android.intent.category.BROWSABLE"
+          Scheme: "cc.liesheng.hayloufun"
+          Authority: "haylou.com": -1
+
+  Non-Data Actions:
+      android.intent.action.MAIN:
+        f773933 com.yingsheng.hayloufun/com.liesheng.hayloufun.SplashActivity filter d85328d
+          Action: "android.intent.action.MAIN"
+          Category: "android.intent.category.LAUNCHER"
+      androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE:
+        c713a69 com.yingsheng.hayloufun/com.leisheng.module_mine.ui.activity.SyncToGoogleHealthActivity filter 6297190
+          Action: "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"
+      android.intent.action.VIEW_PERMISSION_USAGE:
+        c713a69 com.yingsheng.hayloufun/com.leisheng.module_mine.ui.activity.SyncToGoogleHealthActivity filter 59f6a89
+          Action: "android.intent.action.VIEW_PERMISSION_USAGE"
+          Category: "android.intent.category.HEALTH_PERMISSIONS"
+      com.sina.weibo.sdk.action.ACTION_SDK_REQ_ACTIVITY:
+        2380cee com.yingsheng.hayloufun/com.yingsheng.shareutil.ShareActivity filter 1e4acb
+          Action: "com.sina.weibo.sdk.action.ACTION_SDK_REQ_ACTIVITY"
+          Category: "android.intent.category.DEFAULT"
+
+  MIME Typed Actions:
+      android.intent.action.GET_CONTENT:
+        2de8a97 com.yingsheng.hayloufun/com.liesheng.module_device.setting.activity.AddMusicActivity filter dc6819a
+          Action: "android.intent.action.GET_CONTENT"
+          Category: "android.intent.category.OPENABLE"
+          Category: "android.intent.category.DEFAULT"
+          Path: "PatternMatcher{GLOB: .*\.jpg,.png}"
+          Type: "video"
+          mPriority=0, mOrder=0, mHasPartialTypes=true
+
+Receiver Resolver Table:
+  Schemes:
+      package:
+        3e2358f com.yingsheng.hayloufun/com.liesheng.daemonlib.service.WakeUpReceiver$WakeUpAutoStartReceiver filter 57bac16
+          Action: "android.intent.action.PACKAGE_ADDED"
+          Action: "android.intent.action.PACKAGE_REMOVED"
+          Scheme: "package"
+
+  Non-Data Actions:
+      android.intent.action.BATTERY_OKAY:
+        f3c901c com.yingsheng.hayloufun/androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryNotLowProxy filter 68ba9f2
+          Action: "android.intent.action.BATTERY_OKAY"
+          Action: "android.intent.action.BATTERY_LOW"
+      android.intent.action.ACTION_POWER_DISCONNECTED:
+        25a1425 com.yingsheng.hayloufun/androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryChargingProxy filter 274d8fd
+          Action: "android.intent.action.ACTION_POWER_CONNECTED"
+          Action: "android.intent.action.ACTION_POWER_DISCONNECTED"
+        c1c09fa com.yingsheng.hayloufun/com.liesheng.daemonlib.service.WakeUpReceiver filter e7745d8
+          Action: "android.intent.action.USER_PRESENT"
+          Action: "android.intent.action.ACTION_POWER_CONNECTED"
+          Action: "android.intent.action.ACTION_POWER_DISCONNECTED"
+          Action: "com.xdandroid.hellodaemon.CANCEL_JOB_ALARM_SUB"
+      androidx.profileinstaller.action.SAVE_PROFILE:
+        4569bab com.yingsheng.hayloufun/androidx.profileinstaller.ProfileInstallReceiver filter 212854a
+          Action: "androidx.profileinstaller.action.SAVE_PROFILE"
+      com.facebook.sdk.ACTION_CURRENT_AUTHENTICATION_TOKEN_CHANGED:
+        d909208 com.yingsheng.hayloufun/com.facebook.AuthenticationTokenManager$CurrentAuthenticationTokenChangedBroadcastReceiver filter c968154
+          Action: "com.facebook.sdk.ACTION_CURRENT_AUTHENTICATION_TOKEN_CHANGED"
+      no.nordicsemi.android.support.v18.ACTION_FOUND:
+        d3ccda1 com.yingsheng.hayloufun/no.nordicsemi.android.support.v18.scanner.PendingIntentReceiver filter 7b1d66
+          Action: "no.nordicsemi.android.support.v18.ACTION_FOUND"
+      android.intent.action.DEVICE_STORAGE_LOW:
+        510cbc6 com.yingsheng.hayloufun/androidx.work.impl.background.systemalarm.ConstraintProxy$StorageNotLowProxy filter a6b4843
+          Action: "android.intent.action.DEVICE_STORAGE_LOW"
+          Action: "android.intent.action.DEVICE_STORAGE_OK"
+      android.net.conn.CONNECTIVITY_CHANGE:
+        7614787 com.yingsheng.hayloufun/androidx.work.impl.background.systemalarm.ConstraintProxy$NetworkStateProxy filter 6845ec0
+          Action: "android.net.conn.CONNECTIVITY_CHANGE"
+        3e2358f com.yingsheng.hayloufun/com.liesheng.daemonlib.service.WakeUpReceiver$WakeUpAutoStartReceiver filter d20bd31
+          Action: "android.intent.action.BOOT_COMPLETED"
+          Action: "android.net.conn.CONNECTIVITY_CHANGE"
+      com.facebook.sdk.ACTION_CURRENT_ACCESS_TOKEN_CHANGED:
+        1a0c6b4 com.yingsheng.hayloufun/com.facebook.CurrentAccessTokenExpirationBroadcastReceiver filter a44c8a7
+          Action: "com.facebook.sdk.ACTION_CURRENT_ACCESS_TOKEN_CHANGED"
+      android.intent.action.DEVICE_STORAGE_OK:
+        510cbc6 com.yingsheng.hayloufun/androidx.work.impl.background.systemalarm.ConstraintProxy$StorageNotLowProxy filter a6b4843
+          Action: "android.intent.action.DEVICE_STORAGE_LOW"
+          Action: "android.intent.action.DEVICE_STORAGE_OK"
+      android.intent.action.LOCALE_CHANGED:
+        137a2dd com.yingsheng.hayloufun/com.liesheng.hayloufun.receiver.LocaleChangedReceiver filter bb1e2a8
+          Action: "android.intent.action.LOCALE_CHANGED"
+      com.xdandroid.hellodaemon.CANCEL_JOB_ALARM_SUB:
+        c1c09fa com.yingsheng.hayloufun/com.liesheng.daemonlib.service.WakeUpReceiver filter e7745d8
+          Action: "android.intent.action.USER_PRESENT"
+          Action: "android.intent.action.ACTION_POWER_CONNECTED"
+          Action: "android.intent.action.ACTION_POWER_DISCONNECTED"
+          Action: "com.xdandroid.hellodaemon.CANCEL_JOB_ALARM_SUB"
+      androidx.profileinstaller.action.INSTALL_PROFILE:
+        4569bab com.yingsheng.hayloufun/androidx.profileinstaller.ProfileInstallReceiver filter 8b0a6ec
+          Action: "androidx.profileinstaller.action.INSTALL_PROFILE"
+      android.intent.action.BATTERY_LOW:
+        f3c901c com.yingsheng.hayloufun/androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryNotLowProxy filter 68ba9f2
+          Action: "android.intent.action.BATTERY_OKAY"
+          Action: "android.intent.action.BATTERY_LOW"
+      android.intent.action.TIMEZONE_CHANGED:
+        c3dde52 com.yingsheng.hayloufun/com.liesheng.haylou.utils.receiver.TimeChangedReceiver filter 3bce1c1
+          Action: "android.intent.action.TIME_SET"
+          Action: "android.intent.action.TIMEZONE_CHANGED"
+        580d523 com.yingsheng.hayloufun/androidx.work.impl.background.systemalarm.RescheduleReceiver filter 3bb07f9
+          Action: "android.intent.action.BOOT_COMPLETED"
+          Action: "android.intent.action.TIME_SET"
+          Action: "android.intent.action.TIMEZONE_CHANGED"
+      android.intent.action.TIME_SET:
+        c3dde52 com.yingsheng.hayloufun/com.liesheng.haylou.utils.receiver.TimeChangedReceiver filter 3bce1c1
+          Action: "android.intent.action.TIME_SET"
+          Action: "android.intent.action.TIMEZONE_CHANGED"
+        580d523 com.yingsheng.hayloufun/androidx.work.impl.background.systemalarm.RescheduleReceiver filter 3bb07f9
+          Action: "android.intent.action.BOOT_COMPLETED"
+          Action: "android.intent.action.TIME_SET"
+          Action: "android.intent.action.TIMEZONE_CHANGED"
+      androidx.profileinstaller.action.SKIP_FILE:
+        4569bab com.yingsheng.hayloufun/androidx.profileinstaller.ProfileInstallReceiver filter c9b2ab5
+          Action: "androidx.profileinstaller.action.SKIP_FILE"
+      androidx.profileinstaller.action.BENCHMARK_OPERATION:
+        4569bab com.yingsheng.hayloufun/androidx.profileinstaller.ProfileInstallReceiver filter 7bb7cbb
+          Action: "androidx.profileinstaller.action.BENCHMARK_OPERATION"
+      android.intent.action.BOOT_COMPLETED:
+        580d523 com.yingsheng.hayloufun/androidx.work.impl.background.systemalarm.RescheduleReceiver filter 3bb07f9
+          Action: "android.intent.action.BOOT_COMPLETED"
+          Action: "android.intent.action.TIME_SET"
+          Action: "android.intent.action.TIMEZONE_CHANGED"
+        3e2358f com.yingsheng.hayloufun/com.liesheng.daemonlib.service.WakeUpReceiver$WakeUpAutoStartReceiver filter d20bd31
+          Action: "android.intent.action.BOOT_COMPLETED"
+          Action: "android.net.conn.CONNECTIVITY_CHANGE"
+      android.intent.action.USER_PRESENT:
+        c1c09fa com.yingsheng.hayloufun/com.liesheng.daemonlib.service.WakeUpReceiver filter e7745d8
+          Action: "android.intent.action.USER_PRESENT"
+          Action: "android.intent.action.ACTION_POWER_CONNECTED"
+          Action: "android.intent.action.ACTION_POWER_DISCONNECTED"
+          Action: "com.xdandroid.hellodaemon.CANCEL_JOB_ALARM_SUB"
+      android.intent.action.ACTION_POWER_CONNECTED:
+        25a1425 com.yingsheng.hayloufun/androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryChargingProxy filter 274d8fd
+          Action: "android.intent.action.ACTION_POWER_CONNECTED"
+          Action: "android.intent.action.ACTION_POWER_DISCONNECTED"
+        c1c09fa com.yingsheng.hayloufun/com.liesheng.daemonlib.service.WakeUpReceiver filter e7745d8
+          Action: "android.intent.action.USER_PRESENT"
+          Action: "android.intent.action.ACTION_POWER_CONNECTED"
+          Action: "android.intent.action.ACTION_POWER_DISCONNECTED"
+          Action: "com.xdandroid.hellodaemon.CANCEL_JOB_ALARM_SUB"
+      androidx.work.diagnostics.REQUEST_DIAGNOSTICS:
+        4dd9a20 com.yingsheng.hayloufun/androidx.work.impl.diagnostics.DiagnosticsReceiver filter bf0259f
+          Action: "androidx.work.diagnostics.REQUEST_DIAGNOSTICS"
+      androidx.work.impl.background.systemalarm.UpdateProxies:
+        c108fd9 com.yingsheng.hayloufun/androidx.work.impl.background.systemalarm.ConstraintProxyUpdateReceiver filter 6a6733e
+          Action: "androidx.work.impl.background.systemalarm.UpdateProxies"
+
+Service Resolver Table:
+  Non-Data Actions:
+      com.yingsheng.hayloufun.messenger:
+        9b78d9e com.yingsheng.hayloufun/com.blankj.utilcode.util.MessengerUtils$ServerService filter 5ec833
+          Action: "com.yingsheng.hayloufun.messenger"
+      android.companion.CompanionDeviceService:
+        681a07f com.yingsheng.hayloufun/com.liesheng.haylou.service.AppCompanionService filter 31b2997 permission android.permission.BIND_COMPANION_DEVICE_SERVICE
+          Action: "android.companion.CompanionDeviceService"
+      android.service.notification.NotificationListenerService:
+        552384c com.yingsheng.hayloufun/com.liesheng.haylou.service.MsgNotifyService filter b06e784 permission android.permission.BIND_NOTIFICATION_LISTENER_SERVICE
+          Action: "android.service.notification.NotificationListenerService"
+      stop.task:
+        7f15095 com.yingsheng.hayloufun/com.liesheng.haylou.service.watch.WatchComService filter 92fb6d
+          Action: "do.task"
+          Action: "stop.task"
+      do.task:
+        7f15095 com.yingsheng.hayloufun/com.liesheng.haylou.service.watch.WatchComService filter 92fb6d
+          Action: "do.task"
+          Action: "stop.task"
+      androidx.health.platform.client.ACTION_BIND_SDK_SERVICE:
+        8ae5aa com.yingsheng.hayloufun/androidx.health.platform.client.impl.sdkservice.HealthDataSdkService filter a7e73a2
+          Action: "androidx.health.platform.client.ACTION_BIND_SDK_SERVICE"
+
+Permissions:
+  Permission [com.yingsheng.hayloufun.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION] (899c59b):
+    sourcePackage=com.yingsheng.hayloufun
+    uid=10263 gids=null type=0 prot=signature
+    perm=Permission{4908d38 com.yingsheng.hayloufun.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION}
+    packageSetting=PackageSetting{de36111 com.yingsheng.hayloufun/10263}
+
+Registered ContentProviders:
+  com.yingsheng.hayloufun/androidx.startup.InitializationProvider:
+    Provider{589b276 com.yingsheng.hayloufun/androidx.startup.InitializationProvider}
+  com.yingsheng.hayloufun/com.blankj.utilcode.util.UtilsFileProvider:
+    Provider{d452077 com.yingsheng.hayloufun/com.blankj.utilcode.util.UtilsFileProvider}
+  com.yingsheng.hayloufun/com.huawei.agconnect.core.provider.AGConnectInitializeProvider:
+    Provider{95d44e4 com.yingsheng.hayloufun/com.huawei.agconnect.core.provider.AGConnectInitializeProvider}
+  com.yingsheng.hayloufun/com.luck.picture.lib.basic.PictureFileProvider:
+    Provider{40bfd4d com.yingsheng.hayloufun/com.luck.picture.lib.basic.PictureFileProvider}
+  com.yingsheng.hayloufun/me.jessyan.autosize.InitProvider:
+    Provider{6d68002 com.yingsheng.hayloufun/me.jessyan.autosize.InitProvider}
+  com.yingsheng.hayloufun/androidx.core.content.FileProvider:
+    Provider{7e14d13 com.yingsheng.hayloufun/androidx.core.content.FileProvider}
+  com.yingsheng.hayloufun/com.facebook.FacebookContentProvider:
+    Provider{1bcb50 com.yingsheng.hayloufun/com.facebook.FacebookContentProvider}
+  com.yingsheng.hayloufun/com.huawei.hms.mlsdk.common.provider.MLInitializerProvider:
+    Provider{3a82149 com.yingsheng.hayloufun/com.huawei.hms.mlsdk.common.provider.MLInitializerProvider}
+  com.yingsheng.hayloufun/com.google.firebase.provider.FirebaseInitProvider:
+    Provider{309a4e com.yingsheng.hayloufun/com.google.firebase.provider.FirebaseInitProvider}
+
+ContentProvider Authorities:
+  [com.yingsheng.hayloufun.AGCInitializeProvider]:
+    Provider{95d44e4 com.yingsheng.hayloufun/com.huawei.agconnect.core.provider.AGConnectInitializeProvider}
+      applicationInfo=ApplicationInfo{a09a76f com.yingsheng.hayloufun}
+  [com.yingsheng.hayloufun.MLInitializerProvider]:
+    Provider{3a82149 com.yingsheng.hayloufun/com.huawei.hms.mlsdk.common.provider.MLInitializerProvider}
+      applicationInfo=ApplicationInfo{a09a76f com.yingsheng.hayloufun}
+  [com.yingsheng.hayloufun.luckProvider]:
+    Provider{40bfd4d com.yingsheng.hayloufun/com.luck.picture.lib.basic.PictureFileProvider}
+      applicationInfo=ApplicationInfo{a09a76f com.yingsheng.hayloufun}
+  [com.yingsheng.hayloufun.androidx-startup]:
+    Provider{589b276 com.yingsheng.hayloufun/androidx.startup.InitializationProvider}
+      applicationInfo=ApplicationInfo{a09a76f com.yingsheng.hayloufun}
+  [com.yingsheng.hayloufun.utilcode.fileprovider]:
+    Provider{d452077 com.yingsheng.hayloufun/com.blankj.utilcode.util.UtilsFileProvider}
+      applicationInfo=ApplicationInfo{a09a76f com.yingsheng.hayloufun}
+  [com.yingsheng.hayloufun.firebaseinitprovider]:
+    Provider{309a4e com.yingsheng.hayloufun/com.google.firebase.provider.FirebaseInitProvider}
+      applicationInfo=ApplicationInfo{a09a76f com.yingsheng.hayloufun}
+  [com.yingsheng.hayloufun.provider]:
+    Provider{7e14d13 com.yingsheng.hayloufun/androidx.core.content.FileProvider}
+      applicationInfo=ApplicationInfo{a09a76f com.yingsheng.hayloufun}
+  [com.facebook.app.FacebookContentProvider2797892210533983]:
+    Provider{1bcb50 com.yingsheng.hayloufun/com.facebook.FacebookContentProvider}
+      applicationInfo=ApplicationInfo{a09a76f com.yingsheng.hayloufun}
+  [com.yingsheng.hayloufun.autosize-init-provider]:
+    Provider{6d68002 com.yingsheng.hayloufun/me.jessyan.autosize.InitProvider}
+      applicationInfo=ApplicationInfo{a09a76f com.yingsheng.hayloufun}
+
+Key Set Manager:
+  [com.yingsheng.hayloufun]
+      Signing KeySets: 313
+
+Packages:
+  Package [com.yingsheng.hayloufun] (de36111):
+    userId=10263
+    pkg=Package{5fa4c7c com.yingsheng.hayloufun}
+    codePath=/data/app/com.yingsheng.hayloufun-Pbgg91PsdpAnwKWjHu0qdQ==
+    resourcePath=/data/app/com.yingsheng.hayloufun-Pbgg91PsdpAnwKWjHu0qdQ==
+    legacyNativeLibraryDir=/data/app/com.yingsheng.hayloufun-Pbgg91PsdpAnwKWjHu0qdQ==/lib
+    primaryCpuAbi=arm64-v8a
+    secondaryCpuAbi=null
+    versionCode=248 minSdk=26 targetSdk=35
+    versionName=V3.7.5
+    splits=[base]
+    apkSigningVersion=2
+    applicationInfo=ApplicationInfo{a09a76f com.yingsheng.hayloufun}
+    flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+    privateFlags=[ PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_UNRESIZEABLE ALLOW_AUDIO_PLAYBACK_CAPTURE PRIVATE_FLAG_REQUEST_LEGACY_EXTERNAL_STORAGE PARTIALLY_DIRECT_BOOT_AWARE ]
+    dataDir=/data/user/0/com.yingsheng.hayloufun
+    supportsScreens=[small, medium, large, xlarge, resizeable, anyDensity]
+    usesOptionalLibraries:
+      org.apache.http.legacy
+      android.ext.adservices
+      androidx.window.extensions
+      androidx.window.sidecar
+    usesLibraryFiles:
+      /system/framework/org.apache.http.legacy.jar
+    timeStamp=2026-04-12 16:44:44
+    firstInstallTime=2026-04-12 16:44:45
+    lastUpdateTime=2026-04-12 16:44:45
+    installerPackageName=com.android.vending
+    signatures=PackageSignatures{2c88905 version:2, signatures:[3e6b2439], past signatures:[]}
+    installPermissionsFixed=true
+    pkgFlags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+    declared permissions:
+      com.yingsheng.hayloufun.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION: prot=signature, INSTALLED
+    requested permissions:
+      android.permission.health.READ_HEART_RATE
+      android.permission.health.WRITE_HEART_RATE
+      android.permission.health.READ_STEPS
+      android.permission.health.WRITE_STEPS
+      android.permission.health.READ_EXERCISE
+      android.permission.health.WRITE_EXERCISE
+      android.permission.health.READ_SLEEP
+      android.permission.health.WRITE_SLEEP
+      android.permission.health.READ_SPEED
+      android.permission.health.WRITE_SPEED
+      android.permission.health.READ_DISTANCE
+      android.permission.health.WRITE_DISTANCE
+      android.permission.health.READ_TOTAL_CALORIES_BURNED
+      android.permission.health.WRITE_TOTAL_CALORIES_BURNED
+      android.permission.health.READ_WEIGHT
+      android.permission.health.WRITE_WEIGHT
+      android.permission.SCHEDULE_EXACT_ALARM
+      android.permission.INTERNET
+      android.permission.ACCESS_NETWORK_STATE
+      android.permission.DISABLE_KEYGUARD
+      android.permission.READ_CALL_LOG: restricted=true
+      android.permission.BLUETOOTH
+      android.permission.BLUETOOTH_SCAN
+      android.permission.BLUETOOTH_CONNECT
+      android.permission.REORDER_TASKS
+      android.permission.VIBRATE
+      android.permission.WRITE_EXTERNAL_STORAGE: restricted=true
+      android.permission.READ_EXTERNAL_STORAGE: restricted=true
+      android.permission.SYSTEM_ALERT_WINDOW
+      android.permission.BLUETOOTH_ADMIN
+      android.permission.CALL_PHONE
+      android.permission.ANSWER_PHONE_CALLS
+      android.permission.ACCESS_COARSE_LOCATION
+      android.permission.ACCESS_FINE_LOCATION
+      android.permission.CHANGE_WIFI_STATE
+      android.permission.ACCESS_LOCATION_EXTRA_COMMANDS
+      android.permission.ACCESS_WIFI_STATE
+      android.permission.CHANGE_NETWORK_STATE
+      android.permission.READ_PHONE_STATE
+      android.permission.READ_CONTACTS
+      android.permission.ACTIVITY_RECOGNITION
+      android.permission.ACCESS_BACKGROUND_LOCATION: restricted=true
+      android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+      android.permission.BLUETOOTH_PRIVILEGED
+      android.permission.POST_NOTIFICATIONS
+      android.permission.PERMISSIONS_STORAGE
+      android.permission.WAKE_LOCK
+      com.huawei.permission.external_app_settings.USE_COMPONENT
+      android.permission.CAMERA
+      android.permission.FLASHLIGHT
+      android.permission.FOREGROUND_SERVICE
+      android.permission.SEND_SMS: restricted=true
+      android.permission.QUERY_ALL_PACKAGES
+      android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION
+      android:project_media
+      android.permission.LOCAL_MAC_ADDRESS
+      android.permission.BODY_SENSORS
+      android.permission.FOREGROUND_SERVICE_LOCATION
+      android.permission.BLUETOOTH_ADVERTISE
+      android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE
+      android.permission.READ_CALENDAR
+      android.permission.REQUEST_COMPANION_PROFILE_WATCH
+      android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND
+      android.permission.REQUEST_COMPANION_USE_DATA_IN_BACKGROUND
+      android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE
+      android.permission.RECORD_AUDIO
+      android.permission.MODIFY_AUDIO_SETTINGS
+      android.permission.ACCESS_NOTIFICATION_POLICY
+      com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE
+      com.google.android.gms.permission.AD_ID
+      android.permission.RECEIVE_BOOT_COMPLETED
+      android.permission.ACCESS_ADSERVICES_ATTRIBUTION
+      android.permission.ACCESS_ADSERVICES_AD_ID
+      com.yingsheng.hayloufun.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+    install permissions:
+      com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE: granted=true
+      android.permission.MODIFY_AUDIO_SETTINGS: granted=true
+      android.permission.ACCESS_NOTIFICATION_POLICY: granted=true
+      android.permission.CHANGE_NETWORK_STATE: granted=true
+      android.permission.FOREGROUND_SERVICE: granted=true
+      android.permission.REQUEST_COMPANION_USE_DATA_IN_BACKGROUND: granted=true
+      android.permission.RECEIVE_BOOT_COMPLETED: granted=true
+      android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: granted=true
+      android.permission.BLUETOOTH: granted=true
+      android.permission.INTERNET: granted=true
+      android.permission.REORDER_TASKS: granted=true
+      android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND: granted=true
+      android.permission.BLUETOOTH_ADMIN: granted=true
+      android.permission.ACCESS_LOCATION_EXTRA_COMMANDS: granted=true
+      android.permission.CHANGE_WIFI_STATE: granted=true
+      android.permission.FLASHLIGHT: granted=true
+      android.permission.ACCESS_NETWORK_STATE: granted=true
+      android.permission.DISABLE_KEYGUARD: granted=true
+      com.yingsheng.hayloufun.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION: granted=true
+      android.permission.VIBRATE: granted=true
+      android.permission.ACCESS_WIFI_STATE: granted=true
+      com.google.android.gms.permission.AD_ID: granted=true
+      android.permission.WAKE_LOCK: granted=true
+    User 0: ceDataInode=1147823 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0 instant=false virtual=false
+      lastDisabledCaller: com.android.vending
+      gids=[3002, 3003, 3001]
+      runtime permissions:
+        android.permission.READ_CALENDAR: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.READ_CALL_LOG: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|RESTRICTION_INSTALLER_EXEMPT]
+        android.permission.ACCESS_FINE_LOCATION: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.ANSWER_PHONE_CALLS: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.BODY_SENSORS: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.READ_EXTERNAL_STORAGE: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|RESTRICTION_INSTALLER_EXEMPT]
+        android.permission.ACCESS_COARSE_LOCATION: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.READ_PHONE_STATE: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.SEND_SMS: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|RESTRICTION_INSTALLER_EXEMPT]
+        android.permission.CALL_PHONE: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.CAMERA: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.WRITE_EXTERNAL_STORAGE: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|RESTRICTION_INSTALLER_EXEMPT]
+        android.permission.ACTIVITY_RECOGNITION: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.RECORD_AUDIO: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.READ_CONTACTS: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.ACCESS_BACKGROUND_LOCATION: granted=false, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|RESTRICTION_INSTALLER_EXEMPT]
+      enabledComponents:
+        com.liesheng.daemonlib.service.WatchDogService
+        androidx.work.impl.background.systemalarm.RescheduleReceiver
+        androidx.work.impl.background.systemjob.SystemJobService
+
+Package Changes:
+  Sequence number=113
+  User 0:
+    seq=0, package=com.google.android.apps.photos
+    seq=8, package=com.google.android.gms
+    seq=79, package=com.twitter.android
+    seq=80, package=com.yingsheng.hayloufun
+    seq=112, package=com.google.android.apps.docs
+
+
+Dexopt state:
+  [com.yingsheng.hayloufun]
+    path: /data/app/com.yingsheng.hayloufun-Pbgg91PsdpAnwKWjHu0qdQ==/base.apk
+      arm64: [status=speed-profile] [reason=install-dm]
+      odex file size: base.art: 3252Kb base.odex: 14521Kb base.vdex: 70583Kb 
+
+
+Compiler stats:
+  [com.yingsheng.hayloufun]
+     base.apk - 29649
+
+Active APEX packages:
+
+
+Inactive APEX packages:
+
+
+Factory APEX packages:
+
+
+  APEX session state:
