@@ -1,0 +1,371 @@
+import '../models/device_debug.dart';
+
+class DeviceLabService {
+  const DeviceLabService();
+
+  List<DebugHostDevice> get hostDevices => const <DebugHostDevice>[
+        DebugHostDevice(
+          id: 'host-redmi-note-8t',
+          name: 'Redmi Note 8T',
+          platform: DebugPlatform.android,
+          osVersion: 'Android 10 / API 29',
+          identifier: '147734e1',
+          status: 'подключён по adb',
+          note:
+              'Локально подтверждены root через su, BLE/GATT активность и данные Haylou Fun.',
+        ),
+        DebugHostDevice(
+          id: 'host-iphone-xr',
+          name: 'iPhone XR',
+          platform: DebugPlatform.ios,
+          osVersion: 'iOS 17.3.1',
+          identifier: '00008020-00040C423E78003A',
+          status: 'подключён wirelessly',
+          note:
+              'Физический iPhone доступен для запуска Flutter и проверки iOS permission flow.',
+        ),
+        DebugHostDevice(
+          id: 'host-ipad-offline',
+          name: 'iPad (Alexandr)',
+          platform: DebugPlatform.ios,
+          osVersion: 'iOS 17.5.1',
+          identifier: '00008103-000511520E40801E',
+          status: 'offline',
+          note:
+              'Для отладки нужен unlock, Developer Mode и подключение к той же сети или по кабелю.',
+        ),
+      ];
+
+  List<PermissionDefinition> get permissions => const <PermissionDefinition>[
+        PermissionDefinition(
+          id: 'android.notifications',
+          title: 'Уведомления',
+          platform: DebugPlatform.android,
+          required: true,
+          summary:
+              'Нужны, чтобы тревоги и сообщения доверенным лицам доходили сразу.',
+          missingText:
+              'Не дано: приложение не сможет гарантированно доставлять тревоги и статусы.',
+        ),
+        PermissionDefinition(
+          id: 'android.bluetooth',
+          title: 'Bluetooth / BLE scan',
+          platform: DebugPlatform.android,
+          required: true,
+          summary:
+              'Нужен для поиска часов, pairing и чтения данных через vendor/BLE слой.',
+          missingText: 'Не дано: добавить часы и читать BLE-данные нельзя.',
+        ),
+        PermissionDefinition(
+          id: 'android.location',
+          title: 'Точная геопозиция',
+          platform: DebugPlatform.android,
+          required: true,
+          summary:
+              'На Android 10 BLE-поиск и геозоны упираются в location-права.',
+          missingText: 'Не дано: BLE discover и геозоны будут неполноценны.',
+        ),
+        PermissionDefinition(
+          id: 'android.health_connect',
+          title: 'Health Connect',
+          platform: DebugPlatform.android,
+          required: true,
+          summary:
+              'Нужен для production-слоя чтения и записи health-данных на Android.',
+          missingText:
+              'Не дано: L1 Health Layer читать пульс, шаги и сон не сможет.',
+        ),
+        PermissionDefinition(
+          id: 'android.activity',
+          title: 'Activity Recognition',
+          platform: DebugPlatform.android,
+          required: false,
+          summary:
+              'Нужно для более корректных шагов, тренировок и фоновых триггеров движения.',
+          missingText:
+              'Не дано: шаги и тренировки будут зависеть только от часов и vendor app.',
+        ),
+        PermissionDefinition(
+          id: 'android.background_location',
+          title: 'Фоновая геолокация',
+          platform: DebugPlatform.android,
+          required: false,
+          summary:
+              'Нужна для geofence и маршрутов после сворачивания приложения.',
+          missingText:
+              'Не дано: геозоны и фоновые маршрутные тревоги работать не будут.',
+        ),
+        PermissionDefinition(
+          id: 'ios.notifications',
+          title: 'Уведомления',
+          platform: DebugPlatform.ios,
+          required: true,
+          summary:
+              'Нужны для push-тревог и локальных предупреждений caregiver-сценария.',
+          missingText:
+              'Не дано: приложение не сможет доставлять тревожные сообщения.',
+        ),
+        PermissionDefinition(
+          id: 'ios.bluetooth',
+          title: 'Bluetooth',
+          platform: DebugPlatform.ios,
+          required: true,
+          summary:
+              'Нужен Mi Fitness и будущему vendor bridge для pairing с часами.',
+          missingText: 'Не дано: iPhone не сможет подключить часы по BLE.',
+        ),
+        PermissionDefinition(
+          id: 'ios.healthkit',
+          title: 'HealthKit / Apple Health',
+          platform: DebugPlatform.ios,
+          required: true,
+          summary:
+              'Нужен для L1-слоя чтения пульса, сна, активности и других health samples.',
+          missingText:
+              'Не дано: приложение не сможет читать health-данные через Apple Health.',
+        ),
+        PermissionDefinition(
+          id: 'ios.background_refresh',
+          title: 'Background App Refresh',
+          platform: DebugPlatform.ios,
+          required: true,
+          summary:
+              'Нужен для фоновой синхронизации и актуализации snapshot после выхода из app.',
+          missingText:
+              'Не дано: фоновые обновления и автоматический sync станут ненадёжными.',
+        ),
+        PermissionDefinition(
+          id: 'ios.location_always',
+          title: 'Геопозиция Always',
+          platform: DebugPlatform.ios,
+          required: false,
+          summary:
+              'Нужна для геозон и маршрутов вне активного сеанса приложения.',
+          missingText:
+              'Не дано: маршрутные и geofence-сценарии будут ограничены foreground-режимом.',
+        ),
+        PermissionDefinition(
+          id: 'ios.mi_fitness_health_sync',
+          title: 'Mi Fitness -> Apple Health',
+          platform: DebugPlatform.ios,
+          required: true,
+          summary:
+              'Это app-level тумблер в Mi Fitness, который разрешает синхронизацию в Apple Health.',
+          missingText:
+              'Не дано: даже при наличии HealthKit данные из Mi Fitness в Health не попадут.',
+        ),
+      ];
+
+  Map<String, bool> get defaultPermissionGrants => const <String, bool>{
+        'android.notifications': false,
+        'android.bluetooth': true,
+        'android.location': true,
+        'android.health_connect': false,
+        'android.activity': false,
+        'android.background_location': false,
+        'ios.notifications': false,
+        'ios.bluetooth': false,
+        'ios.healthkit': false,
+        'ios.background_refresh': false,
+        'ios.location_always': false,
+        'ios.mi_fitness_health_sync': false,
+      };
+
+  List<DebugWatchDevice> get watches => const <DebugWatchDevice>[
+        DebugWatchDevice(
+          id: 'haylou-rt-ls05s',
+          title: 'HAYLOU RT / LS05s',
+          platform: DebugPlatform.android,
+          hostDeviceLabel: 'Redmi Note 8T · Android 10',
+          state: DebugWatchState.verified,
+          stateLabel: 'локально подтверждено',
+          stateNote:
+              'BLE-адрес, firmware, companion app и SQLite-таблицы уже подтверждены локальным дампом.',
+          recommendedAdapterId: 'vendor_sdk',
+          companionApp: 'Haylou Fun / com.yingsheng.hayloufun',
+          bluetoothName: 'HAYLOU RT · 20:1B:88:F8:99:F4',
+          firmware: 'LS05s · V21.01.004.2.1.1.3.51',
+          dataRoute:
+              'Watch -> BLE GATT -> Haylou Fun -> MMKV/SQLite -> Health Connect и/или vendor API -> наш sync',
+          syncCadence:
+              'По локальной базе: heart rate 144 слота/сутки (~10 минут), steps 24 слота/сутки (~1 час), workout HR ~10 секунд.',
+          availableActions: <String>[
+            'pairing',
+            'читать pulse',
+            'читать steps',
+            'читать workouts',
+            'показать battery',
+            'делать локальный debug snapshot',
+          ],
+          stepsToConnect: <String>[
+            'Открыть Haylou Fun и залогиниться в companion app.',
+            'Выдать Bluetooth, location и уведомления, затем проверить Health Connect.',
+            'Запустить Add device и дождаться BLE-скана.',
+            'После pairing читать свежие данные через L2, а системный слой держать как fallback.',
+          ],
+          limitations: <String>[
+            'Web напрямую к BLE не подключается.',
+            'В текущем дампе sleep, SpO2 и stress таблицы есть, но sample-строки пока пустые.',
+            'Internal companion bridge годится только для локального research/debug.',
+          ],
+          supportedDataTypes: <String>[
+            'pulse',
+            'steps',
+            'exercise',
+            'sleep table',
+            'SpO2 table',
+            'stress table',
+            'device battery',
+          ],
+          requiredPermissionIds: <String>[
+            'android.notifications',
+            'android.bluetooth',
+            'android.location',
+            'android.health_connect',
+          ],
+          metrics: <DebugMetricSeries>[
+            DebugMetricSeries(
+              id: 'pulse-day',
+              label: 'Heart rate',
+              unit: 'bpm',
+              latestLabel: '74 bpm',
+              history: <int>[74, 74, 87, 90, 96, 97, 103, 101, 102, 98, 101],
+              state: DebugMetricState.cached,
+              origin: DebugDataOrigin.real,
+              stepSeconds: 600,
+              note:
+                  'В SQLite есть дневная запись и workout-сэмплы. Текущий снимок не realtime, а локальный dump.',
+            ),
+            DebugMetricSeries(
+              id: 'steps-day',
+              label: 'Steps',
+              unit: 'steps',
+              latestLabel: '127',
+              history: <int>[0, 0, 0, 0, 0, 0, 0, 127],
+              state: DebugMetricState.cached,
+              origin: DebugDataOrigin.real,
+              stepSeconds: 3600,
+              note:
+                  'Шаги пришли в STEP_DATA_ENTITY. Схема хранения почасовая, а не покадровая.',
+            ),
+            DebugMetricSeries(
+              id: 'workout-pulse',
+              label: 'Workout pulse',
+              unit: 'bpm',
+              latestLabel: 'avg 99 / max 108',
+              history: <int>[74, 87, 90, 96, 97, 103, 101, 104, 106, 107, 103],
+              state: DebugMetricState.live,
+              origin: DebugDataOrigin.real,
+              stepSeconds: 10,
+              note:
+                  'Тренировочный блок уже содержит плотные heart-rate samples и годится для debug-графика.',
+            ),
+          ],
+        ),
+        DebugWatchDevice(
+          id: 'redmi-watch-5-ios',
+          title: 'Redmi Watch 5',
+          platform: DebugPlatform.ios,
+          hostDeviceLabel: 'iPhone XR · iOS 17.3.1',
+          state: DebugWatchState.documented,
+          stateLabel: 'сценарий описан',
+          stateNote:
+              'Подключение и Apple Health sync подтверждены официальной документацией Xiaomi, но локальный data dump ещё не снят.',
+          recommendedAdapterId: 'health_layer',
+          companionApp: 'Mi Fitness',
+          bluetoothName: 'Redmi Watch 5XXXX',
+          firmware: 'ожидаем после первого pairing',
+          dataRoute:
+              'Watch -> BLE -> Mi Fitness -> Apple Health / HealthKit -> наш iOS bridge -> сервер',
+          syncCadence:
+              'Ставим цель для MVP: latest sync 5-10 минут, history backfill 15 минут. Реальный фон и доступность зависит от Mi Fitness + HealthKit.',
+          availableActions: <String>[
+            'pairing',
+            'читать pulse через HealthKit',
+            'читать сон',
+            'читать шаги',
+            'читать SpO2',
+            'рисовать свои графики в app',
+          ],
+          stepsToConnect: <String>[
+            'Установить Mi Fitness на iPhone и войти в Xiaomi Account.',
+            'Выдать Bluetooth, notifications и HealthKit-доступы.',
+            'Добавить часы по QR, Add device или Add model -> Redmi Watch 5.',
+            'В Mi Fitness включить Profile -> Third-party data -> Health и выбрать данные для sync в Apple Health.',
+          ],
+          limitations: <String>[
+            'Пока нет локального захвата реальной iOS базы или live-потока.',
+            'Для production лучше опираться на HealthKit, а не на внутренности Mi Fitness.',
+            'Без app-level тумблера Mi Fitness -> Apple Health L1-слой останется пустым.',
+          ],
+          supportedDataTypes: <String>[
+            'heart rate',
+            'steps',
+            'sleep',
+            'workouts',
+            'SpO2',
+            'stress',
+            'notifications',
+          ],
+          requiredPermissionIds: <String>[
+            'ios.notifications',
+            'ios.bluetooth',
+            'ios.healthkit',
+            'ios.background_refresh',
+            'ios.mi_fitness_health_sync',
+          ],
+          metrics: <DebugMetricSeries>[
+            DebugMetricSeries(
+              id: 'ios-pulse',
+              label: 'Heart rate',
+              unit: 'bpm',
+              latestLabel: 'ожидаем live sample',
+              history: <int>[72, 74, 73, 76, 78, 77, 79],
+              state: DebugMetricState.expected,
+              origin: DebugDataOrigin.demo,
+              stepSeconds: 600,
+              note:
+                  'Это preview-профиль для первого pairing. После реального sync заменим на фактические samples.',
+            ),
+            DebugMetricSeries(
+              id: 'ios-sleep',
+              label: 'Sleep',
+              unit: 'min',
+              latestLabel: 'ожидаем после ночи',
+              history: <int>[420, 436, 412, 448, 439, 452, 441],
+              state: DebugMetricState.expected,
+              origin: DebugDataOrigin.demo,
+              stepSeconds: 3600,
+              note:
+                  'Через Apple Health ожидаем агрегированные sleep-блоки, а не прямой поток с часов.',
+            ),
+            DebugMetricSeries(
+              id: 'ios-spo2',
+              label: 'SpO2',
+              unit: '%',
+              latestLabel: 'ожидаем sample',
+              history: <int>[96, 97, 97, 96, 98, 97, 97],
+              state: DebugMetricState.expected,
+              origin: DebugDataOrigin.demo,
+              stepSeconds: 1800,
+              note:
+                  'SpO2 и stress рисуем как ожидаемые capability до первого реального чтения с iPhone.',
+            ),
+          ],
+        ),
+      ];
+
+  PermissionDefinition permissionById(String permissionId) {
+    return permissions.firstWhere(
+      (item) => item.id == permissionId,
+      orElse: () => permissions.first,
+    );
+  }
+
+  DebugWatchDevice watchById(String watchId) {
+    return watches.firstWhere(
+      (item) => item.id == watchId,
+      orElse: () => watches.first,
+    );
+  }
+}

@@ -5,6 +5,7 @@ import '../../core/models/forms.dart';
 import '../../core/state/app_controller.dart';
 import '../base/base_screen.dart';
 import '../widgets/app_ui.dart';
+import 'app_routes.dart';
 
 class SettingsScreen extends BaseScreen {
   const SettingsScreen({
@@ -81,6 +82,13 @@ class SettingsScreen extends BaseScreen {
                 },
                 tone: AppActionTone.ghost,
               ),
+              const SizedBox(height: AppTokens.space10),
+              actionButton(
+                context: context,
+                label: 'Открыть device lab',
+                onPressed: () => onNavigate(AppRoutes.devicesLab),
+                tone: AppActionTone.secondary,
+              ),
             ],
           ),
         ),
@@ -134,36 +142,17 @@ class SettingsScreen extends BaseScreen {
         const SizedBox(height: AppTokens.space14),
         appPanel(
           context: context,
-          eyebrow: 'app toggles',
-          title: 'Push и каналы уведомлений',
+          eyebrow: 'навигация',
+          title: 'Уведомления теперь в профиле',
+          body:
+              'Быстрые push-настройки и каналы уведомлений вынесены в профиль, чтобы устройство и доступы не раздували экран.',
           child: Column(
             children: <Widget>[
-              appToggleTile(
-                label: 'Push notifications',
-                value: settings.pushEnabled,
-                onChanged: (value) =>
-                    controller.updateSettings(mutate(pushEnabled: value)),
-              ),
-              const SizedBox(height: AppTokens.space12),
-              appToggleTile(
-                label: 'Telegram fallback',
-                value: settings.telegramFallback,
-                onChanged: (value) =>
-                    controller.updateSettings(mutate(telegramFallback: value)),
-              ),
-              const SizedBox(height: AppTokens.space12),
-              appToggleTile(
-                label: 'Geofence alerts',
-                value: settings.geofenceAlerts,
-                onChanged: (value) =>
-                    controller.updateSettings(mutate(geofenceAlerts: value)),
-              ),
-              const SizedBox(height: AppTokens.space12),
-              appToggleTile(
-                label: 'Weekly digest',
-                value: settings.weeklyDigest,
-                onChanged: (value) =>
-                    controller.updateSettings(mutate(weeklyDigest: value)),
+              actionButton(
+                context: context,
+                label: 'Открыть профиль',
+                onPressed: () => onNavigate(AppRoutes.profile),
+                tone: AppActionTone.secondary,
               ),
             ],
           ),

@@ -4,6 +4,8 @@ import '../../core/design/app_tokens.dart';
 import '../../core/state/app_controller.dart';
 import '../base/base_screen.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/permission_gate_panel.dart';
+import 'app_routes.dart';
 
 class ConnectScreen extends BaseScreen {
   const ConnectScreen({
@@ -24,7 +26,7 @@ class ConnectScreen extends BaseScreen {
       'Все главные поля уже лежат в локальном state и кэше. Тут же выбирается активный слой подключения и стартует pairing.';
 
   @override
-  String get kicker => 'подключение устройства';
+  String get kicker => 'устройство';
 
   @override
   String get step => '1 / 3';
@@ -34,9 +36,17 @@ class ConnectScreen extends BaseScreen {
     final form = controller.snapshot.controlForm;
     final selectedAdapter = controller.snapshot.selectedAdapterId;
     final binding = controller.deviceBinding;
+    final selectedWatch = controller.selectedDebugWatch;
+    final permissions = controller.permissionsForWatch(selectedWatch);
 
     return Column(
       children: <Widget>[
+        PermissionGatePanel(
+          platformLabel: controller.activeDebugPlatformLabel,
+          permissions: permissions,
+          onToggle: controller.togglePermissionGrant,
+        ),
+        const SizedBox(height: AppTokens.space14),
         appPanel(
           context: context,
           eyebrow: 'данные носителя',
@@ -63,6 +73,13 @@ class ConnectScreen extends BaseScreen {
                 hint: 'Например: HAYLOU RT, Apple Watch, Galaxy Watch.',
                 onChanged: (value) => controller
                     .updateControlForm(form.copyWith(watchModel: value)),
+              ),
+              const SizedBox(height: AppTokens.space12),
+              actionButton(
+                context: context,
+                label: 'Выбрать из device lab',
+                tone: AppActionTone.ghost,
+                onPressed: () => onNavigate(AppRoutes.devicesLab),
               ),
               const SizedBox(height: AppTokens.space12),
               appSelectField(
@@ -193,8 +210,18 @@ class ConnectScreen extends BaseScreen {
               ? 'Переподключить устройство'
               : 'Подключить устройство',
           onPressed: () {
+            if (controller.snapshot.selectedDebugWatchId != selectedWatch.id) {
+              controller.applyDebugWatch(selectedWatch.id);
+            }
             controller.connectSelectedAdapter();
           },
+        ),
+        const SizedBox(height: AppTokens.space10),
+        actionButton(
+          context: context,
+          label: 'Открыть список устройств',
+          onPressed: () => onNavigate(AppRoutes.devicesLab),
+          tone: AppActionTone.secondary,
         ),
       ],
     );

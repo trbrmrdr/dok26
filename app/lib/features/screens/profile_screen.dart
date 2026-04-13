@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/design/app_tokens.dart';
+import '../../core/models/forms.dart';
 import '../../core/state/app_controller.dart';
 import '../base/base_screen.dart';
 import '../widgets/app_ui.dart';
@@ -31,6 +32,21 @@ class ProfileScreen extends BaseScreen {
   Widget buildBody(BuildContext context, AppController controller) {
     final control = controller.snapshot.controlForm;
     final trust = controller.snapshot.trustForm;
+    final settings = controller.snapshot.settings;
+
+    AppSettings mutateSettings({
+      bool? pushEnabled,
+      bool? telegramFallback,
+      bool? geofenceAlerts,
+      bool? weeklyDigest,
+    }) {
+      return settings.copyWith(
+        pushEnabled: pushEnabled,
+        telegramFallback: telegramFallback,
+        geofenceAlerts: geofenceAlerts,
+        weeklyDigest: weeklyDigest,
+      );
+    }
 
     return Column(
       children: <Widget>[
@@ -97,9 +113,59 @@ class ProfileScreen extends BaseScreen {
           ),
         ),
         const SizedBox(height: AppTokens.space14),
+        appPanel(
+          context: context,
+          tone: AppPanelTone.soft,
+          eyebrow: 'настройки',
+          title: 'Уведомления и каналы',
+          body:
+              'Сверни или раскрой этот блок прямо из профиля, чтобы не ходить на отдельный экран.',
+          child: AppDisclosurePanel(
+            title: 'Настройки уведомлений',
+            body:
+                'Push, fallback и еженедельные сводки живут здесь. Это основной быстрый доступ для профиля.',
+            initiallyExpanded: false,
+            child: Column(
+              children: <Widget>[
+                appToggleTile(
+                  label: 'Push notifications',
+                  value: settings.pushEnabled,
+                  onChanged: (value) => controller.updateSettings(
+                    mutateSettings(pushEnabled: value),
+                  ),
+                ),
+                const SizedBox(height: AppTokens.space12),
+                appToggleTile(
+                  label: 'Telegram fallback',
+                  value: settings.telegramFallback,
+                  onChanged: (value) => controller.updateSettings(
+                    mutateSettings(telegramFallback: value),
+                  ),
+                ),
+                const SizedBox(height: AppTokens.space12),
+                appToggleTile(
+                  label: 'Geofence alerts',
+                  value: settings.geofenceAlerts,
+                  onChanged: (value) => controller.updateSettings(
+                    mutateSettings(geofenceAlerts: value),
+                  ),
+                ),
+                const SizedBox(height: AppTokens.space12),
+                appToggleTile(
+                  label: 'Weekly digest',
+                  value: settings.weeklyDigest,
+                  onChanged: (value) => controller.updateSettings(
+                    mutateSettings(weeklyDigest: value),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: AppTokens.space14),
         actionButton(
           context: context,
-          label: 'Перейти в настройки',
+          label: 'Открыть расширенные настройки',
           onPressed: () => onNavigate(AppRoutes.settings),
         ),
       ],

@@ -8,6 +8,44 @@ enum AppActionTone { primary, secondary, ghost, danger }
 
 enum AppBadgeTone { online, warn, muted, critical }
 
+Widget demoModeStrip({
+  required BuildContext context,
+  String title = 'DEBUG / DEMO',
+  String message =
+      'Часть карточек, графиков и витальных показателей сейчас берётся из debug snapshot или demo seed. Это не release-телеметрия.',
+}) {
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(AppTokens.space14),
+    decoration: BoxDecoration(
+      color: const Color(0x1FAE6E44),
+      borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+      border: Border.all(color: AppTokens.line),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          title,
+          style: const TextStyle(
+            color: AppTokens.warning,
+            fontSize: 12,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.0,
+          ),
+        ),
+        const SizedBox(height: AppTokens.space8),
+        Text(
+          message,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: AppTokens.text,
+              ),
+        ),
+      ],
+    ),
+  );
+}
+
 Widget appPanel({
   required BuildContext context,
   String? eyebrow,
@@ -433,6 +471,103 @@ Widget detailRow({
       },
     ),
   );
+}
+
+class AppDisclosurePanel extends StatefulWidget {
+  const AppDisclosurePanel({
+    super.key,
+    required this.title,
+    required this.child,
+    this.eyebrow,
+    this.body,
+    this.initiallyExpanded = false,
+  });
+
+  final String title;
+  final Widget child;
+  final String? eyebrow;
+  final String? body;
+  final bool initiallyExpanded;
+
+  @override
+  State<AppDisclosurePanel> createState() => _AppDisclosurePanelState();
+}
+
+class _AppDisclosurePanelState extends State<AppDisclosurePanel> {
+  late bool _expanded = widget.initiallyExpanded;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppTokens.space14),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.58),
+        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        border: Border.all(color: AppTokens.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    if (widget.eyebrow != null) ...<Widget>[
+                      Text(
+                        widget.eyebrow!,
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                      const SizedBox(height: AppTokens.space4),
+                    ],
+                    Text(
+                      widget.title,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    if (widget.body != null) ...<Widget>[
+                      const SizedBox(height: AppTokens.space8),
+                      Text(
+                        widget.body!,
+                        style: const TextStyle(
+                          color: AppTokens.textSoft,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppTokens.space12),
+              actionButton(
+                context: context,
+                label: _expanded ? 'Свернуть' : 'Развернуть',
+                expand: false,
+                tone: AppActionTone.ghost,
+                onPressed: () {
+                  setState(() {
+                    _expanded = !_expanded;
+                  });
+                },
+              ),
+            ],
+          ),
+          AnimatedCrossFade(
+            firstChild: const SizedBox(height: 0),
+            secondChild: Padding(
+              padding: const EdgeInsets.only(top: AppTokens.space14),
+              child: widget.child,
+            ),
+            crossFadeState: _expanded
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+            duration: const Duration(milliseconds: 180),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ToggleCopy extends StatelessWidget {

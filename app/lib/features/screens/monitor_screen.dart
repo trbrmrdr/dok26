@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../core/design/app_tokens.dart';
+import '../../core/models/device_debug.dart';
 import '../../core/models/ward.dart';
 import '../../core/state/app_controller.dart';
 import '../base/base_screen.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/time_series_chart_sheet.dart';
 import 'app_routes.dart';
 
 class MonitorScreen extends BaseScreen {
@@ -32,8 +34,23 @@ class MonitorScreen extends BaseScreen {
   String get step => 'Монитор';
 
   @override
+  ScreenDataMode resolveDataMode(AppController controller) {
+    final selectedWatch = controller.selectedDebugWatch;
+    if (controller.deviceBinding == null) {
+      return ScreenDataMode.demo;
+    }
+    if (selectedWatch.state == DebugWatchState.verified) {
+      return ScreenDataMode.mixed;
+    }
+    return ScreenDataMode.demo;
+  }
+
+  @override
   Widget buildBody(BuildContext context, AppController controller) {
     final ward = controller.selectedWard;
+    final binding = controller.deviceBinding;
+    final selectedWatch = controller.selectedDebugWatch;
+    final monitorMode = resolveDataMode(controller);
     WardAlert? latestAlert;
     for (final alert in ward.alerts) {
       if (alert.status == AlertState.newAlert) {
@@ -44,6 +61,70 @@ class MonitorScreen extends BaseScreen {
 
     return Column(
       children: <Widget>[
+        appPanel(
+          context: context,
+          eyebrow: 'источник',
+          title: binding?.watchModel ?? selectedWatch.title,
+          body: binding == null
+              ? 'Устройство ещё не привязано. Сейчас монитор показывает локальный preview потока.'
+              : '${binding.adapterLabel} · ${binding.layerLabel}',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Wrap(
+                spacing: AppTokens.space8,
+                runSpacing: AppTokens.space8,
+                children: <Widget>[
+                  statusBadge(
+                    label: ward.online ? 'онлайн' : 'offline',
+                    tone: ward.online
+                        ? AppBadgeTone.online
+                        : AppBadgeTone.critical,
+                  ),
+                  _MonitorTag(
+                    label: monitorMode == ScreenDataMode.demo
+                        ? 'полное demo'
+                        : 'demo / real',
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTokens.space12),
+              detailRow(
+                label: 'Последнее измерение',
+                value: ward.syncAge,
+              ),
+              detailRow(
+                label: 'Последняя точка',
+                value: ward.locationAge,
+              ),
+              detailRow(
+                label: 'Источник',
+                value: binding?.statusText ?? selectedWatch.stateNote,
+              ),
+              if (controller.isSyncingWard) ...<Widget>[
+                const SizedBox(height: AppTokens.space8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: controller.wardSyncProgress,
+                    minHeight: 8,
+                    backgroundColor: AppTokens.line,
+                    color: AppTokens.accent,
+                  ),
+                ),
+                const SizedBox(height: AppTokens.space8),
+                Text(
+                  controller.wardSyncStatus,
+                  style: const TextStyle(
+                    color: AppTokens.textSoft,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppTokens.space14),
         appPanel(
           context: context,
           tone: AppPanelTone.soft,
@@ -82,33 +163,63 @@ class MonitorScreen extends BaseScreen {
           context: context,
           eyebrow: 'тренд',
           title: 'Последние измерения',
-          child: SizedBox(
-            height: 120,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: ward.pulseHistory.map((value) {
-                return Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: <Widget>[
-                      Container(
-                        width: 18,
-                        height: 32 + (value - 70) * 3,
-                        decoration: BoxDecoration(
-                          color: AppTokens.accent.withOpacity(0.78),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                      const SizedBox(height: AppTokens.space8),
-                      Text(
-                        '$value',
-                        style: const TextStyle(
-                            fontSize: 12, color: AppTokens.textSoft),
-                      ),
-                    ],
+          body:
+              'Тапни по графику, чтобы открыть детальный просмотр по времени с zoom и pan.',
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+              onTap: () {
+                openTimeSeriesChartSheet(
+                  context,
+                  config: TimeSeriesChartConfig(
+                    title: 'Pulse history',
+                    subtitle: binding?.watchModel ?? selectedWatch.title,
+                    unit: 'bpm',
+                    latestLabel: '${ward.lastPulse} bpm',
+                    points: ward.pulseHistory,
+                    step: const Duration(minutes: 5),
+                    lastMeasuredLabel: ward.syncAge,
+                    note: ward.note,
+                    mode: monitorMode == ScreenDataMode.demo
+                        ? ChartDataMode.demo
+                        : ChartDataMode.mixed,
+                    accent: AppTokens.accent,
                   ),
                 );
-              }).toList(),
+              },
+              child: SizedBox(
+                height: 132,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: ward.pulseHistory.map((value) {
+                    return Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: <Widget>[
+                          Container(
+                            width: 18,
+                            height: 32 + (value - 70) * 3,
+                            decoration: BoxDecoration(
+                              color: AppTokens.accent.withOpacity(0.78),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                          const SizedBox(height: AppTokens.space8),
+                          Text(
+                            '$value',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTokens.textSoft,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
             ),
           ),
         ),
@@ -175,10 +286,12 @@ class MonitorScreen extends BaseScreen {
         const SizedBox(height: AppTokens.space14),
         actionButton(
           context: context,
-          label: 'Обновить sync',
-          onPressed: () {
-            controller.refreshSelectedWard();
-          },
+          label: controller.isSyncingWard
+              ? 'Обновляем: ${(controller.wardSyncProgress * 100).round()}%'
+              : 'Обновить sync',
+          onPressed: controller.isSyncingWard
+              ? null
+              : () => controller.refreshSelectedWard(),
         ),
         const SizedBox(height: AppTokens.space10),
         actionButton(
@@ -195,6 +308,32 @@ class MonitorScreen extends BaseScreen {
           tone: AppActionTone.ghost,
         ),
       ],
+    );
+  }
+}
+
+class _MonitorTag extends StatelessWidget {
+  const _MonitorTag({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0x12172229),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppTokens.line),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: AppTokens.textSoft,
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
   }
 }

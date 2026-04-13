@@ -4,9 +4,11 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../models/app_snapshot.dart';
+import '../models/device_debug.dart';
 import '../models/flash_message.dart';
 import '../models/forms.dart';
 import '../models/ward.dart';
+import '../services/device_lab_service.dart';
 import '../services/local_cache_service.dart';
 import '../services/server_service.dart';
 import '../sync/connector_adapter.dart';
@@ -14,18 +16,21 @@ import '../sync/sync_coordinator.dart';
 
 class AppController extends ChangeNotifier {
   AppController._({
+    required DeviceLabService deviceLab,
     required LocalCacheService localCache,
     required ServerService serverService,
     required SyncCoordinator syncCoordinator,
     required AppSnapshot snapshot,
     required ServerRuntimeState serverRuntime,
   })  : _localCache = localCache,
+        _deviceLab = deviceLab,
         _serverService = serverService,
         _syncCoordinator = syncCoordinator,
         _snapshot = snapshot,
         _serverRuntime = serverRuntime;
 
   final LocalCacheService _localCache;
+  final DeviceLabService _deviceLab;
   final ServerService _serverService;
   final SyncCoordinator _syncCoordinator;
 
@@ -33,15 +38,29 @@ class AppController extends ChangeNotifier {
   ServerRuntimeState _serverRuntime;
   FlashMessage? _flash;
   Timer? _flashTimer;
+  bool _isSyncingWard = false;
+  double _wardSyncProgress = 0;
+  String _wardSyncStatus = 'Ожидание синхронизации.';
 
   static Future<AppController> bootstrap() async {
+    const deviceLab = DeviceLabService();
     final localCache = await LocalCacheService.create();
     final serverService = ServerService();
     final syncCoordinator = SyncCoordinator(serverService: serverService);
-    final snapshot = localCache.loadSnapshot() ?? AppSnapshot.seed();
+    final cachedSnapshot = localCache.loadSnapshot();
+    final seed = AppSnapshot.seed();
+    final snapshot = cachedSnapshot == null
+        ? seed
+        : cachedSnapshot.copyWith(
+            permissionGrants: <String, bool>{
+              ...deviceLab.defaultPermissionGrants,
+              ...cachedSnapshot.permissionGrants,
+            },
+          );
     final runtime = await serverService.boot();
 
     final controller = AppController._(
+      deviceLab: deviceLab,
       localCache: localCache,
       serverService: serverService,
       syncCoordinator: syncCoordinator,
@@ -57,10 +76,80 @@ class AppController extends ChangeNotifier {
   FlashMessage? get flash => _flash;
   ServerRuntimeState get serverRuntime => _serverRuntime;
   List<ConnectorAdapter> get adapters => _syncCoordinator.adapters;
+  List<DebugHostDevice> get hostDevices => _deviceLab.hostDevices;
+  List<DebugWatchDevice> get debugWatches => _deviceLab.watches;
+  DebugPlatform get activeDebugPlatform {
+    if (kIsWeb) {
+      return DebugPlatform.android;
+    }
+
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.iOS => DebugPlatform.ios,
+      _ => DebugPlatform.android,
+    };
+  }
+
+  String get activeDebugPlatformLabel =>
+      activeDebugPlatform == DebugPlatform.ios ? 'iOS' : 'Android';
+
+  List<DebugHostDevice> get activeHostDevices => hostDevices
+      .where(
+        (item) =>
+            item.platform == activeDebugPlatform ||
+            item.platform == DebugPlatform.shared,
+      )
+      .toList(growable: false);
+
+  List<DebugWatchDevice> get activeDebugWatches => debugWatches
+      .where(
+        (item) =>
+            item.platform == activeDebugPlatform ||
+            item.platform == DebugPlatform.shared,
+      )
+      .toList(growable: false);
+
   Ward get selectedWard => _snapshot.selectedWard;
+  DebugWatchDevice get selectedDebugWatch {
+    final requested = _deviceLab.watchById(_snapshot.selectedDebugWatchId);
+    if (requested.platform == activeDebugPlatform ||
+        requested.platform == DebugPlatform.shared) {
+      return requested;
+    }
+
+    return activeDebugWatches.isNotEmpty ? activeDebugWatches.first : requested;
+  }
+
   DeviceBinding? get deviceBinding => _snapshot.deviceBinding;
+  bool get isSyncingWard => _isSyncingWard;
+  double get wardSyncProgress => _wardSyncProgress;
+  String get wardSyncStatus => _wardSyncStatus;
 
   String get cacheStatus => 'SharedPreferences cache активен.';
+
+  bool isPermissionGranted(String permissionId) {
+    return _snapshot.permissionGrants[permissionId] ??
+        _deviceLab.defaultPermissionGrants[permissionId] ??
+        false;
+  }
+
+  List<DevicePermissionState> permissionsForWatch(DebugWatchDevice watch) {
+    return watch.requiredPermissionIds
+        .map(
+          (permissionId) => DevicePermissionState(
+            definition: _deviceLab.permissionById(permissionId),
+            granted: isPermissionGranted(permissionId),
+          ),
+        )
+        .toList();
+  }
+
+  List<DevicePermissionState> get selectedDebugPermissions =>
+      permissionsForWatch(selectedDebugWatch);
+
+  List<DevicePermissionState> get selectedDebugBlockingPermissions =>
+      selectedDebugPermissions
+          .where((item) => item.definition.required && !item.granted)
+          .toList();
 
   void setFlash(FlashMessage? message) {
     _flashTimer?.cancel();
@@ -100,7 +189,46 @@ class AppController extends ChangeNotifier {
     _commit('Слой подключения переключён.');
   }
 
+  void selectDebugWatch(String watchId) {
+    _snapshot = _snapshot.copyWith(selectedDebugWatchId: watchId);
+    notifyListeners();
+    unawaited(_persist());
+  }
+
+  void togglePermissionGrant(String permissionId) {
+    final next = <String, bool>{
+      ..._deviceLab.defaultPermissionGrants,
+      ..._snapshot.permissionGrants,
+    };
+    next[permissionId] = !(next[permissionId] ?? false);
+    _snapshot = _snapshot.copyWith(permissionGrants: next);
+    _commit('Permission state обновлён.');
+  }
+
+  void applyDebugWatch(String watchId) {
+    final watch = _deviceLab.watchById(watchId);
+    _snapshot = _snapshot.copyWith(
+      selectedDebugWatchId: watch.id,
+      selectedAdapterId: watch.recommendedAdapterId,
+      controlForm: _snapshot.controlForm.copyWith(
+        watchModel: watch.title,
+        sourceType: watch.recommendedAdapterId,
+      ),
+      clearDeviceBinding: true,
+    );
+    _commit('Debug-профиль ${watch.title} применён к подключению.');
+  }
+
   Future<void> connectSelectedAdapter() async {
+    final missing = selectedDebugBlockingPermissions;
+    if (missing.isNotEmpty) {
+      final labels = missing.map((item) => item.definition.title).join(', ');
+      _commit(
+        'Нет обязательных разрешений: $labels. Пока не дадите доступ, добавить устройство нельзя.',
+        tone: FlashTone.danger,
+      );
+      return;
+    }
     final binding = await _syncCoordinator.connect(
       adapterId: _snapshot.selectedAdapterId,
       controlForm: _snapshot.controlForm,
@@ -115,18 +243,52 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> refreshSelectedWard() async {
-    final result = await _syncCoordinator.syncWard(
+    if (_isSyncingWard) {
+      return;
+    }
+
+    _setWardSyncState(
+      syncing: true,
+      progress: 0.08,
+      status: 'Проверяем канал и состояние часов...',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 140));
+    _setWardSyncState(
+      syncing: true,
+      progress: 0.32,
+      status: 'Считываем последние витальные показатели...',
+    );
+
+    final resultFuture = _syncCoordinator.syncWard(
       adapterId: _snapshot.selectedAdapterId,
       ward: selectedWard,
       currentBinding: _snapshot.deviceBinding,
     );
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    _setWardSyncState(
+      syncing: true,
+      progress: 0.68,
+      status: 'Передаём snapshot в локальный state и на server...',
+    );
+    final result = await resultFuture;
     _replaceWard(result.ward);
     _serverRuntime = ServerRuntimeState(
       ready: true,
       statusLine: result.serverStatus.statusLine,
       lastBootLabel: _serverRuntime.lastBootLabel,
     );
-    _commit('Mock sync завершён.');
+    _setWardSyncState(
+      syncing: true,
+      progress: 1,
+      status: 'Последнее обновление: ${result.ward.syncAge}.',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    _setWardSyncState(
+      syncing: false,
+      progress: 1,
+      status: 'Последнее обновление: ${result.ward.syncAge}.',
+    );
+    _commit('Синхронизация завершена.');
   }
 
   Future<void> triggerSos() async {
@@ -249,6 +411,17 @@ class AppController extends ChangeNotifier {
         .map((item) => item.id == nextWard.id ? nextWard : item)
         .toList();
     _snapshot = _snapshot.copyWith(wards: wards);
+  }
+
+  void _setWardSyncState({
+    required bool syncing,
+    required double progress,
+    required String status,
+  }) {
+    _isSyncingWard = syncing;
+    _wardSyncProgress = progress;
+    _wardSyncStatus = status;
+    notifyListeners();
   }
 
   void _commit(String message, {FlashTone tone = FlashTone.success}) {

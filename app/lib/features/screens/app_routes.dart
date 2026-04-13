@@ -3,6 +3,7 @@ class AppRoutes {
 
   static const String home = 'home';
   static const String connect = 'connect';
+  static const String devicesLab = 'devices-lab';
   static const String wards = 'wards';
   static const String monitor = 'monitor';
   static const String medicalCard = 'medical-card';

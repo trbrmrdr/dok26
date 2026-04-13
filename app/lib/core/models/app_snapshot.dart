@@ -9,6 +9,8 @@ class AppSnapshot {
     required this.wards,
     required this.selectedWardId,
     required this.selectedAdapterId,
+    required this.selectedDebugWatchId,
+    required this.permissionGrants,
     required this.deviceBinding,
   });
 
@@ -18,6 +20,8 @@ class AppSnapshot {
   final List<Ward> wards;
   final String selectedWardId;
   final String selectedAdapterId;
+  final String selectedDebugWatchId;
+  final Map<String, bool> permissionGrants;
   final DeviceBinding? deviceBinding;
 
   Ward get selectedWard => wards.firstWhere((item) => item.id == selectedWardId,
@@ -30,6 +34,8 @@ class AppSnapshot {
     List<Ward>? wards,
     String? selectedWardId,
     String? selectedAdapterId,
+    String? selectedDebugWatchId,
+    Map<String, bool>? permissionGrants,
     DeviceBinding? deviceBinding,
     bool clearDeviceBinding = false,
   }) {
@@ -40,6 +46,8 @@ class AppSnapshot {
       wards: wards ?? this.wards,
       selectedWardId: selectedWardId ?? this.selectedWardId,
       selectedAdapterId: selectedAdapterId ?? this.selectedAdapterId,
+      selectedDebugWatchId: selectedDebugWatchId ?? this.selectedDebugWatchId,
+      permissionGrants: permissionGrants ?? this.permissionGrants,
       deviceBinding:
           clearDeviceBinding ? null : deviceBinding ?? this.deviceBinding,
     );
@@ -52,6 +60,8 @@ class AppSnapshot {
         'wards': wards.map((item) => item.toJson()).toList(),
         'selectedWardId': selectedWardId,
         'selectedAdapterId': selectedAdapterId,
+        'selectedDebugWatchId': selectedDebugWatchId,
+        'permissionGrants': permissionGrants,
         'deviceBinding': deviceBinding?.toJson(),
       };
 
@@ -74,6 +84,15 @@ class AppSnapshot {
         selectedWardId: json['selectedWardId'] as String? ?? 'ward-1',
         selectedAdapterId:
             json['selectedAdapterId'] as String? ?? 'health_layer',
+        selectedDebugWatchId:
+            json['selectedDebugWatchId'] as String? ?? 'haylou-rt-ls05s',
+        permissionGrants:
+            ((json['permissionGrants'] as Map<dynamic, dynamic>? ??
+                    <dynamic, dynamic>{})
+                .map((key, value) => MapEntry(
+                      key.toString(),
+                      value == true,
+                    ))),
         deviceBinding: json['deviceBinding'] == null
             ? null
             : DeviceBinding.fromJson(
@@ -207,6 +226,21 @@ class AppSnapshot {
         ],
         selectedWardId: 'ward-1',
         selectedAdapterId: 'health_layer',
+        selectedDebugWatchId: 'haylou-rt-ls05s',
+        permissionGrants: <String, bool>{
+          'android.notifications': false,
+          'android.bluetooth': true,
+          'android.location': true,
+          'android.health_connect': false,
+          'android.activity': false,
+          'android.background_location': false,
+          'ios.notifications': false,
+          'ios.bluetooth': false,
+          'ios.healthkit': false,
+          'ios.background_refresh': false,
+          'ios.location_always': false,
+          'ios.mi_fitness_health_sync': false,
+        },
         deviceBinding: null,
       );
 }

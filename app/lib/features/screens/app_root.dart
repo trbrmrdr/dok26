@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'app_routes.dart';
 import 'connect_screen.dart';
+import 'devices_lab_screen.dart';
 import 'home_screen.dart';
 import 'medical_card_screen.dart';
 import 'monitor_screen.dart';
@@ -53,6 +54,11 @@ class _AppRootState extends State<AppRoot> {
           onNavigate: _navigate,
         ),
       AppRoutes.connect => ConnectScreen(
+          currentRoute: route,
+          onNavigate: _navigate,
+          onBack: onBack,
+        ),
+      AppRoutes.devicesLab => DevicesLabScreen(
           currentRoute: route,
           onNavigate: _navigate,
           onBack: onBack,
