@@ -189,6 +189,8 @@ class DeviceLabService {
               'Watch -> BLE GATT -> Haylou Fun -> MMKV/SQLite -> Health Connect и/или vendor API -> наш sync',
           syncCadence:
               'По локальной базе: heart rate 144 слота/сутки (~10 минут), steps 24 слота/сутки (~1 час), workout HR ~10 секунд.',
+          freshnessTarget:
+              'Нормальная свежесть для MVP: pulse 5–15 минут, steps до 1 часа, workout почти сразу после ручного refresh в Haylou Fun.',
           availableActions: <String>[
             'pairing',
             'читать pulse',
@@ -197,11 +199,31 @@ class DeviceLabService {
             'показать battery',
             'делать локальный debug snapshot',
           ],
+          syncNowSteps: <String>[
+            'Проверить на Android: Bluetooth включён, геолокация включена, Haylou Fun не ограничен battery saver.',
+            'Поднести часы к телефону и открыть Haylou Fun. Дождаться, пока часы видны как connected.',
+            'Потянуть главный экран Haylou Fun вниз или открыть карточку pulse/steps, чтобы companion app запросил свежий пакет.',
+            'Если нужен новый pulse прямо сейчас, открыть на часах экран пульса и дождаться ручного измерения 20–30 секунд.',
+            'Вернуться в это приложение и нажать "Обновить sync", чтобы забрать новый snapshot в наш state.',
+          ],
+          freshnessChecks: <String>[
+            'На экране меняется "Обновлено" или "Последнее измерение", а не остаётся 2–3 дня назад.',
+            'Меняются battery, pulse или шаги относительно предыдущего snapshot.',
+            'Для тренировки появляется новый workout-блок или сдвигается время последней записи.',
+            'Если обновились только steps раз в час, это нормально для bucket-схемы Haylou.',
+          ],
           stepsToConnect: <String>[
             'Открыть Haylou Fun и залогиниться в companion app.',
             'Выдать Bluetooth, location и уведомления, затем проверить Health Connect.',
             'Запустить Add device и дождаться BLE-скана.',
             'После pairing читать свежие данные через L2, а системный слой держать как fallback.',
+          ],
+          troubleshooting: <String>[
+            'Если данные старше часа: открыть Haylou Fun хотя бы один раз, не надеяться только на фоновый sync.',
+            'Снять для Haylou Fun ограничения батареи и разрешить автозапуск/работу в фоне.',
+            'Проверить Bluetooth, геолокацию и уведомления: на Android 10 BLE-скан без location может молчать.',
+            'Если pulse не меняется, запустить ручное измерение на часах и снова открыть pulse card в companion app.',
+            'Если новых данных нет совсем, переподключить часы в Haylou Fun и затем заново выполнить pairing в нашем приложении.',
           ],
           limitations: <String>[
             'Web напрямую к BLE не подключается.',
@@ -233,6 +255,9 @@ class DeviceLabService {
               state: DebugMetricState.cached,
               origin: DebugDataOrigin.real,
               stepSeconds: 600,
+              recordedAtLabel: '12 апр 2026 · 16:10',
+              updatedAtLabel: 'локальный dump SQLite/MMKV',
+              cadenceLabel: 'каждые ~10 минут · 144 слота/сутки',
               note:
                   'В SQLite есть дневная запись и workout-сэмплы. Текущий снимок не realtime, а локальный dump.',
             ),
@@ -245,6 +270,9 @@ class DeviceLabService {
               state: DebugMetricState.cached,
               origin: DebugDataOrigin.real,
               stepSeconds: 3600,
+              recordedAtLabel: '12 апр 2026 · 16:00',
+              updatedAtLabel: 'часовой слот из STEP_DATA_ENTITY',
+              cadenceLabel: 'каждый час · 24 слота/сутки',
               note:
                   'Шаги пришли в STEP_DATA_ENTITY. Схема хранения почасовая, а не покадровая.',
             ),
@@ -257,6 +285,9 @@ class DeviceLabService {
               state: DebugMetricState.live,
               origin: DebugDataOrigin.real,
               stepSeconds: 10,
+              recordedAtLabel: '12 апр 2026 · workout session',
+              updatedAtLabel: 'тренировочный блок c плотными samples',
+              cadenceLabel: 'примерно каждые 10 секунд',
               note:
                   'Тренировочный блок уже содержит плотные heart-rate samples и годится для debug-графика.',
             ),
@@ -279,6 +310,8 @@ class DeviceLabService {
               'Watch -> BLE -> Mi Fitness -> Apple Health / HealthKit -> наш iOS bridge -> сервер',
           syncCadence:
               'Ставим цель для MVP: latest sync 5-10 минут, history backfill 15 минут. Реальный фон и доступность зависит от Mi Fitness + HealthKit.',
+          freshnessTarget:
+              'Нормальная свежесть для MVP: vitals 5–15 минут после Mi Fitness/Health sync, sleep пакетно после ночного блока.',
           availableActions: <String>[
             'pairing',
             'читать pulse через HealthKit',
@@ -287,11 +320,30 @@ class DeviceLabService {
             'читать SpO2',
             'рисовать свои графики в app',
           ],
+          syncNowSteps: <String>[
+            'Проверить на iPhone: Bluetooth включён, Background App Refresh активен для Mi Fitness и нашего приложения.',
+            'Открыть Mi Fitness и дождаться подключения часов рядом с iPhone.',
+            'Открыть health summary в Mi Fitness и инициировать refresh, затем проверить тумблер Apple Health.',
+            'Если нужен новый pulse прямо сейчас, запустить измерение heart rate на часах.',
+            'После этого открыть наше приложение и нажать "Обновить sync".',
+          ],
+          freshnessChecks: <String>[
+            'Сдвигается время последней записи и меняются vitals в Apple Health / внутри нашего snapshot.',
+            'Pulse и battery отличаются от предыдущего захода, а не висят на одном значении несколько дней.',
+            'Sleep появляется не сразу днём, а после ночного блока: это нормальный пакетный сценарий.',
+          ],
           stepsToConnect: <String>[
             'Установить Mi Fitness на iPhone и войти в Xiaomi Account.',
             'Выдать Bluetooth, notifications и HealthKit-доступы.',
             'Добавить часы по QR, Add device или Add model -> Redmi Watch 5.',
             'В Mi Fitness включить Profile -> Third-party data -> Health и выбрать данные для sync в Apple Health.',
+          ],
+          troubleshooting: <String>[
+            'Если данные не обновляются, открыть Mi Fitness вручную: фоновый sync на iOS не всегда приходит без foreground-сессии.',
+            'Проверить Background App Refresh, Bluetooth и HealthKit permissions.',
+            'Проверить app-level тумблер Mi Fitness -> Apple Health: без него HealthKit останется пустым.',
+            'Если нужен новый pulse сейчас, инициировать измерение на часах и только потом делать refresh в приложении.',
+            'При долгой тишине перепривязать часы в Mi Fitness и пересогласовать HealthKit-доступы.',
           ],
           limitations: <String>[
             'Пока нет локального захвата реальной iOS базы или live-потока.',
@@ -324,6 +376,9 @@ class DeviceLabService {
               state: DebugMetricState.expected,
               origin: DebugDataOrigin.demo,
               stepSeconds: 600,
+              recordedAtLabel: 'после первого pairing',
+              updatedAtLabel: 'ожидаем чтение из HealthKit',
+              cadenceLabel: 'план: каждые 5–10 минут',
               note:
                   'Это preview-профиль для первого pairing. После реального sync заменим на фактические samples.',
             ),
@@ -336,6 +391,9 @@ class DeviceLabService {
               state: DebugMetricState.expected,
               origin: DebugDataOrigin.demo,
               stepSeconds: 3600,
+              recordedAtLabel: 'после первого ночного блока',
+              updatedAtLabel: 'ожидаем агрегаты из Apple Health',
+              cadenceLabel: 'по завершении sleep-блока',
               note:
                   'Через Apple Health ожидаем агрегированные sleep-блоки, а не прямой поток с часов.',
             ),
@@ -348,6 +406,9 @@ class DeviceLabService {
               state: DebugMetricState.expected,
               origin: DebugDataOrigin.demo,
               stepSeconds: 1800,
+              recordedAtLabel: 'после первого sync окна',
+              updatedAtLabel: 'ожидаем sample из HealthKit/Mi Fitness',
+              cadenceLabel: 'по событию измерения или пакетно',
               note:
                   'SpO2 и stress рисуем как ожидаемые capability до первого реального чтения с iPhone.',
             ),

@@ -15,7 +15,9 @@ class TimeSeriesChartConfig {
     required this.latestLabel,
     required this.points,
     required this.step,
-    required this.lastMeasuredLabel,
+    required this.recordedAtLabel,
+    required this.updatedAtLabel,
+    required this.cadenceLabel,
     required this.note,
     required this.mode,
     this.subtitle,
@@ -27,7 +29,9 @@ class TimeSeriesChartConfig {
   final String latestLabel;
   final List<int> points;
   final Duration step;
-  final String lastMeasuredLabel;
+  final String recordedAtLabel;
+  final String updatedAtLabel;
+  final String cadenceLabel;
   final String note;
   final ChartDataMode mode;
   final String? subtitle;
@@ -134,7 +138,7 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
                       eyebrow: 'последний sample',
                       title: config.latestLabel,
                       body:
-                          '${config.unit} · ${config.lastMeasuredLabel}\nPinch to zoom, drag to move по шкале времени.',
+                          '${config.unit} · ${config.recordedAtLabel}\nPinch to zoom, drag to move по шкале времени.',
                       child: Row(
                         children: <Widget>[
                           actionButton(
@@ -153,6 +157,30 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
                               color: AppTokens.textSoft,
                               fontWeight: FontWeight.w700,
                             ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppTokens.space14),
+                    appPanel(
+                      context: context,
+                      tone: AppPanelTone.soft,
+                      eyebrow: 'тайминг',
+                      title: 'Когда и как пришли данные',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          detailRow(
+                            label: 'Записано',
+                            value: config.recordedAtLabel,
+                          ),
+                          detailRow(
+                            label: 'Обновлено',
+                            value: config.updatedAtLabel,
+                          ),
+                          detailRow(
+                            label: 'Периодичность',
+                            value: config.cadenceLabel,
                           ),
                         ],
                       ),

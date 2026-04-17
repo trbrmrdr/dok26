@@ -51,6 +51,10 @@ class MonitorScreen extends BaseScreen {
     final binding = controller.deviceBinding;
     final selectedWatch = controller.selectedDebugWatch;
     final monitorMode = resolveDataMode(controller);
+    final pulseMetric = selectedWatch.metrics.firstWhere(
+      (metric) => metric.id == 'pulse-day',
+      orElse: () => selectedWatch.metrics.first,
+    );
     WardAlert? latestAlert;
     for (final alert in ward.alerts) {
       if (alert.status == AlertState.newAlert) {
@@ -128,6 +132,37 @@ class MonitorScreen extends BaseScreen {
         appPanel(
           context: context,
           tone: AppPanelTone.soft,
+          eyebrow: 'что делать при stale',
+          title: 'Как подтянуть свежие данные',
+          body:
+              'Если здесь висит старое обновление, сначала оживляем companion app и часы, потом запрашиваем sync в нашем приложении.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              appInfoStrip(
+                context: context,
+                title: 'Нормальная свежесть',
+                body: selectedWatch.freshnessTarget,
+                tone: AppPanelTone.soft,
+              ),
+              const SizedBox(height: AppTokens.space12),
+              AppDisclosurePanel(
+                title: 'Что сделать сейчас',
+                body:
+                    'Короткий путь: телефон -> companion app -> часы -> ручной refresh в мониторинге.',
+                initiallyExpanded: false,
+                child: appStepList(
+                  items: selectedWatch.syncNowSteps,
+                  ordered: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppTokens.space14),
+        appPanel(
+          context: context,
+          tone: AppPanelTone.soft,
           eyebrow: 'текущее состояние',
           title: '${ward.name} · ${ward.relation}',
           child: Column(
@@ -180,7 +215,9 @@ class MonitorScreen extends BaseScreen {
                     latestLabel: '${ward.lastPulse} bpm',
                     points: ward.pulseHistory,
                     step: const Duration(minutes: 5),
-                    lastMeasuredLabel: ward.syncAge,
+                    recordedAtLabel: pulseMetric.recordedAtLabel,
+                    updatedAtLabel: pulseMetric.updatedAtLabel,
+                    cadenceLabel: pulseMetric.cadenceLabel,
                     note: ward.note,
                     mode: monitorMode == ScreenDataMode.demo
                         ? ChartDataMode.demo
@@ -288,7 +325,7 @@ class MonitorScreen extends BaseScreen {
           context: context,
           label: controller.isSyncingWard
               ? 'Обновляем: ${(controller.wardSyncProgress * 100).round()}%'
-              : 'Обновить sync',
+              : 'Запросить sync сейчас',
           onPressed: controller.isSyncingWard
               ? null
               : () => controller.refreshSelectedWard(),

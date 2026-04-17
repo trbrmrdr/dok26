@@ -204,6 +204,44 @@ class ConnectScreen extends BaseScreen {
           ),
         ],
         const SizedBox(height: AppTokens.space14),
+        appPanel(
+          context: context,
+          eyebrow: 'обновление',
+          title: 'Как получить свежие данные',
+          body:
+              'Короткая подсказка прямо на экране подключения: что делать, если на часах новые данные есть, а в приложении они ещё старые.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              appInfoStrip(
+                context: context,
+                title: 'Когда данные считаем свежими',
+                body: selectedWatch.freshnessTarget,
+                tone: AppPanelTone.soft,
+              ),
+              const SizedBox(height: AppTokens.space12),
+              AppDisclosurePanel(
+                title: 'Что нажать прямо сейчас',
+                body:
+                    'Это короткий сценарий на один проход: телефон -> companion app -> часы -> наш refresh.',
+                initiallyExpanded: true,
+                child: appStepList(
+                  items: selectedWatch.syncNowSteps,
+                  ordered: true,
+                ),
+              ),
+              const SizedBox(height: AppTokens.space12),
+              AppDisclosurePanel(
+                title: 'Если данные всё ещё старые',
+                body:
+                    'Открывай только когда sync не идёт или на экране висит старый snapshot.',
+                initiallyExpanded: false,
+                child: appStepList(items: selectedWatch.troubleshooting),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppTokens.space14),
         actionButton(
           context: context,
           label: binding?.isConnected == true
@@ -223,6 +261,19 @@ class ConnectScreen extends BaseScreen {
           onPressed: () => onNavigate(AppRoutes.devicesLab),
           tone: AppActionTone.secondary,
         ),
+        if (binding?.isConnected == true) ...<Widget>[
+          const SizedBox(height: AppTokens.space10),
+          actionButton(
+            context: context,
+            label: controller.isSyncingWard
+                ? 'Обновляем: ${(controller.wardSyncProgress * 100).round()}%'
+                : 'Запросить sync сейчас',
+            onPressed: controller.isSyncingWard
+                ? null
+                : controller.refreshSelectedWard,
+            tone: AppActionTone.ghost,
+          ),
+        ],
       ],
     );
   }

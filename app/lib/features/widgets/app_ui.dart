@@ -473,6 +473,103 @@ Widget detailRow({
   );
 }
 
+Widget appInfoStrip({
+  required BuildContext context,
+  required String title,
+  required String body,
+  AppPanelTone tone = AppPanelTone.soft,
+}) {
+  final colors = switch (tone) {
+    AppPanelTone.normal => (
+        const Color(0x14B99567),
+        const Color(0xFF70614E),
+        const Color(0xFF3F352A),
+      ),
+    AppPanelTone.soft => (
+        const Color(0x18467E73),
+        AppTokens.accent,
+        AppTokens.text,
+      ),
+    AppPanelTone.accent => (
+        const Color(0x19516B7B),
+        AppTokens.control,
+        AppTokens.text,
+      ),
+    AppPanelTone.danger => (
+        const Color(0x17A55346),
+        AppTokens.critical,
+        AppTokens.text,
+      ),
+  };
+
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(AppTokens.space14),
+    decoration: BoxDecoration(
+      color: colors.$1,
+      borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+      border: Border.all(color: AppTokens.line),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          title,
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: colors.$2,
+              ),
+        ),
+        const SizedBox(height: AppTokens.space8),
+        Text(
+          body,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: colors.$3,
+              ),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget appStepList({
+  required List<String> items,
+  bool ordered = false,
+}) {
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: List<Widget>.generate(items.length, (index) {
+      final marker = ordered ? '${index + 1}.' : '•';
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppTokens.space10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            SizedBox(
+              width: 20,
+              child: Text(
+                marker,
+                style: const TextStyle(
+                  color: AppTokens.textSoft,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                items[index],
+                style: const TextStyle(
+                  color: AppTokens.text,
+                  height: 1.45,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }),
+  );
+}
+
 class AppDisclosurePanel extends StatefulWidget {
   const AppDisclosurePanel({
     super.key,

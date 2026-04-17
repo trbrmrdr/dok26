@@ -44,6 +44,9 @@ class DebugMetricSeries {
     required this.state,
     required this.origin,
     required this.stepSeconds,
+    required this.recordedAtLabel,
+    required this.updatedAtLabel,
+    required this.cadenceLabel,
     required this.note,
   });
 
@@ -55,6 +58,9 @@ class DebugMetricSeries {
   final DebugMetricState state;
   final DebugDataOrigin origin;
   final int stepSeconds;
+  final String recordedAtLabel;
+  final String updatedAtLabel;
+  final String cadenceLabel;
   final String note;
 }
 
@@ -93,8 +99,12 @@ class DebugWatchDevice {
     required this.firmware,
     required this.dataRoute,
     required this.syncCadence,
+    required this.freshnessTarget,
     required this.availableActions,
+    required this.syncNowSteps,
+    required this.freshnessChecks,
     required this.stepsToConnect,
+    required this.troubleshooting,
     required this.limitations,
     required this.supportedDataTypes,
     required this.requiredPermissionIds,
@@ -114,8 +124,12 @@ class DebugWatchDevice {
   final String firmware;
   final String dataRoute;
   final String syncCadence;
+  final String freshnessTarget;
   final List<String> availableActions;
+  final List<String> syncNowSteps;
+  final List<String> freshnessChecks;
   final List<String> stepsToConnect;
+  final List<String> troubleshooting;
   final List<String> limitations;
   final List<String> supportedDataTypes;
   final List<String> requiredPermissionIds;
