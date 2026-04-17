@@ -20,5 +20,9 @@
 - `08_minimal_payloads.md` — минимальные поля и payload'ы для сервера
 - `09_done_vs_next.md` — что уже сделано и что делать следующим этапом
 
+[text](../server/03_server_db_mvp.md)
+[text](../server/schema.watch_guard_mvp.sql)
+[text](../server/server_mvp_rules.md)
+
 
 
