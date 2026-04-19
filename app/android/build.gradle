@@ -1,3 +1,21 @@
+def localProperties = new Properties()
+def localPropertiesFile = new File(rootProject.projectDir, "local.properties")
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withInputStream { stream ->
+        localProperties.load(stream)
+    }
+}
+
+ext.flutter = [
+    compileSdkVersion: 35,
+    minSdkVersion    : 21,
+    targetSdkVersion : 35,
+    ndkVersion       : "25.1.8937393",
+    versionCode      : (localProperties.getProperty("flutter.versionCode") ?: "1").toInteger(),
+    versionName      : localProperties.getProperty("flutter.versionName") ?: "1.0.0",
+    source           : "../..",
+]
+
 allprojects {
     repositories {
         google()

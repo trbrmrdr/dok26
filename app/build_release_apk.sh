@@ -98,6 +98,7 @@ ensure_keystore() {
 
 build_release_apk() {
   mkdir -p "$OUTPUT_DIR"
+  cd "$PROJECT_ROOT"
 
   if [[ "$CLEAN_BUILD" -eq 1 ]]; then
     "$FLUTTER_BIN" clean

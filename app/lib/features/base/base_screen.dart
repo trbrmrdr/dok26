@@ -6,6 +6,7 @@ import '../../core/design/app_tokens.dart';
 import '../../core/models/flash_message.dart';
 import '../../core/state/app_controller.dart';
 import '../../core/state/app_scope.dart';
+import '../widgets/web_apk_download_strip.dart';
 import '../screens/app_routes.dart';
 
 enum ScreenBranch { neutral, control, trust, signal }
@@ -451,50 +452,57 @@ class _BottomNav extends StatelessWidget {
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: AppTokens.line)),
         ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final columns =
-                constraints.maxWidth <= AppTokens.breakpointCompact ? 2 : 4;
-            final itemWidth =
-                (constraints.maxWidth - (AppTokens.space8 * (columns - 1))) /
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns =
+                    constraints.maxWidth <= AppTokens.breakpointCompact ? 2 : 4;
+                final itemWidth = (constraints.maxWidth -
+                        (AppTokens.space8 * (columns - 1))) /
                     columns;
 
-            return Wrap(
-              spacing: AppTokens.space8,
-              runSpacing: AppTokens.space8,
-              children: items.map((item) {
-                final isActive = item.matches(currentRoute);
-                return SizedBox(
-                  width: itemWidth,
-                  child: Material(
-                    color:
-                        isActive ? const Color(0x1F3C6660) : Colors.transparent,
-                    borderRadius: BorderRadius.circular(16),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () => onNavigate(item.route),
-                      child: SizedBox(
-                        height: 48,
-                        child: Center(
-                          child: Text(
-                            item.label,
-                            style: TextStyle(
-                              color: isActive
-                                  ? AppTokens.accent
-                                  : AppTokens.textSoft,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.5,
+                return Wrap(
+                  spacing: AppTokens.space8,
+                  runSpacing: AppTokens.space8,
+                  children: items.map((item) {
+                    final isActive = item.matches(currentRoute);
+                    return SizedBox(
+                      width: itemWidth,
+                      child: Material(
+                        color: isActive
+                            ? const Color(0x1F3C6660)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(16),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => onNavigate(item.route),
+                          child: SizedBox(
+                            height: 48,
+                            child: Center(
+                              child: Text(
+                                item.label,
+                                style: TextStyle(
+                                  color: isActive
+                                      ? AppTokens.accent
+                                      : AppTokens.textSoft,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  }).toList(),
                 );
-              }).toList(),
-            );
-          },
+              },
+            ),
+            const WebApkDownloadStrip(),
+          ],
         ),
       ),
     );

@@ -133,6 +133,14 @@ class AppSettings {
     required this.latestSyncMinutes,
     required this.historySyncMinutes,
     required this.alertsInstantly,
+    required this.gpsIntervalMinutes,
+    required this.gpsAccuracyTargetM,
+    required this.gpsRetryPoorAccuracyMinutes,
+    required this.gpsMinDistanceM,
+    required this.notifyNewData,
+    required this.notifyUploadSuccess,
+    required this.notifyManualSyncNeeded,
+    required this.notifyAppRestartedDev,
   });
 
   final bool pushEnabled;
@@ -142,6 +150,14 @@ class AppSettings {
   final int latestSyncMinutes;
   final int historySyncMinutes;
   final bool alertsInstantly;
+  final int gpsIntervalMinutes;
+  final int gpsAccuracyTargetM;
+  final int gpsRetryPoorAccuracyMinutes;
+  final int gpsMinDistanceM;
+  final bool notifyNewData;
+  final bool notifyUploadSuccess;
+  final bool notifyManualSyncNeeded;
+  final bool notifyAppRestartedDev;
 
   AppSettings copyWith({
     bool? pushEnabled,
@@ -151,6 +167,14 @@ class AppSettings {
     int? latestSyncMinutes,
     int? historySyncMinutes,
     bool? alertsInstantly,
+    int? gpsIntervalMinutes,
+    int? gpsAccuracyTargetM,
+    int? gpsRetryPoorAccuracyMinutes,
+    int? gpsMinDistanceM,
+    bool? notifyNewData,
+    bool? notifyUploadSuccess,
+    bool? notifyManualSyncNeeded,
+    bool? notifyAppRestartedDev,
   }) {
     return AppSettings(
       pushEnabled: pushEnabled ?? this.pushEnabled,
@@ -160,6 +184,17 @@ class AppSettings {
       latestSyncMinutes: latestSyncMinutes ?? this.latestSyncMinutes,
       historySyncMinutes: historySyncMinutes ?? this.historySyncMinutes,
       alertsInstantly: alertsInstantly ?? this.alertsInstantly,
+      gpsIntervalMinutes: gpsIntervalMinutes ?? this.gpsIntervalMinutes,
+      gpsAccuracyTargetM: gpsAccuracyTargetM ?? this.gpsAccuracyTargetM,
+      gpsRetryPoorAccuracyMinutes:
+          gpsRetryPoorAccuracyMinutes ?? this.gpsRetryPoorAccuracyMinutes,
+      gpsMinDistanceM: gpsMinDistanceM ?? this.gpsMinDistanceM,
+      notifyNewData: notifyNewData ?? this.notifyNewData,
+      notifyUploadSuccess: notifyUploadSuccess ?? this.notifyUploadSuccess,
+      notifyManualSyncNeeded:
+          notifyManualSyncNeeded ?? this.notifyManualSyncNeeded,
+      notifyAppRestartedDev:
+          notifyAppRestartedDev ?? this.notifyAppRestartedDev,
     );
   }
 
@@ -171,6 +206,14 @@ class AppSettings {
         'latestSyncMinutes': latestSyncMinutes,
         'historySyncMinutes': historySyncMinutes,
         'alertsInstantly': alertsInstantly,
+        'gpsIntervalMinutes': gpsIntervalMinutes,
+        'gpsAccuracyTargetM': gpsAccuracyTargetM,
+        'gpsRetryPoorAccuracyMinutes': gpsRetryPoorAccuracyMinutes,
+        'gpsMinDistanceM': gpsMinDistanceM,
+        'notifyNewData': notifyNewData,
+        'notifyUploadSuccess': notifyUploadSuccess,
+        'notifyManualSyncNeeded': notifyManualSyncNeeded,
+        'notifyAppRestartedDev': notifyAppRestartedDev,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -181,11 +224,78 @@ class AppSettings {
         latestSyncMinutes: json['latestSyncMinutes'] as int? ?? 5,
         historySyncMinutes: json['historySyncMinutes'] as int? ?? 15,
         alertsInstantly: json['alertsInstantly'] as bool? ?? true,
+        gpsIntervalMinutes: json['gpsIntervalMinutes'] as int? ?? 10,
+        gpsAccuracyTargetM: json['gpsAccuracyTargetM'] as int? ?? 150,
+        gpsRetryPoorAccuracyMinutes:
+            json['gpsRetryPoorAccuracyMinutes'] as int? ?? 3,
+        gpsMinDistanceM: json['gpsMinDistanceM'] as int? ?? 50,
+        notifyNewData: json['notifyNewData'] as bool? ?? true,
+        notifyUploadSuccess: json['notifyUploadSuccess'] as bool? ?? false,
+        notifyManualSyncNeeded: json['notifyManualSyncNeeded'] as bool? ?? true,
+        notifyAppRestartedDev: json['notifyAppRestartedDev'] as bool? ?? true,
       );
+}
+
+class DeviceGattCharacteristic {
+  const DeviceGattCharacteristic({
+    required this.uuid,
+    required this.propertiesLabel,
+  });
+
+  final String uuid;
+  final String propertiesLabel;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'uuid': uuid,
+        'propertiesLabel': propertiesLabel,
+      };
+
+  factory DeviceGattCharacteristic.fromJson(Map<String, dynamic> json) {
+    return DeviceGattCharacteristic(
+      uuid: json['uuid'] as String? ?? '',
+      propertiesLabel: json['propertiesLabel'] as String? ?? '',
+    );
+  }
+}
+
+class DeviceGattService {
+  const DeviceGattService({
+    required this.uuid,
+    required this.isPrimary,
+    required this.characteristics,
+  });
+
+  final String uuid;
+  final bool isPrimary;
+  final List<DeviceGattCharacteristic> characteristics;
+
+  int get characteristicCount => characteristics.length;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'uuid': uuid,
+        'isPrimary': isPrimary,
+        'characteristics': characteristics
+            .map((item) => item.toJson())
+            .toList(growable: false),
+      };
+
+  factory DeviceGattService.fromJson(Map<String, dynamic> json) {
+    return DeviceGattService(
+      uuid: json['uuid'] as String? ?? '',
+      isPrimary: json['isPrimary'] as bool? ?? true,
+      characteristics:
+          ((json['characteristics'] as List<dynamic>? ?? const <dynamic>[]).map(
+        (item) => DeviceGattCharacteristic.fromJson(
+          (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
+        ),
+      )).toList(growable: false),
+    );
+  }
 }
 
 class DeviceBinding {
   const DeviceBinding({
+    required this.deviceId,
     required this.adapterId,
     required this.adapterLabel,
     required this.layerLabel,
@@ -194,8 +304,17 @@ class DeviceBinding {
     required this.isConnected,
     required this.batteryPct,
     required this.statusText,
+    required this.platform,
+    required this.companionApp,
+    required this.bluetoothName,
+    required this.addedAtIso,
+    required this.lastSyncAtIso,
+    required this.isTestDevice,
+    this.lastBleSessionAtIso,
+    this.gattServices = const <DeviceGattService>[],
   });
 
+  final String deviceId;
   final String adapterId;
   final String adapterLabel;
   final String layerLabel;
@@ -204,8 +323,22 @@ class DeviceBinding {
   final bool isConnected;
   final int batteryPct;
   final String statusText;
+  final String platform;
+  final String companionApp;
+  final String bluetoothName;
+  final String addedAtIso;
+  final String? lastSyncAtIso;
+  final bool isTestDevice;
+  final String? lastBleSessionAtIso;
+  final List<DeviceGattService> gattServices;
+
+  int get gattServiceCount => gattServices.length;
+  int get gattCharacteristicCount =>
+      gattServices.fold<int>(0, (sum, item) => sum + item.characteristicCount);
+  bool get hasGattInventory => gattServices.isNotEmpty;
 
   DeviceBinding copyWith({
+    String? deviceId,
     String? adapterId,
     String? adapterLabel,
     String? layerLabel,
@@ -214,8 +347,17 @@ class DeviceBinding {
     bool? isConnected,
     int? batteryPct,
     String? statusText,
+    String? platform,
+    String? companionApp,
+    String? bluetoothName,
+    String? addedAtIso,
+    String? lastSyncAtIso,
+    bool? isTestDevice,
+    String? lastBleSessionAtIso,
+    List<DeviceGattService>? gattServices,
   }) {
     return DeviceBinding(
+      deviceId: deviceId ?? this.deviceId,
       adapterId: adapterId ?? this.adapterId,
       adapterLabel: adapterLabel ?? this.adapterLabel,
       layerLabel: layerLabel ?? this.layerLabel,
@@ -224,10 +366,19 @@ class DeviceBinding {
       isConnected: isConnected ?? this.isConnected,
       batteryPct: batteryPct ?? this.batteryPct,
       statusText: statusText ?? this.statusText,
+      platform: platform ?? this.platform,
+      companionApp: companionApp ?? this.companionApp,
+      bluetoothName: bluetoothName ?? this.bluetoothName,
+      addedAtIso: addedAtIso ?? this.addedAtIso,
+      lastSyncAtIso: lastSyncAtIso ?? this.lastSyncAtIso,
+      isTestDevice: isTestDevice ?? this.isTestDevice,
+      lastBleSessionAtIso: lastBleSessionAtIso ?? this.lastBleSessionAtIso,
+      gattServices: gattServices ?? this.gattServices,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
+        'deviceId': deviceId,
         'adapterId': adapterId,
         'adapterLabel': adapterLabel,
         'layerLabel': layerLabel,
@@ -236,9 +387,19 @@ class DeviceBinding {
         'isConnected': isConnected,
         'batteryPct': batteryPct,
         'statusText': statusText,
+        'platform': platform,
+        'companionApp': companionApp,
+        'bluetoothName': bluetoothName,
+        'addedAtIso': addedAtIso,
+        'lastSyncAtIso': lastSyncAtIso,
+        'isTestDevice': isTestDevice,
+        'lastBleSessionAtIso': lastBleSessionAtIso,
+        'gattServices':
+            gattServices.map((item) => item.toJson()).toList(growable: false),
       };
 
   factory DeviceBinding.fromJson(Map<String, dynamic> json) => DeviceBinding(
+        deviceId: json['deviceId'] as String? ?? '',
         adapterId: json['adapterId'] as String? ?? '',
         adapterLabel: json['adapterLabel'] as String? ?? '',
         layerLabel: json['layerLabel'] as String? ?? '',
@@ -247,5 +408,18 @@ class DeviceBinding {
         isConnected: json['isConnected'] as bool? ?? false,
         batteryPct: json['batteryPct'] as int? ?? 0,
         statusText: json['statusText'] as String? ?? '',
+        platform: json['platform'] as String? ?? '',
+        companionApp: json['companionApp'] as String? ?? '',
+        bluetoothName: json['bluetoothName'] as String? ?? '',
+        addedAtIso: json['addedAtIso'] as String? ?? '',
+        lastSyncAtIso: json['lastSyncAtIso'] as String?,
+        isTestDevice: json['isTestDevice'] as bool? ?? false,
+        lastBleSessionAtIso: json['lastBleSessionAtIso'] as String?,
+        gattServices:
+            ((json['gattServices'] as List<dynamic>? ?? const <dynamic>[]).map(
+          (item) => DeviceGattService.fromJson(
+            (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
+          ),
+        )).toList(growable: false),
       );
 }

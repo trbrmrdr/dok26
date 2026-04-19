@@ -1,0 +1,91 @@
+import '../models/local_records.dart';
+import 'local_database_backend.dart';
+
+class _MemoryLocalDatabaseBackend implements LocalDatabaseBackend {
+  final List<DeviceVitalRecord> _vitals = <DeviceVitalRecord>[];
+  final List<DeviceLocationRecord> _locations = <DeviceLocationRecord>[];
+
+  @override
+  Future<void> insertLocation(DeviceLocationRecord record) async {
+    _locations.removeWhere((item) => item.id == record.id);
+    _locations.insert(0, record);
+  }
+
+  @override
+  Future<void> insertVital(DeviceVitalRecord record) async {
+    _vitals.removeWhere((item) => item.id == record.id);
+    _vitals.insert(0, record);
+  }
+
+  @override
+  Future<List<DeviceLocationRecord>> loadRecentLocations({
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) async {
+    return _filterLocations(wardId: wardId, deviceId: deviceId)
+        .take(limit)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<DeviceVitalRecord>> loadRecentVitals({
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) async {
+    return _filterVitals(wardId: wardId, deviceId: deviceId)
+        .take(limit)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<LocalDatabaseSummary> loadSummary({
+    String? wardId,
+    String? deviceId,
+  }) async {
+    final vitals = _filterVitals(wardId: wardId, deviceId: deviceId);
+    final locations = _filterLocations(wardId: wardId, deviceId: deviceId);
+    return LocalDatabaseSummary(
+      vitalCount: vitals.length,
+      locationCount: locations.length,
+      pendingVitalCount:
+          vitals.where((item) => item.uploadState != 'uploaded').length,
+      pendingLocationCount:
+          locations.where((item) => item.uploadState != 'uploaded').length,
+      lastVital: vitals.isEmpty ? null : vitals.first,
+      lastLocation: locations.isEmpty ? null : locations.first,
+    );
+  }
+
+  Iterable<DeviceVitalRecord> _filterVitals({
+    String? wardId,
+    String? deviceId,
+  }) {
+    return _vitals.where((item) {
+      final wardOk = wardId == null || wardId.isEmpty || item.wardId == wardId;
+      final deviceOk =
+          deviceId == null || deviceId.isEmpty || item.deviceId == deviceId;
+      return wardOk && deviceOk;
+    });
+  }
+
+  Iterable<DeviceLocationRecord> _filterLocations({
+    String? wardId,
+    String? deviceId,
+  }) {
+    return _locations.where((item) {
+      final wardOk = wardId == null || wardId.isEmpty || item.wardId == wardId;
+      final deviceOk =
+          deviceId == null || deviceId.isEmpty || item.deviceId == deviceId;
+      return wardOk && deviceOk;
+    });
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
+  return _MemoryLocalDatabaseBackend();
+}

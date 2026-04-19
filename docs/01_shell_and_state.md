@@ -7,7 +7,8 @@
 - UI одинаково живёт на `Flutter`, `web-app` и позже на `server` как read-only dashboard;
 - состояние не размазано по экранам;
 - snapshot переживает перезапуск;
-- переход к более сложной архитектуре не ломает текущий UI.
+- переход к более сложной архитектуре не ломает текущий UI;
+- публичный UI больше не зависит от `debug`-сущностей и hardcoded watch profiles.
 
 ---
 
@@ -31,7 +32,9 @@
 - `AppScope` для доступа к controller по дереву;
 - `AppRoot` с простым стеком маршрутов;
 - `BaseScreen` с общим mobile shell;
+- `AppSnapshot` теперь сгруппирован в `prefsState / deviceRuntime / uiSummary`;
 - `AppSnapshot` как единая сериализуемая модель состояния;
+- `AppSettings` уже расширен настройками GPS policy и dev notification policy;
 - snapshot переживает перезапуск через локальный кэш.
 
 Что хорошо:
@@ -91,7 +94,11 @@
 
 ### Flutter
 
-- разделить `AppSnapshot` на `prefs`, `runtime`, `ui summary`;
+- split `prefs / runtime / ui summary` уже сделан внутри `AppSnapshot`;
+- `AppController` уже переведён на явные блоки `prefsState / deviceRuntime / uiSummary`;
+- экраны пока в основном читают совместимые геттеры и ещё не переведены на новые блоки явно;
+- `debug`-модель всё ещё торчит в controller и device-экранах как источник списка часов;
+- реальный список подключённых часов ещё не выделен в отдельный runtime/state слой;
 - не держать в одном snapshot и формы, и runtime sync, и очередь данных;
 - убрать лишнюю доменную логику из экранов в сервисы;
 - подготовить state к нескольким телефонам и нескольким часам.
@@ -117,6 +124,8 @@
 - `AppController` пока можно сохранить как facade;
 - новые runtime-модули не должны напрямую читаться из UI;
 - экраны должны читать только подготовленные модели.
+- `debug`-типы не должны оставаться в публичной модели приложения;
+- список часов в UI должен приходить только из `реального device state`, даже если под ним пока заглушка.
 
 ### web-app / Preview
 
@@ -134,11 +143,11 @@
 
 ### Шаг 1
 
-Вынести из `AppSnapshot` в отдельные модели:
+Убрать `debug` из shell/state:
 
-- `AppPrefsState`
-- `DeviceRuntimeState`
-- `UiSummaryState`
+- вынести `device_debug.dart` из публичного UI flow;
+- заменить `selectedDebugWatchId` на `selectedDeviceId` или `activeDeviceId`;
+- перевести controller и экраны на `connected devices`, а не на debug profiles.
 
 ### Шаг 2
 
@@ -146,9 +155,18 @@
 
 - без хранения тяжёлых очередей;
 - без прямой DB-логики;
-- без сетевого слоя внутри экранов.
+- без сетевого слоя внутри экранов;
+- только с read-model для shell и экранов.
 
 ### Шаг 3
+
+Ввести маску API-клиента на уровне shell/state:
+
+- интерфейс клиента без сервера;
+- stub-реализация для frontend;
+- подготовленные request/response модели без живого backend.
+
+### Шаг 4
 
 Подготовить web-app к чтению серверного summary:
 
@@ -156,7 +174,7 @@
 - без local collectors;
 - только просмотр состояния.
 
-### Шаг 4
+### Шаг 5
 
 После этого уже привязывать:
 
@@ -179,3 +197,14 @@
 - для `Preview` отдельный runtime-прогон в этой задаче не обязателен;
 - для `server` пока проверяются только docs/rules, не процесс.
 
+## Обновлено в текущей итерации
+
+- `AppSnapshot` разложен на `prefsState / deviceRuntime / uiSummary`;
+- сохранена обратная совместимость через старые геттеры и `copyWith`;
+- `fromJson()` поддерживает и новый вложенный формат, и старый плоский snapshot;
+- `AppController` уже обновляет state через `prefsState / deviceRuntime / uiSummary`, а не через старое плоское смешение;
+- в `AppSettings` добавлены поля GPS policy;
+- в `AppSettings` добавлены поля dev notification policy;
+- `SettingsScreen` уже умеет редактировать эти поля;
+- значит часть `shell/state` уже переведена из описания в реальный frontend-код.
+- следующий обязательный переход: убрать `debug` из device flow и оставить в UI только реальные устройства и реальные состояния.

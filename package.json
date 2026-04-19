@@ -1,0 +1,23 @@
+{
+  "name": "dok26-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "sync:beta": "bash ./synch_to_server.sh -beta",
+    "sync:android": "bash ./synch_to_server.sh -android",
+    "sync:deploy:all": "bash ./synch_to_server.sh -all",
+    "sync:app": "bash ./synch_to_server.sh -beta",
+    "server:dev": "npm --prefix ./server/runtime run dev",
+    "server:build": "npm --prefix ./server/runtime run build",
+    "server:start": "npm --prefix ./server/runtime run start",
+    "server:debug": "npm --prefix ./server/runtime run debug",
+    "server:type-check": "npm --prefix ./server/runtime run type-check",
+    "admin:dev": "npm --prefix ./server/admin_panel run dev",
+    "admin:build": "npm --prefix ./server/admin_panel run build",
+    "admin:preview": "npm --prefix ./server/admin_panel run preview",
+    "admin:type-check": "npm --prefix ./server/admin_panel run type-check",
+    "sync:server": "bash ./server/synch_to_server.sh -server",
+    "sync:admin": "bash ./server/synch_to_server.sh -admin",
+    "sync:all": "bash ./server/synch_to_server.sh -all"
+  }
+}

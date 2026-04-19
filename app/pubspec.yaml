@@ -11,8 +11,15 @@ dependencies:
     sdk: flutter
   cupertino_icons: ^1.0.8
   google_fonts: ^6.2.1
+  geolocator: ^14.0.2
+  path: ^1.9.0
   shared_preferences: ^2.3.2
+  sqflite: ^2.4.1
+  sqlite3_flutter_libs: ^0.5.26
+  sqflite_common_ffi: ^2.3.4+4
   fl_chart: 0.68.0
+  url_launcher: ^6.3.1
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:
@@ -21,3 +28,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+dependency_overrides:
+  geolocator_android:
+    path: vendor/geolocator_android
+  package_info_plus:
+    path: vendor/package_info_plus

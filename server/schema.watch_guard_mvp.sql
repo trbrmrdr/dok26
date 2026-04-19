@@ -1,8 +1,8 @@
-CREATE SCHEMA IF NOT EXISTS watch_guard;
+CREATE SCHEMA IF NOT EXISTS dok26;
 
-CREATE SEQUENCE IF NOT EXISTS watch_guard.id_seq START 1;
+CREATE SEQUENCE IF NOT EXISTS dok26.id_seq START 1;
 
-CREATE OR REPLACE FUNCTION watch_guard.short_id() RETURNS TEXT AS $$
+CREATE OR REPLACE FUNCTION dok26.short_id() RETURNS TEXT AS $$
 DECLARE
     alphabet TEXT := '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
     base INTEGER := 36;
@@ -10,7 +10,7 @@ DECLARE
     result TEXT := '';
     remainder INTEGER;
 BEGIN
-    num := nextval('watch_guard.id_seq');
+    num := nextval('dok26.id_seq');
 
     IF num = 0 THEN
         result := '0';
@@ -30,7 +30,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE OR REPLACE FUNCTION watch_guard.update_updated_at_column()
+CREATE OR REPLACE FUNCTION dok26.update_updated_at_column()
 RETURNS TRIGGER AS $$
 BEGIN
   NEW.updated_at = CURRENT_TIMESTAMP;
@@ -41,8 +41,8 @@ $$ LANGUAGE plpgsql;
 -- #################################################################################################################
 -- Пользователи
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS watch_guard.users (
-  id TEXT PRIMARY KEY DEFAULT watch_guard.short_id(),
+CREATE TABLE IF NOT EXISTS dok26.users (
+  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
   role VARCHAR(20) NOT NULL DEFAULT 'ward' CHECK (role IN ('ward','watcher','doctor','admin')),
   first_name VARCHAR(255),
   last_name VARCHAR(255),
@@ -56,16 +56,16 @@ CREATE TABLE IF NOT EXISTS watch_guard.users (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON watch_guard.users
-  FOR EACH ROW EXECUTE FUNCTION watch_guard.update_updated_at_column();
+CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON dok26.users
+  FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
 
 -- #################################################################################################################
 -- Связи доверия
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS watch_guard.trust_links (
-  id TEXT PRIMARY KEY DEFAULT watch_guard.short_id(),
-  subject_user_id TEXT NOT NULL REFERENCES watch_guard.users(id) ON DELETE CASCADE,
-  watcher_user_id TEXT NOT NULL REFERENCES watch_guard.users(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS dok26.trust_links (
+  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
+  subject_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
+  watcher_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
   relation_type VARCHAR(20) NOT NULL CHECK (relation_type IN ('parent','guardian','doctor','trusted')),
   can_view_vitals BOOLEAN DEFAULT TRUE,
   can_view_location BOOLEAN DEFAULT TRUE,
@@ -77,18 +77,18 @@ CREATE TABLE IF NOT EXISTS watch_guard.trust_links (
   UNIQUE (subject_user_id, watcher_user_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_trust_links_subject_user_id ON watch_guard.trust_links(subject_user_id);
-CREATE INDEX IF NOT EXISTS idx_trust_links_watcher_user_id ON watch_guard.trust_links(watcher_user_id);
+CREATE INDEX IF NOT EXISTS idx_trust_links_subject_user_id ON dok26.trust_links(subject_user_id);
+CREATE INDEX IF NOT EXISTS idx_trust_links_watcher_user_id ON dok26.trust_links(watcher_user_id);
 
-CREATE TRIGGER update_trust_links_updated_at BEFORE UPDATE ON watch_guard.trust_links
-  FOR EACH ROW EXECUTE FUNCTION watch_guard.update_updated_at_column();
+CREATE TRIGGER update_trust_links_updated_at BEFORE UPDATE ON dok26.trust_links
+  FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
 
 -- #################################################################################################################
 -- Носимые устройства
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS watch_guard.wearable_devices (
-  id TEXT PRIMARY KEY DEFAULT watch_guard.short_id(),
-  owner_user_id TEXT NOT NULL REFERENCES watch_guard.users(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS dok26.wearable_devices (
+  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
+  owner_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
   source_type VARCHAR(24) NOT NULL CHECK (source_type IN ('healthkit','health_connect','vendor_cloud','manual')),
   vendor VARCHAR(64) NOT NULL,
   model VARCHAR(128),
@@ -106,18 +106,18 @@ CREATE TABLE IF NOT EXISTS watch_guard.wearable_devices (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_wearable_devices_owner_user_id ON watch_guard.wearable_devices(owner_user_id);
-CREATE INDEX IF NOT EXISTS idx_wearable_devices_source_type ON watch_guard.wearable_devices(source_type);
+CREATE INDEX IF NOT EXISTS idx_wearable_devices_owner_user_id ON dok26.wearable_devices(owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_wearable_devices_source_type ON dok26.wearable_devices(source_type);
 
-CREATE TRIGGER update_wearable_devices_updated_at BEFORE UPDATE ON watch_guard.wearable_devices
-  FOR EACH ROW EXECUTE FUNCTION watch_guard.update_updated_at_column();
+CREATE TRIGGER update_wearable_devices_updated_at BEFORE UPDATE ON dok26.wearable_devices
+  FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
 
 -- #################################################################################################################
 -- Состояния синхронизации
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS watch_guard.sync_states (
-  id TEXT PRIMARY KEY DEFAULT watch_guard.short_id(),
-  device_id TEXT NOT NULL REFERENCES watch_guard.wearable_devices(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS dok26.sync_states (
+  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
+  device_id TEXT NOT NULL REFERENCES dok26.wearable_devices(id) ON DELETE CASCADE,
   sync_scope VARCHAR(24) NOT NULL CHECK (sync_scope IN ('vitals','location','sleep','activity','device')),
   cursor_value TEXT,
   last_pulled_at TIMESTAMP,
@@ -128,18 +128,18 @@ CREATE TABLE IF NOT EXISTS watch_guard.sync_states (
   UNIQUE (device_id, sync_scope)
 );
 
-CREATE INDEX IF NOT EXISTS idx_sync_states_device_id ON watch_guard.sync_states(device_id);
+CREATE INDEX IF NOT EXISTS idx_sync_states_device_id ON dok26.sync_states(device_id);
 
-CREATE TRIGGER update_sync_states_updated_at BEFORE UPDATE ON watch_guard.sync_states
-  FOR EACH ROW EXECUTE FUNCTION watch_guard.update_updated_at_column();
+CREATE TRIGGER update_sync_states_updated_at BEFORE UPDATE ON dok26.sync_states
+  FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
 
 -- #################################################################################################################
 -- Замеры сенсоров
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS watch_guard.sensor_samples (
-  id TEXT PRIMARY KEY DEFAULT watch_guard.short_id(),
-  subject_user_id TEXT NOT NULL REFERENCES watch_guard.users(id) ON DELETE CASCADE,
-  device_id TEXT REFERENCES watch_guard.wearable_devices(id) ON DELETE SET NULL,
+CREATE TABLE IF NOT EXISTS dok26.sensor_samples (
+  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
+  subject_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
+  device_id TEXT REFERENCES dok26.wearable_devices(id) ON DELETE SET NULL,
   external_sample_id TEXT,
   sample_type VARCHAR(32) NOT NULL CHECK (sample_type IN (
     'heart_rate_bpm',
@@ -162,18 +162,18 @@ CREATE TABLE IF NOT EXISTS watch_guard.sensor_samples (
 );
 
 CREATE INDEX IF NOT EXISTS idx_sensor_samples_subject_type_time
-  ON watch_guard.sensor_samples(subject_user_id, sample_type, measured_at DESC);
+  ON dok26.sensor_samples(subject_user_id, sample_type, measured_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_sensor_samples_device_time
-  ON watch_guard.sensor_samples(device_id, measured_at DESC);
+  ON dok26.sensor_samples(device_id, measured_at DESC);
 
 -- #################################################################################################################
 -- Геолокационные точки
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS watch_guard.location_samples (
-  id TEXT PRIMARY KEY DEFAULT watch_guard.short_id(),
-  subject_user_id TEXT NOT NULL REFERENCES watch_guard.users(id) ON DELETE CASCADE,
-  device_id TEXT REFERENCES watch_guard.wearable_devices(id) ON DELETE SET NULL,
+CREATE TABLE IF NOT EXISTS dok26.location_samples (
+  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
+  subject_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
+  device_id TEXT REFERENCES dok26.wearable_devices(id) ON DELETE SET NULL,
   measured_at TIMESTAMP NOT NULL,
   latitude DECIMAL(10,7) NOT NULL,
   longitude DECIMAL(10,7) NOT NULL,
@@ -186,19 +186,19 @@ CREATE TABLE IF NOT EXISTS watch_guard.location_samples (
 );
 
 CREATE INDEX IF NOT EXISTS idx_location_samples_subject_time
-  ON watch_guard.location_samples(subject_user_id, measured_at DESC);
+  ON dok26.location_samples(subject_user_id, measured_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_location_samples_device_time
-  ON watch_guard.location_samples(device_id, measured_at DESC);
+  ON dok26.location_samples(device_id, measured_at DESC);
 
 -- #################################################################################################################
 -- Тревоги
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS watch_guard.alerts (
-  id TEXT PRIMARY KEY DEFAULT watch_guard.short_id(),
-  subject_user_id TEXT NOT NULL REFERENCES watch_guard.users(id) ON DELETE CASCADE,
-  device_id TEXT REFERENCES watch_guard.wearable_devices(id) ON DELETE SET NULL,
-  trust_link_id TEXT REFERENCES watch_guard.trust_links(id) ON DELETE SET NULL,
+CREATE TABLE IF NOT EXISTS dok26.alerts (
+  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
+  subject_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
+  device_id TEXT REFERENCES dok26.wearable_devices(id) ON DELETE SET NULL,
+  trust_link_id TEXT REFERENCES dok26.trust_links(id) ON DELETE SET NULL,
   alert_type VARCHAR(32) NOT NULL CHECK (alert_type IN (
     'sos',
     'high_heart_rate',
@@ -215,23 +215,23 @@ CREATE TABLE IF NOT EXISTS watch_guard.alerts (
   payload JSONB DEFAULT '{}'::jsonb,
   triggered_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   acked_at TIMESTAMP,
-  acked_by_user_id TEXT REFERENCES watch_guard.users(id) ON DELETE SET NULL,
+  acked_by_user_id TEXT REFERENCES dok26.users(id) ON DELETE SET NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_alerts_subject_status_time
-  ON watch_guard.alerts(subject_user_id, status, triggered_at DESC);
+  ON dok26.alerts(subject_user_id, status, triggered_at DESC);
 
-CREATE TRIGGER update_alerts_updated_at BEFORE UPDATE ON watch_guard.alerts
-  FOR EACH ROW EXECUTE FUNCTION watch_guard.update_updated_at_column();
+CREATE TRIGGER update_alerts_updated_at BEFORE UPDATE ON dok26.alerts
+  FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
 
 -- #################################################################################################################
 -- Медицинские карточки
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS watch_guard.medical_cards (
-  id TEXT PRIMARY KEY DEFAULT watch_guard.short_id(),
-  subject_user_id TEXT NOT NULL UNIQUE REFERENCES watch_guard.users(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS dok26.medical_cards (
+  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
+  subject_user_id TEXT NOT NULL UNIQUE REFERENCES dok26.users(id) ON DELETE CASCADE,
   birth_date DATE,
   sex VARCHAR(16) CHECK (sex IN ('male','female','other','unknown')),
   blood_type VARCHAR(8),
@@ -245,5 +245,5 @@ CREATE TABLE IF NOT EXISTS watch_guard.medical_cards (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TRIGGER update_medical_cards_updated_at BEFORE UPDATE ON watch_guard.medical_cards
-  FOR EACH ROW EXECUTE FUNCTION watch_guard.update_updated_at_column();
+CREATE TRIGGER update_medical_cards_updated_at BEFORE UPDATE ON dok26.medical_cards
+  FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();

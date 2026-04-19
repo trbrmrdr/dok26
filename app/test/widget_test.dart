@@ -6,7 +6,8 @@ void main() {
     final snapshot = AppSnapshot.seed();
     expect(snapshot.wards, isNotEmpty);
     expect(snapshot.selectedWard.name, contains('Иванов'));
-    expect(snapshot.selectedDebugWatchId, 'haylou-rt-ls05s');
+    expect(snapshot.activeDeviceId, isNull);
+    expect(snapshot.connectedDevices, isEmpty);
     expect(snapshot.permissionGrants, isNotEmpty);
   });
 }

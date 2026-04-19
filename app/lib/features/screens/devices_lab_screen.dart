@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../core/design/app_tokens.dart';
-import '../../core/models/device_debug.dart';
+import '../../core/models/discovered_device.dart';
+import '../../core/models/forms.dart';
+import '../../core/models/runtime_store_state.dart';
 import '../../core/state/app_controller.dart';
 import '../base/base_screen.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/permission_gate_panel.dart';
-import '../widgets/time_series_chart_sheet.dart';
 import 'app_routes.dart';
 
 class DevicesLabScreen extends BaseScreen {
@@ -25,7 +26,7 @@ class DevicesLabScreen extends BaseScreen {
 
   @override
   String get subtitle =>
-      'Экран подключения часов, обязательных доступов и графиков, которые приложение рисует само после синхронизации.';
+      'Боевой экран устройств: здесь видны только реально добавленные часы или пустое состояние с явным предложением добавить устройство.';
 
   @override
   String get kicker => 'устройства';
@@ -35,47 +36,39 @@ class DevicesLabScreen extends BaseScreen {
 
   @override
   ScreenDataMode resolveDataMode(AppController controller) {
-    final watch = controller.selectedDebugWatch;
-    final hasReal =
-        watch.metrics.any((metric) => metric.origin == DebugDataOrigin.real);
-    final hasDemo =
-        watch.metrics.any((metric) => metric.origin == DebugDataOrigin.demo);
-    if (hasReal && hasDemo) {
-      return ScreenDataMode.mixed;
-    }
-    if (hasReal) {
+    final activeDevice = controller.activeDevice;
+    if (activeDevice == null) {
       return ScreenDataMode.real;
     }
-    return ScreenDataMode.demo;
+    return activeDevice.isTestDevice
+        ? ScreenDataMode.mixed
+        : ScreenDataMode.real;
   }
 
   @override
   Widget buildBody(BuildContext context, AppController controller) {
-    final platformLabel = controller.activeDebugPlatformLabel;
-    final selectedWatch = controller.selectedDebugWatch;
-    final permissions = controller.permissionsForWatch(selectedWatch);
-    final hostDevices = controller.activeHostDevices;
-    final watches = controller.activeDebugWatches;
-    final needsSyncHelp = selectedWatch.metrics
-        .any((metric) => metric.state == DebugMetricState.expected);
-    final recommendedAdapter = controller.adapters.firstWhere(
-      (item) => item.id == selectedWatch.recommendedAdapterId,
-      orElse: () => controller.adapters.first,
-    );
+    final platformLabel = controller.currentPlatformLabel;
+    final permissions = controller.currentFlowPermissions;
+    final hostDevices = controller.hostRuntimeDevices;
+    final connectedDevices = controller.connectedDevices;
+    final activeDevice = controller.activeDevice;
+    final hasActiveRuntimeData = controller.hasRuntimeDataFor(activeDevice);
+    final runtimeStore = controller.runtimeStore;
+    final ward = controller.selectedWard;
 
     return Column(
       children: <Widget>[
         appPanel(
           context: context,
           tone: AppPanelTone.soft,
-          eyebrow: 'текущий девайс',
+          eyebrow: 'текущий runtime',
           title: 'Что уже видно на $platformLabel',
           body:
-              'Показываем только текущую платформу: хост-девайс, доступные часы и статус синхронизации.',
+              'Показываем только реальный runtime: хост-девайсы, реальные подключённые часы и статус синхронизации.',
           child: AppDisclosurePanel(
             title: 'Хост-устройства',
             body:
-                'Это служебная сводка окружения. Разворачивай только когда нужно сверить runtime.',
+                'Это служебная сводка окружения. Она не подменяет реальные часы и не считается боевым источником данных.',
             initiallyExpanded: false,
             child: hostDevices.isEmpty
                 ? const Text(
@@ -87,7 +80,12 @@ class DevicesLabScreen extends BaseScreen {
                     compactColumns: 1,
                     children: hostDevices
                         .map(
-                          (host) => _HostCard(host: host),
+                          (host) => metricTile(
+                            context: context,
+                            label: '${host.name} · ${host.osVersion}',
+                            value: host.status,
+                            note: '${host.identifier}\n${host.note}',
+                          ),
                         )
                         .toList(),
                   ),
@@ -105,26 +103,26 @@ class DevicesLabScreen extends BaseScreen {
           eyebrow: 'архитектура',
           title: 'Конструкции подключения',
           body:
-              'L1 и L2 считаем боевыми путями. L3 оставляем как служебный исследовательский слой.',
+              'L1 и L2 считаем боевыми путями. L3 показываем как research-only и не используем как основной продуктовый источник.',
           child: AppDisclosurePanel(
             title: 'L1 / L2 / L3',
             body:
-                'Эта часть редко меняется. Основной рабочий контент ниже: часы, доступы и графики.',
+                'Сами адаптеры остаются в системе всегда, но в UI устройств мы работаем только с реально подключёнными девайсами.',
             initiallyExpanded: false,
             child: Column(
               children: controller.adapters.map((adapter) {
-                final isRecommended =
-                    adapter.id == selectedWatch.recommendedAdapterId;
+                final isCurrent =
+                    adapter.id == controller.deviceRuntime.selectedAdapterId;
                 return Container(
                   margin: const EdgeInsets.only(bottom: AppTokens.space12),
                   padding: const EdgeInsets.all(AppTokens.space14),
                   decoration: BoxDecoration(
-                    color: isRecommended
+                    color: isCurrent
                         ? const Color(0x1F3C6660)
                         : Colors.white.withOpacity(0.72),
                     borderRadius: BorderRadius.circular(AppTokens.radiusLg),
                     border: Border.all(
-                      color: isRecommended ? AppTokens.accent : AppTokens.line,
+                      color: isCurrent ? AppTokens.accent : AppTokens.line,
                     ),
                   ),
                   child: Row(
@@ -147,11 +145,17 @@ class DevicesLabScreen extends BaseScreen {
                                 ),
                                 const SizedBox(width: AppTokens.space12),
                                 statusBadge(
-                                  label: isRecommended ? 'target' : 'fallback',
-                                  tone: isRecommended
-                                      ? AppBadgeTone.online
-                                      : adapter.debugOnly
-                                          ? AppBadgeTone.muted
+                                  label: adapter.debugOnly
+                                      ? 'research'
+                                      : adapter.productionReady
+                                          ? 'ready'
+                                          : 'planned',
+                                  tone: adapter.debugOnly
+                                      ? AppBadgeTone.muted
+                                      : adapter.productionReady
+                                          ? isCurrent
+                                              ? AppBadgeTone.online
+                                              : AppBadgeTone.warn
                                           : AppBadgeTone.warn,
                                 ),
                               ],
@@ -177,263 +181,324 @@ class DevicesLabScreen extends BaseScreen {
         const SizedBox(height: AppTokens.space14),
         appPanel(
           context: context,
-          eyebrow: 'часы',
-          title: 'Какие часы доступны на $platformLabel',
-          body:
-              'Тап по карточке меняет активный сценарий для текущей платформы и подготавливает подключение.',
-          child: AppDisclosurePanel(
-            title: 'Подключённые и доступные устройства',
-            body:
-                'Список часов можно свернуть, чтобы экран оставался компактным.',
-            initiallyExpanded: true,
-            child: Column(
-              children: watches.map((watch) {
-                final selected = watch.id == selectedWatch.id;
-                return _WatchCard(
-                  watch: watch,
-                  selected: selected,
-                  onTap: () => controller.selectDebugWatch(watch.id),
-                );
-              }).toList(),
-            ),
+          eyebrow: 'реальные устройства',
+          title: connectedDevices.isEmpty
+              ? 'Устройств пока нет'
+              : 'Подключённые часы и трекеры',
+          body: connectedDevices.isEmpty
+              ? 'Список пуст. Добавь реальное устройство. Если сейчас ничего не найдено, открой окно добавления.'
+              : 'Показываем только реально добавленные устройства. Тап по карточке делает устройство активным.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (connectedDevices.isEmpty) ...<Widget>[
+                appInfoStrip(
+                  context: context,
+                  title: 'Нет добавленных устройств',
+                  body:
+                      'Сейчас приложение не видит ни одни часы. Нажми "Открыть окно добавления" и попробуй реальный scan/add flow.',
+                  tone: AppPanelTone.soft,
+                ),
+              ] else
+                Column(
+                  children: connectedDevices
+                      .map(
+                        (device) => _ConnectedDeviceCard(
+                          device: device,
+                          selected: activeDevice?.deviceId == device.deviceId,
+                          onTap: () =>
+                              controller.activateDevice(device.deviceId),
+                        ),
+                      )
+                      .toList(),
+                ),
+              const SizedBox(height: AppTokens.space12),
+              actionButton(
+                context: context,
+                label: 'Открыть окно добавления',
+                onPressed: () => _showAddDeviceSheet(
+                  context: context,
+                  controller: controller,
+                  onNavigate: onNavigate,
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: AppTokens.space14),
         appPanel(
           context: context,
-          tone: selectedWatch.state == DebugWatchState.verified
-              ? AppPanelTone.accent
-              : AppPanelTone.soft,
+          tone: activeDevice == null
+              ? AppPanelTone.soft
+              : activeDevice.isTestDevice
+                  ? AppPanelTone.soft
+                  : AppPanelTone.accent,
           eyebrow: 'активное устройство',
-          title: selectedWatch.title,
-          body:
-              '${selectedWatch.hostDeviceLabel} · ${selectedWatch.companionApp}',
-          child: AppDisclosurePanel(
-            title: 'Статус, возможности и маршрут данных',
-            body:
-                'Основная карточка устройства. Её можно свернуть, когда нужен только список часов или графики.',
-            initiallyExpanded: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Wrap(
-                  spacing: AppTokens.space8,
-                  runSpacing: AppTokens.space8,
+          title: activeDevice?.watchModel ?? 'Добавьте устройство',
+          body: activeDevice == null
+              ? 'Реального устройства ещё нет. До первого добавления и синхронизации боевые данные не показываем.'
+              : '${activeDevice.adapterLabel} · ${activeDevice.layerLabel}',
+          child: activeDevice == null
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    _MetaChip(
-                      label: selectedWatch.state == DebugWatchState.verified
-                          ? 'локальные данные'
-                          : 'preview',
+                    appInfoStrip(
+                      context: context,
+                      title: 'Что делать дальше',
+                      body:
+                          'Открой окно добавления, затем перейди к форме подключения и выполни первую синхронизацию.',
+                      tone: AppPanelTone.soft,
                     ),
-                    _MetaChip(label: platformLabel),
-                  ],
-                ),
-                const SizedBox(height: AppTokens.space12),
-                Wrap(
-                  spacing: AppTokens.space8,
-                  runSpacing: AppTokens.space8,
-                  children: <Widget>[
-                    statusBadge(
-                      label: selectedWatch.stateLabel,
-                      tone: selectedWatch.state == DebugWatchState.verified
-                          ? AppBadgeTone.online
-                          : selectedWatch.state == DebugWatchState.documented
-                              ? AppBadgeTone.warn
-                              : AppBadgeTone.muted,
-                    ),
-                    statusBadge(
-                      label: recommendedAdapter.label,
-                      tone: AppBadgeTone.muted,
+                    const SizedBox(height: AppTokens.space12),
+                    actionButton(
+                      context: context,
+                      label: 'Перейти к подключению',
+                      onPressed: () => onNavigate(AppRoutes.connect),
+                      tone: AppActionTone.secondary,
                     ),
                   ],
-                ),
-                const SizedBox(height: AppTokens.space14),
-                detailRow(label: 'Статус', value: selectedWatch.stateNote),
-                detailRow(
-                    label: 'BLE / имя', value: selectedWatch.bluetoothName),
-                detailRow(label: 'Firmware', value: selectedWatch.firmware),
-                detailRow(
-                  label: 'Маршрут данных',
-                  value: selectedWatch.dataRoute,
-                ),
-                detailRow(
-                  label: 'Целевая частота',
-                  value: selectedWatch.syncCadence,
-                ),
-                appInfoStrip(
-                  context: context,
-                  title: 'Нормальная свежесть данных',
-                  body: selectedWatch.freshnessTarget,
-                  tone: selectedWatch.state == DebugWatchState.verified
-                      ? AppPanelTone.accent
-                      : AppPanelTone.soft,
-                ),
-                const SizedBox(height: AppTokens.space8),
-                const Text(
-                  'Что можно сделать с этими часами',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: AppTokens.textSoft,
-                  ),
-                ),
-                const SizedBox(height: AppTokens.space8),
-                Wrap(
-                  spacing: AppTokens.space8,
-                  runSpacing: AppTokens.space8,
-                  children: selectedWatch.availableActions
-                      .map(
-                        (item) => statusBadge(
-                          label: item,
-                          tone: AppBadgeTone.warn,
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Wrap(
+                      spacing: AppTokens.space8,
+                      runSpacing: AppTokens.space8,
+                      children: <Widget>[
+                        statusBadge(
+                          label: activeDevice.isConnected
+                              ? 'connected'
+                              : 'offline',
+                          tone: activeDevice.isConnected
+                              ? AppBadgeTone.online
+                              : AppBadgeTone.critical,
                         ),
-                      )
-                      .toList(),
-                ),
-                const SizedBox(height: AppTokens.space14),
-                const Text(
-                  'Что можно читать',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: AppTokens.textSoft,
-                  ),
-                ),
-                const SizedBox(height: AppTokens.space8),
-                Wrap(
-                  spacing: AppTokens.space8,
-                  runSpacing: AppTokens.space8,
-                  children: selectedWatch.supportedDataTypes
-                      .map(
-                        (item) => statusBadge(
-                          label: item,
+                        if (activeDevice.isTestDevice)
+                          statusBadge(
+                            label: 'test',
+                            tone: AppBadgeTone.muted,
+                          ),
+                        statusBadge(
+                          label: activeDevice.platform.isEmpty
+                              ? platformLabel
+                              : activeDevice.platform,
                           tone: AppBadgeTone.muted,
                         ),
-                      )
-                      .toList(),
-                ),
-                if (needsSyncHelp) ...<Widget>[
-                  const SizedBox(height: AppTokens.space14),
-                  actionButton(
-                    context: context,
-                    label: 'Как включить синхронизацию',
-                    tone: AppActionTone.secondary,
-                    onPressed: () {
-                      controller.applyDebugWatch(selectedWatch.id);
-                      onNavigate(AppRoutes.connect);
-                    },
-                  ),
-                ],
-                const SizedBox(height: AppTokens.space14),
-                AppDisclosurePanel(
-                  title: 'Как получить свежие данные сейчас',
-                  body:
-                      'Короткий план действий: что открыть на телефоне, в companion app и на самих часах.',
-                  initiallyExpanded: true,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      appStepList(
-                        items: selectedWatch.syncNowSteps,
-                        ordered: true,
-                      ),
-                      adaptiveTileGrid(
-                        compactColumns: 1,
+                      ],
+                    ),
+                    const SizedBox(height: AppTokens.space14),
+                    detailRow(label: 'Статус', value: activeDevice.statusText),
+                    detailRow(
+                      label: 'Firmware',
+                      value: activeDevice.firmwareVersion.isEmpty
+                          ? 'ещё не получено'
+                          : activeDevice.firmwareVersion,
+                    ),
+                    detailRow(
+                      label: 'BLE / имя',
+                      value: activeDevice.bluetoothName.isEmpty
+                          ? 'ещё не получено'
+                          : activeDevice.bluetoothName,
+                    ),
+                    detailRow(
+                      label: 'Companion app',
+                      value: activeDevice.companionApp.isEmpty
+                          ? 'не задан'
+                          : activeDevice.companionApp,
+                    ),
+                    detailRow(
+                      label: 'Добавлено',
+                      value:
+                          formatRuntimeTimestampLabel(activeDevice.addedAtIso),
+                    ),
+                    detailRow(
+                      label: 'Последний sync',
+                      value: formatRuntimeTimestampLabel(
+                          activeDevice.lastSyncAtIso),
+                    ),
+                    detailRow(
+                      label: 'Последняя BLE-сессия',
+                      value: formatRuntimeTimestampLabel(
+                          activeDevice.lastBleSessionAtIso),
+                    ),
+                    detailRow(
+                      label: 'GATT inventory',
+                      value: activeDevice.hasGattInventory
+                          ? '${activeDevice.gattServiceCount} services / ${activeDevice.gattCharacteristicCount} characteristics'
+                          : 'ещё не снимался',
+                    ),
+                    appInfoStrip(
+                      context: context,
+                      title: 'Нормальная свежесть данных',
+                      body: controller.currentFreshnessTarget,
+                      tone: activeDevice.isTestDevice
+                          ? AppPanelTone.soft
+                          : AppPanelTone.accent,
+                    ),
+                    const SizedBox(height: AppTokens.space12),
+                    AppDisclosurePanel(
+                      title: 'Как получить свежие данные сейчас',
+                      body:
+                          'Короткий план действий: реальное устройство, companion app и ручной sync внутри приложения.',
+                      initiallyExpanded: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          actionButton(
-                            context: context,
-                            label: controller.isSyncingWard
-                                ? 'Обновляем: ${(controller.wardSyncProgress * 100).round()}%'
-                                : 'Запросить sync сейчас',
-                            onPressed: controller.isSyncingWard
-                                ? null
-                                : () => controller.refreshSelectedWard(),
+                          appStepList(
+                            items: controller.currentSyncNowSteps,
+                            ordered: true,
                           ),
-                          actionButton(
-                            context: context,
-                            label: 'Открыть подключение и права',
-                            tone: AppActionTone.secondary,
-                            onPressed: () {
-                              controller.applyDebugWatch(selectedWatch.id);
-                              onNavigate(AppRoutes.connect);
-                            },
+                          adaptiveTileGrid(
+                            compactColumns: 1,
+                            children: <Widget>[
+                              actionButton(
+                                context: context,
+                                label: controller.isSyncingWard
+                                    ? 'Обновляем: ${(controller.wardSyncProgress * 100).round()}%'
+                                    : 'Запросить sync сейчас',
+                                onPressed: controller.isSyncingWard
+                                    ? null
+                                    : controller.refreshSelectedWard,
+                              ),
+                              actionButton(
+                                context: context,
+                                label: 'Открыть подключение',
+                                tone: AppActionTone.secondary,
+                                onPressed: () => onNavigate(AppRoutes.connect),
+                              ),
+                            ],
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: AppTokens.space12),
+                    AppDisclosurePanel(
+                      title: 'Как понять, что sync прошёл',
+                      body:
+                          'Сверяем не только общий статус, но и факт появления новых runtime-данных.',
+                      initiallyExpanded: false,
+                      child:
+                          appStepList(items: controller.currentFreshnessChecks),
+                    ),
+                    const SizedBox(height: AppTokens.space12),
+                    AppDisclosurePanel(
+                      title: 'Если данные старые или не приходят',
+                      body:
+                          'Этот блок нужен, когда устройство есть, но обновления давно не было.',
+                      initiallyExpanded: false,
+                      child: appStepList(
+                        items: controller.currentTroubleshooting,
+                      ),
+                    ),
+                    const SizedBox(height: AppTokens.space12),
+                    actionButton(
+                      context: context,
+                      label: 'Открыть BLE-сессию',
+                      tone: AppActionTone.secondary,
+                      onPressed: activeDevice.isTestDevice
+                          ? null
+                          : controller.openActiveBleSession,
+                    ),
+                    const SizedBox(height: AppTokens.space10),
+                    actionButton(
+                      context: context,
+                      label: 'Проверить статус Bluetooth',
+                      tone: AppActionTone.ghost,
+                      onPressed: activeDevice.isTestDevice
+                          ? null
+                          : controller.refreshActiveDeviceRuntimeState,
+                    ),
+                    const SizedBox(height: AppTokens.space10),
+                    actionButton(
+                      context: context,
+                      label: 'Запустить pairing',
+                      tone: AppActionTone.ghost,
+                      onPressed: activeDevice.isTestDevice
+                          ? null
+                          : controller.pairActiveDevice,
+                    ),
+                    if (activeDevice.hasGattInventory) ...<Widget>[
+                      const SizedBox(height: AppTokens.space12),
+                      AppDisclosurePanel(
+                        title: 'GATT services и characteristics',
+                        body:
+                            'Это живой технический снимок устройства после последней BLE-сессии. Он нужен для разбора Haylou bridge и следующих витальных запросов.',
+                        initiallyExpanded: false,
+                        child: _GattInventoryList(
+                          services: activeDevice.gattServices,
+                        ),
+                      ),
                     ],
-                  ),
+                  ],
                 ),
-                const SizedBox(height: AppTokens.space12),
-                AppDisclosurePanel(
-                  title: 'Как понять, что sync прошёл',
-                  body:
-                      'Показываем признаки успешного обновления, чтобы не ориентироваться только на общий статус.',
-                  initiallyExpanded: false,
-                  child: appStepList(items: selectedWatch.freshnessChecks),
-                ),
-                const SizedBox(height: AppTokens.space12),
-                AppDisclosurePanel(
-                  title: 'Как подключать',
-                  body:
-                      'Пошаговая инструкция разворачивается только по запросу, чтобы не мешать графикам.',
-                  initiallyExpanded: false,
-                  child: appStepList(
-                    items: selectedWatch.stepsToConnect,
-                    ordered: true,
-                  ),
-                ),
-                const SizedBox(height: AppTokens.space12),
-                AppDisclosurePanel(
-                  title: 'Если данные старые или не приходят',
-                  body:
-                      'Это блок для stale-сценариев: когда на экране висит старый snapshot или companion app молчит.',
-                  initiallyExpanded: false,
-                  child: appStepList(items: selectedWatch.troubleshooting),
-                ),
-                const SizedBox(height: AppTokens.space12),
-                AppDisclosurePanel(
-                  title: 'Ограничения и caveats',
-                  body:
-                      'Эти пункты оставляем в свернутом виде, чтобы основной интерфейс был про часы и графики.',
-                  initiallyExpanded: false,
-                  child: appStepList(items: selectedWatch.limitations),
-                ),
-              ],
-            ),
-          ),
         ),
         const SizedBox(height: AppTokens.space14),
         appPanel(
           context: context,
-          eyebrow: 'графики',
-          title: 'Какие данные уже можно рисовать',
-          body:
-              'Графики строим внутри приложения. Если данных ещё нет, оставляем подсказку, как включить синхронизацию.',
-          child: AppDisclosurePanel(
-            title: 'Графики и история слива',
-            body:
-                'Здесь видно, когда данные записались, когда были подтянуты и как часто они приходят.',
-            initiallyExpanded: true,
-            child: Column(
-              children: selectedWatch.metrics
-                  .map(
-                    (metric) => Padding(
-                      padding: const EdgeInsets.only(bottom: AppTokens.space12),
-                      child: _MetricCard(
-                        metric: metric,
-                        subtitle: selectedWatch.title,
-                        onSyncHelp: metric.state == DebugMetricState.expected
-                            ? () {
-                                controller.applyDebugWatch(selectedWatch.id);
-                                onNavigate(AppRoutes.connect);
-                              }
-                            : null,
-                      ),
+          eyebrow: 'текущий runtime summary',
+          title: activeDevice == null || !hasActiveRuntimeData
+              ? 'Боевых данных пока нет'
+              : 'Последний подтверждённый срез',
+          body: activeDevice == null || !hasActiveRuntimeData
+              ? 'После первого реального sync здесь появятся vitals, геоданные и состояние очереди.'
+              : 'Summary читается из локального runtime и обновляется после sync/ack.',
+          child: activeDevice == null || !hasActiveRuntimeData
+              ? appInfoStrip(
+                  context: context,
+                  title: activeDevice == null
+                      ? 'Ждём первое реальное обновление'
+                      : 'Устройство добавлено, но живых данных ещё нет',
+                  body:
+                      'Сначала добавь устройство, затем выполни первый живой sync. Пока этого не произошло, продуктовый экран не рисует фиктивные device-метрики.',
+                  tone: AppPanelTone.soft,
+                )
+              : Column(
+                  children: <Widget>[
+                    adaptiveTileGrid(
+                      columns: 3,
+                      compactColumns: 1,
+                      children: <Widget>[
+                        metricTile(
+                          context: context,
+                          label: 'Pulse',
+                          value: '${ward.lastPulse} bpm',
+                          note: ward.syncAge,
+                        ),
+                        metricTile(
+                          context: context,
+                          label: 'SpO2',
+                          value: '${ward.spo2}%',
+                          note: runtimeStore.lastAckLabel,
+                        ),
+                        metricTile(
+                          context: context,
+                          label: 'Battery',
+                          value: _batteryLabel(activeDevice.batteryPct),
+                          note: activeDevice.isTestDevice
+                              ? 'test device'
+                              : 'активное устройство',
+                        ),
+                      ],
                     ),
-                  )
-                  .toList(),
-            ),
-          ),
+                    const SizedBox(height: AppTokens.space12),
+                    detailRow(
+                      label: 'Pending vitals',
+                      value: '${runtimeStore.pendingVitalCount}',
+                    ),
+                    detailRow(
+                      label: 'Pending locations',
+                      value: '${runtimeStore.pendingLocationCount}',
+                    ),
+                    detailRow(
+                      label: 'Последний queue',
+                      value: runtimeStore.lastQueuedLabel,
+                    ),
+                    detailRow(
+                      label: 'Последний ack',
+                      value: runtimeStore.lastAckLabel,
+                    ),
+                  ],
+                ),
         ),
         const SizedBox(height: AppTokens.space14),
         adaptiveTileGrid(
@@ -441,58 +506,226 @@ class DevicesLabScreen extends BaseScreen {
           children: <Widget>[
             actionButton(
               context: context,
-              label: controller.isSyncingWard
-                  ? 'Обновляем: ${(controller.wardSyncProgress * 100).round()}%'
-                  : 'Запросить sync сейчас',
-              onPressed: controller.isSyncingWard
-                  ? null
-                  : controller.refreshSelectedWard,
+              label: 'Открыть окно добавления',
+              onPressed: () => _showAddDeviceSheet(
+                context: context,
+                controller: controller,
+                onNavigate: onNavigate,
+              ),
             ),
             actionButton(
               context: context,
-              label: 'Открыть подключение и права',
-              onPressed: () {
-                controller.applyDebugWatch(selectedWatch.id);
-                onNavigate(AppRoutes.connect);
-              },
-            ),
-            actionButton(
-              context: context,
-              label: 'Открыть монитор',
+              label: activeDevice == null
+                  ? 'Перейти к подключению'
+                  : 'Открыть подключение',
               tone: AppActionTone.secondary,
-              onPressed: () => onNavigate(AppRoutes.monitor),
+              onPressed: () => onNavigate(AppRoutes.connect),
             ),
+            if (activeDevice != null)
+              actionButton(
+                context: context,
+                label: 'Открыть монитор',
+                tone: AppActionTone.ghost,
+                onPressed: () => onNavigate(AppRoutes.monitor),
+              ),
           ],
         ),
       ],
     );
   }
-}
 
-class _HostCard extends StatelessWidget {
-  const _HostCard({required this.host});
+  Future<void> _showAddDeviceSheet({
+    required BuildContext context,
+    required AppController controller,
+    required ValueChanged<String> onNavigate,
+  }) async {
+    var isScanning = false;
+    DeviceScanResult? scanResult;
 
-  final DebugHostDevice host;
-
-  @override
-  Widget build(BuildContext context) {
-    return metricTile(
+    await showModalBottomSheet<void>(
       context: context,
-      label: '${host.name} · ${host.osVersion}',
-      value: host.status,
-      note: '${host.identifier}\n${host.note}',
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            Future<void> runScan() async {
+              setState(() {
+                isScanning = true;
+              });
+              final result = await controller.startDeviceScan();
+              if (context.mounted) {
+                setState(() {
+                  isScanning = false;
+                  scanResult = result;
+                });
+              }
+            }
+
+            final devices = scanResult?.devices ?? const <DiscoveredDevice>[];
+            final missingPermissions =
+                scanResult?.missingPermissions ?? const <String>[];
+
+            return FractionallySizedBox(
+              heightFactor: 0.92,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppTokens.space14),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Column(
+                      children: <Widget>[
+                        Container(
+                          width: 44,
+                          height: 5,
+                          margin: const EdgeInsets.only(
+                            top: 10,
+                            bottom: AppTokens.space12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTokens.lineStrong,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.only(
+                              bottom: AppTokens.space10,
+                            ),
+                            child: appPanel(
+                              context: context,
+                              eyebrow: 'добавление',
+                              title: 'Добавить устройство',
+                              body:
+                                  'Это единственное место, где можно запускать scan/add flow. В боевом режиме сюда попадают только реальные устройства.',
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  appInfoStrip(
+                                    context: context,
+                                    title: 'Сканирование',
+                                    body: isScanning
+                                        ? 'Идёт поиск реальных устройств рядом с телефоном...'
+                                        : _scanSheetMessage(scanResult),
+                                    tone: AppPanelTone.soft,
+                                  ),
+                                  const SizedBox(height: AppTokens.space12),
+                                  actionButton(
+                                    context: context,
+                                    label: isScanning
+                                        ? 'Сканирование...'
+                                        : 'Сканировать реальные устройства',
+                                    onPressed: isScanning ? null : runScan,
+                                  ),
+                                  if (scanResult?.status ==
+                                      DeviceScanStatus.bluetoothDisabled) ...<Widget>[
+                                    const SizedBox(height: AppTokens.space10),
+                                    actionButton(
+                                      context: context,
+                                      label: 'Открыть Bluetooth',
+                                      tone: AppActionTone.secondary,
+                                      onPressed:
+                                          controller.openBluetoothSettings,
+                                    ),
+                                  ],
+                                  if (missingPermissions.isNotEmpty) ...<Widget>[
+                                    const SizedBox(height: AppTokens.space10),
+                                    appInfoStrip(
+                                      context: context,
+                                      title: 'Не хватает системных разрешений',
+                                      body: missingPermissions.join(', '),
+                                      tone: AppPanelTone.soft,
+                                    ),
+                                  ],
+                                  if (devices.isNotEmpty) ...<Widget>[
+                                    const SizedBox(height: AppTokens.space12),
+                                    const Text(
+                                      'Найденные устройства',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTokens.text,
+                                      ),
+                                    ),
+                                    const SizedBox(height: AppTokens.space10),
+                                    ListView.separated(
+                                      shrinkWrap: true,
+                                      physics:
+                                          const NeverScrollableScrollPhysics(),
+                                      itemCount: devices.length,
+                                      separatorBuilder: (_, __) =>
+                                          const SizedBox(
+                                        height: AppTokens.space10,
+                                      ),
+                                      itemBuilder: (context, index) {
+                                        final device = devices[index];
+                                        return _DiscoveredDeviceCard(
+                                          device: device,
+                                          onAdd: () async {
+                                            Navigator.of(sheetContext).pop();
+                                            await controller
+                                                .addScannedDevice(device);
+                                          },
+                                          onPairAndAdd: () async {
+                                            Navigator.of(sheetContext).pop();
+                                            await controller
+                                                .pairDiscoveredDevice(device);
+                                          },
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                  const SizedBox(height: AppTokens.space10),
+                                  actionButton(
+                                    context: context,
+                                    label: 'Открыть форму подключения',
+                                    tone: AppActionTone.secondary,
+                                    onPressed: () {
+                                      Navigator.of(sheetContext).pop();
+                                      onNavigate(AppRoutes.connect);
+                                    },
+                                  ),
+                                  if (controller.canAddTestDevice &&
+                                      scanResult != null &&
+                                      !scanResult!.hasDevices) ...<Widget>[
+                                    const SizedBox(height: AppTokens.space10),
+                                    actionButton(
+                                      context: context,
+                                      label: 'Добавить тестовое устройство',
+                                      tone: AppActionTone.ghost,
+                                      onPressed: () async {
+                                        Navigator.of(sheetContext).pop();
+                                        await controller.addTestDeviceForDebug();
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }
 
-class _WatchCard extends StatelessWidget {
-  const _WatchCard({
-    required this.watch,
+class _ConnectedDeviceCard extends StatelessWidget {
+  const _ConnectedDeviceCard({
+    required this.device,
     required this.selected,
     required this.onTap,
   });
 
-  final DebugWatchDevice watch;
+  final DeviceBinding device;
   final bool selected;
   final VoidCallback onTap;
 
@@ -529,7 +762,7 @@ class _WatchCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(
-                            watch.title,
+                            device.watchModel,
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
@@ -537,7 +770,7 @@ class _WatchCard extends StatelessWidget {
                           ),
                           const SizedBox(height: AppTokens.space8),
                           Text(
-                            watch.hostDeviceLabel,
+                            '${device.adapterLabel} · ${device.layerLabel}',
                             style: const TextStyle(
                               color: AppTokens.textSoft,
                             ),
@@ -547,23 +780,43 @@ class _WatchCard extends StatelessWidget {
                     ),
                     const SizedBox(width: AppTokens.space12),
                     statusBadge(
-                      label: watch.stateLabel,
-                      tone: watch.state == DebugWatchState.verified
-                          ? AppBadgeTone.online
-                          : watch.state == DebugWatchState.documented
-                              ? AppBadgeTone.warn
-                              : AppBadgeTone.muted,
+                      label: device.isTestDevice ? 'test' : 'real',
+                      tone: device.isTestDevice
+                          ? AppBadgeTone.muted
+                          : AppBadgeTone.online,
                     ),
                   ],
                 ),
                 const SizedBox(height: AppTokens.space10),
                 Text(
-                  watch.stateNote,
+                  device.statusText,
                   style: const TextStyle(
                     color: AppTokens.textSoft,
                     height: 1.45,
                   ),
                 ),
+                const SizedBox(height: AppTokens.space8),
+                detailRow(
+                    label: 'BLE', value: _safeValue(device.bluetoothName)),
+                detailRow(
+                  label: 'Battery',
+                  value: _batteryLabel(device.batteryPct),
+                ),
+                detailRow(
+                  label: 'Соединение',
+                  value:
+                      device.isConnected ? 'connected' : 'ожидает соединения',
+                ),
+                detailRow(
+                  label: 'Последний sync',
+                  value: formatRuntimeTimestampLabel(device.lastSyncAtIso),
+                ),
+                detailRow(
+                  label: 'GATT',
+                  value: device.hasGattInventory
+                      ? '${device.gattServiceCount} / ${device.gattCharacteristicCount}'
+                      : 'ещё не снимался',
+                ),
               ],
             ),
           ),
@@ -573,277 +826,198 @@ class _WatchCard extends StatelessWidget {
   }
 }
 
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.metric,
-    required this.subtitle,
-    this.onSyncHelp,
+class _DiscoveredDeviceCard extends StatelessWidget {
+  const _DiscoveredDeviceCard({
+    required this.device,
+    required this.onAdd,
+    required this.onPairAndAdd,
   });
 
-  final DebugMetricSeries metric;
-  final String subtitle;
-  final VoidCallback? onSyncHelp;
-
-  @override
-  Widget build(BuildContext context) {
-    final tone = switch (metric.state) {
-      DebugMetricState.live => AppBadgeTone.online,
-      DebugMetricState.cached => AppBadgeTone.warn,
-      DebugMetricState.expected => AppBadgeTone.muted,
-    };
-    final stateLabel = switch (metric.state) {
-      DebugMetricState.live => 'синхронизировано',
-      DebugMetricState.cached => 'снимок',
-      DebugMetricState.expected => 'ожидаем',
-    };
-    final sourceLabel = switch (metric.origin) {
-      DebugDataOrigin.real => 'real',
-      DebugDataOrigin.demo => 'demo',
-      DebugDataOrigin.mixed => 'demo / real',
-    };
-    final chartMode = switch (metric.origin) {
-      DebugDataOrigin.real => ChartDataMode.real,
-      DebugDataOrigin.demo => ChartDataMode.demo,
-      DebugDataOrigin.mixed => ChartDataMode.mixed,
-    };
-    final accent = tone == AppBadgeTone.online
-        ? AppTokens.accent
-        : tone == AppBadgeTone.warn
-            ? AppTokens.warning
-            : AppTokens.textSoft;
-
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        onTap: () {
-          openTimeSeriesChartSheet(
-            context,
-            config: TimeSeriesChartConfig(
-              title: metric.label,
-              subtitle: subtitle,
-              unit: metric.unit,
-              latestLabel: metric.latestLabel,
-              points: metric.history,
-              step: Duration(seconds: metric.stepSeconds),
-              recordedAtLabel: metric.recordedAtLabel,
-              updatedAtLabel: metric.updatedAtLabel,
-              cadenceLabel: metric.cadenceLabel,
-              note: metric.note,
-              mode: chartMode,
-              accent: accent,
-            ),
-          );
-        },
-        child: Container(
-          padding: const EdgeInsets.all(AppTokens.space16),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.74),
-            borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-            border: Border.all(color: AppTokens.line),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      metric.label,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  const SizedBox(width: AppTokens.space12),
-                  statusBadge(label: stateLabel, tone: tone),
-                  const SizedBox(width: AppTokens.space8),
-                  _MetaChip(label: sourceLabel),
-                ],
-              ),
-              const SizedBox(height: AppTokens.space8),
-              Text(
-                metric.latestLabel,
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Тап для детального графика',
-                style: TextStyle(
-                  color: AppTokens.textSoft,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: AppTokens.space12),
-              SizedBox(
-                height: 92,
-                child: _MetricSparkline(
-                  points: metric.history,
-                  accent: accent,
-                ),
-              ),
-              const SizedBox(height: AppTokens.space12),
-              Text(
-                metric.note,
-                style: const TextStyle(
-                  color: AppTokens.textSoft,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: AppTokens.space12),
-              detailRow(
-                label: 'Записано',
-                value: metric.recordedAtLabel,
-              ),
-              detailRow(
-                label: 'Обновлено',
-                value: metric.updatedAtLabel,
-              ),
-              detailRow(
-                label: 'Периодичность',
-                value: metric.cadenceLabel,
-              ),
-              if (onSyncHelp != null) ...<Widget>[
-                const SizedBox(height: AppTokens.space12),
-                actionButton(
-                  context: context,
-                  label: 'Как получить данные',
-                  tone: AppActionTone.ghost,
-                  onPressed: onSyncHelp,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MetaChip extends StatelessWidget {
-  const _MetaChip({required this.label});
-
-  final String label;
+  final DiscoveredDevice device;
+  final VoidCallback onAdd;
+  final VoidCallback onPairAndAdd;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppTokens.space14),
       decoration: BoxDecoration(
-        color: const Color(0x12172229),
-        borderRadius: BorderRadius.circular(999),
+        color: Colors.white.withOpacity(0.72),
+        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
         border: Border.all(color: AppTokens.line),
       ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: AppTokens.textSoft,
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.2,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  device.displayName,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppTokens.text,
+                  ),
+                ),
+              ),
+              statusBadge(
+                label: 'BLE',
+                tone: AppBadgeTone.online,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTokens.space8),
+          detailRow(label: 'MAC', value: _safeValue(device.address)),
+          detailRow(
+            label: 'RSSI',
+            value: device.rssi == null ? 'не получен' : '${device.rssi} dBm',
+          ),
+          detailRow(
+            label: 'Bonded',
+            value: device.isBonded ? 'да' : 'нет',
+          ),
+          detailRow(
+            label: 'Connected',
+            value: device.isConnected ? 'да' : 'нет',
+          ),
+          detailRow(
+            label: 'Connectable',
+            value: device.isConnectable == null
+                ? 'неизвестно'
+                : device.isConnectable!
+                    ? 'да'
+                    : 'нет',
+          ),
+          detailRow(
+            label: 'Замечено',
+            value: formatRuntimeTimestampLabel(device.seenAtIso),
+          ),
+          const SizedBox(height: AppTokens.space10),
+          adaptiveTileGrid(
+            compactColumns: 1,
+            children: <Widget>[
+              actionButton(
+                context: context,
+                label: 'Спарить и добавить',
+                onPressed: onPairAndAdd,
+              ),
+              actionButton(
+                context: context,
+                label: 'Добавить без pairing',
+                onPressed: onAdd,
+                tone: AppActionTone.secondary,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
 }
 
-class _MetricSparkline extends StatelessWidget {
-  const _MetricSparkline({
-    required this.points,
-    required this.accent,
+class _GattInventoryList extends StatelessWidget {
+  const _GattInventoryList({
+    required this.services,
   });
 
-  final List<int> points;
-  final Color accent;
+  final List<DeviceGattService> services;
 
   @override
   Widget build(BuildContext context) {
-    if (points.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return CustomPaint(
-      painter: _MetricSparklinePainter(
-        points: points,
-        accent: accent,
-      ),
-      child: const SizedBox.expand(),
+    return Column(
+      children: services
+          .map(
+            (service) => Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: AppTokens.space10),
+              padding: const EdgeInsets.all(AppTokens.space12),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.64),
+                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                border: Border.all(color: AppTokens.line),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          service.uuid,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: AppTokens.text,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppTokens.space8),
+                      statusBadge(
+                        label: service.isPrimary ? 'primary' : 'secondary',
+                        tone: service.isPrimary
+                            ? AppBadgeTone.online
+                            : AppBadgeTone.muted,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppTokens.space8),
+                  Text(
+                    '${service.characteristicCount} characteristics',
+                    style: const TextStyle(
+                      color: AppTokens.textSoft,
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.space8),
+                  ...service.characteristics.map(
+                    (characteristic) => Padding(
+                      padding: const EdgeInsets.only(bottom: AppTokens.space8),
+                      child: Text(
+                        '${characteristic.uuid} · ${characteristic.propertiesLabel}',
+                        style: const TextStyle(
+                          color: AppTokens.textSoft,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+          .toList(growable: false),
     );
   }
 }
 
-class _MetricSparklinePainter extends CustomPainter {
-  const _MetricSparklinePainter({
-    required this.points,
-    required this.accent,
-  });
-
-  final List<int> points;
-  final Color accent;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final framePaint = Paint()
-      ..color = AppTokens.lineStrong
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    final pathPaint = Paint()
-      ..color = accent
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = 3;
-    final fillPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: <Color>[
-          accent.withOpacity(0.18),
-          accent.withOpacity(0.02),
-        ],
-      ).createShader(Offset.zero & size);
-
-    final minValue = points.reduce((a, b) => a < b ? a : b).toDouble();
-    final maxValue = points.reduce((a, b) => a > b ? a : b).toDouble();
-    final range = (maxValue - minValue).abs() < 1 ? 1.0 : maxValue - minValue;
-    final stepX =
-        points.length == 1 ? size.width : size.width / (points.length - 1);
-
-    final path = Path();
-    final fill = Path();
-
-    for (var index = 0; index < points.length; index += 1) {
-      final value = points[index].toDouble();
-      final normalized = (value - minValue) / range;
-      final dx = index * stepX;
-      final dy = size.height - (normalized * (size.height - 12)) - 6;
-
-      if (index == 0) {
-        path.moveTo(dx, dy);
-        fill.moveTo(dx, size.height);
-        fill.lineTo(dx, dy);
-      } else {
-        path.lineTo(dx, dy);
-        fill.lineTo(dx, dy);
-      }
-    }
-
-    fill.lineTo(size.width, size.height);
-    fill.close();
-
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Offset.zero & size,
-        const Radius.circular(AppTokens.radiusMd),
-      ),
-      framePaint,
-    );
-    canvas.drawPath(fill, fillPaint);
-    canvas.drawPath(path, pathPaint);
+String _scanSheetMessage(DeviceScanResult? result) {
+  if (result == null) {
+    return 'Нажми кнопку ниже, чтобы запустить поиск реальных устройств.';
   }
 
-  @override
-  bool shouldRepaint(covariant _MetricSparklinePainter oldDelegate) {
-    return oldDelegate.points != points || oldDelegate.accent != accent;
+  if (result.message.trim().isNotEmpty) {
+    return result.message;
   }
+
+  return switch (result.status) {
+    DeviceScanStatus.ok => result.hasDevices
+        ? 'Сканирование завершено. Выбери устройство ниже.'
+        : 'Сканирование завершено. Реальных устройств рядом не найдено.',
+    DeviceScanStatus.permissionsRequired =>
+      'Android не дал системные BLE-разрешения. Выдай их и повтори сканирование.',
+    DeviceScanStatus.bluetoothDisabled =>
+      'Bluetooth выключен. Включи его и повтори сканирование.',
+    DeviceScanStatus.unsupported =>
+      'На этой платформе реальный BLE-скан пока не доступен.',
+    DeviceScanStatus.error => 'Сканирование завершилось ошибкой.',
+  };
+}
+
+String _batteryLabel(int batteryPct) {
+  return batteryPct > 0 ? '$batteryPct%' : 'ещё не получено';
+}
+
+String _safeValue(String value) {
+  return value.trim().isEmpty ? 'ещё не получено' : value.trim();
 }

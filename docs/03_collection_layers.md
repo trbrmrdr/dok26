@@ -8,8 +8,17 @@
 
 - L1 работает всегда, если доступен системный health bridge;
 - L2 работает всегда, если доступен vendor/BLE слой;
-- L3 работает на rooted Android как research/debug слой;
+- L3 работает на rooted Android как research/service слой, но не как основной UI-источник;
 - данные всех слоёв приводятся к одной нормализованной записи.
+
+---
+
+## Снимок состояния перед продолжением
+
+Состояние на `2026-04-18`.
+
+Это аналитический документ по текущему коду.
+Здесь фиксируем не целевую архитектуру, а разницу между тем, что уже реально есть, и тем, что ещё только должно появиться.
 
 ---
 
@@ -36,9 +45,19 @@
 - единый `ConnectorSyncPayload`;
 - выбор адаптера в UI;
 - device lab с описанием часов и route данных;
+- settings UI уже содержит базовую policy-настройку частоты sync, GPS retry и точности;
+- runtime store уже принимает локальный queue/ack trail после sync;
 - подсказки по ручному sync для Haylou и iOS-сценария.
 
 Это хороший старт, но пока это не полноценный supervisor.
+
+Что важно уточнить:
+
+- `connect()` пока не делает реальный device discovery;
+- `fetchLatest()` пока возвращает один агрегированный snapshot, а не batch samples;
+- `RuntimeStoreService` пока не collector queue, а служебный operational trail в `SharedPreferences`;
+- product flow всё ещё завязан на `DeviceLabService` и debug catalog;
+- реального `GPS collector` пока нет, хотя policy под него уже заведена.
 
 ### web-app / Preview
 
@@ -60,33 +79,18 @@
 
 ---
 
-## Что осталось
+## Главные ограничения сейчас
 
-### Flutter
+- приложение работает с одним выбранным адаптером, а не с параллельной системой слоёв;
+- `fetchLatest()` возвращает один агрегированный snapshot, а не batch samples;
+- список часов и часть графиков ещё завязаны на debug-модели;
+- `RuntimeStoreService` пока operational trail, а не collector queue;
+- web не может быть collector-средой;
+- сервер пока должен только принимать нормализованные данные, а не жить vendor-логикой.
 
-Главное ограничение сейчас:
+Главный вывод:
 
-- приложение работает с одним выбранным адаптером, а не с параллельной системой слоёв.
-
-Нужно сделать:
-
-- `CollectorSupervisor`
-- параллельную активацию `L1 + L2`
-- `L3` отдельным debug/research флагом
-- нормализацию batched samples вместо одного `fetchLatest()`
-- dedupe по sample fingerprint
-
-### web-app / Preview
-
-- явно показывать, что collectors недоступны в web;
-- не обещать подключение часов из браузера;
-- использовать только server-backed данные.
-
-### Server
-
-- принимать batched payload'ы от любого слоя;
-- хранить `source_layer`;
-- не смешивать vendor-специфику с доменной моделью.
+- acquisition stack сейчас существует как `mock-contract`, а не как production pipeline.
 
 ---
 
@@ -125,64 +129,44 @@
 Использовать только для:
 
 - rooted Android;
-- research/debug;
+- research/service;
 - чтения внутренних БД companion app.
 
 Не использовать как основной production path.
 
 ---
 
-## План следующего этапа
+## Что делаем дальше
 
-### Шаг 1
+Работа по этапу 5 здесь сводится к 4 блокам:
 
-Сохранить интерфейс адаптеров, но расширить поток:
+### Блок 1. Контракт collector layer
 
 - `scan`
+- `listConnectedDevices`
 - `connect`
+- `getDeviceState`
 - `pullLatestBatch`
 - `pullHistoryBatch`
-- `getDeviceState`
 
-### Шаг 2
+### Блок 2. Supervisor
 
-Добавить `CollectorSupervisor`, который:
+- `CollectorSupervisor`
+- параллельная работа `L1 + L2`
+- `L3` только при `rooted + research`
 
-- знает активные слои;
-- запускает их параллельно;
-- собирает unified batch;
-- передаёт его в ingest service.
+### Блок 3. Убрать debug из product flow
 
-### Шаг 3
+- реальные connected devices вместо debug catalog
+- `DeviceLabService` оставить только для research/debug
+- честный empty state, если реальных данных нет
 
-Сделать политику слоя:
+### Блок 4. Нормализация и handoff
 
-- `L1 always on`
-- `L2 always on if available`
-- `L3 only when rooted + research`
-
-### Шаг 4
-
-Нормализовать каждую запись до минимального контракта:
-
-- `phone_id`
-- `user_id`
-- `device_id`
-- `metric_type`
-- `measured_at`
-- `recorded_at_phone`
-- `value`
-- `unit`
-- `source_layer`
-
-### Шаг 5
-
-Отдельно в UI показать:
-
-- какие слои активны;
-- какие слои дали данные;
-- когда слой молчит;
-- когда нужен ручной sync через companion app.
+- единый sample contract
+- dedupe по fingerprint
+- handoff в ingest/outbox
+- UI показывает слой, источник и stale/manual sync status
 
 ---
 
@@ -200,3 +184,23 @@
 - реальная интеграция Health Connect / HealthKit / BLE будет следующим этапом;
 - server и web-app в этой задаче только фиксируют контракты и ограничения.
 
+## Короткий итог
+
+Готово:
+
+- 3 логических слоя уже выделены;
+- в коде есть адаптеры и coordinator;
+- policy-поля уже заведены;
+- queue/ack trail уже появился.
+
+Не готово:
+
+- реальный acquisition pipeline;
+- supervisor-модель;
+- batch ingest;
+- реальные devices;
+- нормализованные samples.
+
+Следующий шаг:
+
+- продолжать этап 5 только через контракт collector layer и `CollectorSupervisor`.

@@ -53,7 +53,7 @@ class HealthLayerAdapter extends ConnectorAdapter {
   ConnectorLayer get layer => ConnectorLayer.healthLayer;
 
   @override
-  bool get productionReady => true;
+  bool get productionReady => false;
 
   @override
   bool get debugOnly => false;
@@ -62,6 +62,7 @@ class HealthLayerAdapter extends ConnectorAdapter {
   Future<DeviceBinding> connect(ControlForm controlForm) async {
     await Future<void>.delayed(const Duration(milliseconds: 180));
     return DeviceBinding(
+      deviceId: '',
       adapterId: id,
       adapterLabel: label,
       layerLabel: 'L1 · Health layer',
@@ -70,6 +71,12 @@ class HealthLayerAdapter extends ConnectorAdapter {
       isConnected: true,
       batteryPct: 95,
       statusText: 'Системный health bridge авторизован.',
+      platform: '',
+      companionApp: '',
+      bluetoothName: '',
+      addedAtIso: '',
+      lastSyncAtIso: null,
+      isTestDevice: false,
     );
   }
 
@@ -104,7 +111,7 @@ class VendorSdkAdapter extends ConnectorAdapter {
   ConnectorLayer get layer => ConnectorLayer.vendorSdk;
 
   @override
-  bool get productionReady => true;
+  bool get productionReady => false;
 
   @override
   bool get debugOnly => false;
@@ -113,6 +120,7 @@ class VendorSdkAdapter extends ConnectorAdapter {
   Future<DeviceBinding> connect(ControlForm controlForm) async {
     await Future<void>.delayed(const Duration(milliseconds: 220));
     return DeviceBinding(
+      deviceId: '',
       adapterId: id,
       adapterLabel: label,
       layerLabel: 'L2 · Vendor SDK',
@@ -121,6 +129,12 @@ class VendorSdkAdapter extends ConnectorAdapter {
       isConnected: true,
       batteryPct: 95,
       statusText: 'BLE pairing и vendor bridge подтверждены.',
+      platform: '',
+      companionApp: '',
+      bluetoothName: '',
+      addedAtIso: '',
+      lastSyncAtIso: null,
+      isTestDevice: false,
     );
   }
 
@@ -164,6 +178,7 @@ class InternalCompanionAdapter extends ConnectorAdapter {
   Future<DeviceBinding> connect(ControlForm controlForm) async {
     await Future<void>.delayed(const Duration(milliseconds: 260));
     return DeviceBinding(
+      deviceId: '',
       adapterId: id,
       adapterLabel: label,
       layerLabel: 'L3 · Internal companion',
@@ -172,6 +187,12 @@ class InternalCompanionAdapter extends ConnectorAdapter {
       isConnected: true,
       batteryPct: 95,
       statusText: 'Research bridge доступен только для локального анализа.',
+      platform: '',
+      companionApp: '',
+      bluetoothName: '',
+      addedAtIso: '',
+      lastSyncAtIso: null,
+      isTestDevice: false,
     );
   }
 

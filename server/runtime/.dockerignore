@@ -1,0 +1,6 @@
+node_modules
+sources
+.env
+.git
+npm-debug.log
+tsconfig.json

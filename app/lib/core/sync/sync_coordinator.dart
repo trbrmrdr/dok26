@@ -38,7 +38,13 @@ class SyncCoordinator {
     required String adapterId,
     required ControlForm controlForm,
   }) {
-    return adapterById(adapterId).connect(controlForm);
+    final adapter = adapterById(adapterId);
+    if (!adapter.productionReady) {
+      throw StateError(
+        'Реальный коннектор для слоя "${adapter.label}" ещё не подключён.',
+      );
+    }
+    return adapter.connect(controlForm);
   }
 
   Future<SyncResult> syncWard({
@@ -47,6 +53,14 @@ class SyncCoordinator {
     required DeviceBinding? currentBinding,
   }) async {
     final adapter = adapterById(adapterId);
+    if (currentBinding == null) {
+      throw StateError('Нет активного устройства для синхронизации.');
+    }
+    if (!currentBinding.isTestDevice && !adapter.productionReady) {
+      throw StateError(
+        'Реальная синхронизация через "${adapter.label}" ещё не подключена.',
+      );
+    }
     final payload = await adapter.fetchLatest(ward);
     final nextWard = ward.copyWith(
       online: true,

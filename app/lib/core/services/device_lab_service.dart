@@ -423,6 +423,33 @@ class DeviceLabService {
     );
   }
 
+  DebugWatchDevice? watchByModel(String watchModel) {
+    final normalized = watchModel.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      return null;
+    }
+
+    for (final watch in watches) {
+      final title = watch.title.toLowerCase();
+      final bluetoothName = watch.bluetoothName.toLowerCase();
+      if (title.contains(normalized) ||
+          normalized.contains(title) ||
+          bluetoothName.contains(normalized) ||
+          normalized.contains(bluetoothName)) {
+        return watch;
+      }
+    }
+
+    return null;
+  }
+
+  DebugWatchDevice debugTestWatchForPlatform(DebugPlatform platform) {
+    return watches.firstWhere(
+      (item) => item.platform == platform || item.platform == DebugPlatform.shared,
+      orElse: () => watches.first,
+    );
+  }
+
   DebugWatchDevice watchById(String watchId) {
     return watches.firstWhere(
       (item) => item.id == watchId,
