@@ -21,6 +21,21 @@ class ConnectorSyncPayload {
   final String sampleAge;
 }
 
+class ConnectorRegistry {
+  static const List<ConnectorAdapter> items = <ConnectorAdapter>[
+    HealthLayerAdapter(),
+    VendorSdkAdapter(),
+    InternalCompanionAdapter(),
+  ];
+
+  static ConnectorAdapter byId(String adapterId) {
+    return items.firstWhere(
+      (item) => item.id == adapterId,
+      orElse: () => items.first,
+    );
+  }
+}
+
 abstract class ConnectorAdapter {
   const ConnectorAdapter();
 
@@ -47,7 +62,7 @@ class HealthLayerAdapter extends ConnectorAdapter {
 
   @override
   String get description =>
-      'Основной production-слой: Health Connect на Android, HealthKit на iOS.';
+      'Системный production-слой: Android body sensors / system health signals, HealthKit на iOS.';
 
   @override
   ConnectorLayer get layer => ConnectorLayer.healthLayer;
@@ -88,7 +103,7 @@ class HealthLayerAdapter extends ConnectorAdapter {
       spo2: ward.spo2,
       batteryPct: ward.batteryPct > 18 ? ward.batteryPct - 1 : ward.batteryPct,
       locationAge: '1 мин назад',
-      note: 'Синхронизация прошла через системный health layer.',
+      note: 'Синхронизация прошла через системный L1 collector.',
       sampleAge: 'сейчас',
     );
   }
@@ -105,13 +120,13 @@ class VendorSdkAdapter extends ConnectorAdapter {
 
   @override
   String get description =>
-      'Второй слой для устройств, где нужен realtime, pairing или ручной запуск замера.';
+      'Первый живой Android BLE/GATT bridge для реальных часов: pairing, inventory и попытка читать стандартные battery/heart-rate характеристики без root.';
 
   @override
   ConnectorLayer get layer => ConnectorLayer.vendorSdk;
 
   @override
-  bool get productionReady => false;
+  bool get productionReady => true;
 
   @override
   bool get debugOnly => false;

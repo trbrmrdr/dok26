@@ -79,6 +79,7 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
   Widget build(BuildContext context) {
     final config = widget.config;
     final points = _buildPoints(config.points, config.step);
+    final hasPoints = points.isNotEmpty;
 
     return FractionallySizedBox(
       heightFactor: 0.92,
@@ -136,9 +137,11 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
                     appPanel(
                       context: context,
                       eyebrow: 'последний sample',
-                      title: config.latestLabel,
+                      title: hasPoints ? config.latestLabel : 'Данных пока нет',
                       body:
-                          '${config.unit} · ${config.recordedAtLabel}\nPinch to zoom, drag to move по шкале времени.',
+                          hasPoints
+                              ? '${config.unit} · ${config.recordedAtLabel}\nPinch to zoom, drag to move по шкале времени.'
+                              : 'Локальная история для этого графика ещё не накопилась. Когда появятся записи, здесь откроется timeline.',
                       child: Row(
                         children: <Widget>[
                           actionButton(
@@ -192,59 +195,68 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
                       title: 'График по времени',
                       body:
                           'Смотри историю измерений, приближай и двигай график. Подписи шкалы строятся по шагу снимка.',
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final chartWidth = math.max(
-                            constraints.maxWidth,
-                            points.length * 72.0,
-                          );
-                          return SizedBox(
-                            height: 340,
-                            child: ClipRRect(
-                              borderRadius:
-                                  BorderRadius.circular(AppTokens.radiusLg),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withOpacity(0.7),
-                                  borderRadius: BorderRadius.circular(
-                                    AppTokens.radiusLg,
-                                  ),
-                                ),
-                                child: InteractiveViewer(
-                                  transformationController:
-                                      _transformController,
-                                  constrained: false,
-                                  boundaryMargin: const EdgeInsets.all(48),
-                                  minScale: 1,
-                                  maxScale: 6,
-                                  panEnabled: true,
-                                  scaleEnabled: true,
-                                  child: SizedBox(
-                                    width: chartWidth,
-                                    height: 340,
-                                    child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        12,
-                                        20,
-                                        16,
-                                        16,
+                      child: hasPoints
+                          ? LayoutBuilder(
+                              builder: (context, constraints) {
+                                final chartWidth = math.max(
+                                  constraints.maxWidth,
+                                  points.length * 72.0,
+                                );
+                                return SizedBox(
+                                  height: 340,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(
+                                      AppTokens.radiusLg,
+                                    ),
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withOpacity(0.7),
+                                        borderRadius: BorderRadius.circular(
+                                          AppTokens.radiusLg,
+                                        ),
                                       ),
-                                      child: LineChart(
-                                        _buildChartData(
-                                          context,
-                                          points,
-                                          config.accent,
-                                          config.unit,
+                                      child: InteractiveViewer(
+                                        transformationController:
+                                            _transformController,
+                                        constrained: false,
+                                        boundaryMargin: const EdgeInsets.all(48),
+                                        minScale: 1,
+                                        maxScale: 6,
+                                        panEnabled: true,
+                                        scaleEnabled: true,
+                                        child: SizedBox(
+                                          width: chartWidth,
+                                          height: 340,
+                                          child: Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                              12,
+                                              20,
+                                              16,
+                                              16,
+                                            ),
+                                            child: LineChart(
+                                              _buildChartData(
+                                                context,
+                                                points,
+                                                config.accent,
+                                                config.unit,
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
+                                );
+                              },
+                            )
+                          : appInfoStrip(
+                              context: context,
+                              title: 'История ещё не накоплена',
+                              body:
+                                  'Пока в локальной базе нет точек для этого графика. Вернись позже после получения новых данных.',
+                              tone: AppPanelTone.soft,
                             ),
-                          );
-                        },
-                      ),
                     ),
                     const SizedBox(height: AppTokens.space14),
                     appPanel(
@@ -284,6 +296,15 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
     Color accent,
     String unit,
   ) {
+    if (points.isEmpty) {
+      return LineChartData(
+        minX: 0,
+        maxX: 1,
+        minY: 0,
+        maxY: 1,
+        lineBarsData: const <LineChartBarData>[],
+      );
+    }
     final minY = points.map((item) => item.y).reduce(math.min);
     final maxY = points.map((item) => item.y).reduce(math.max);
     final safeRange = (maxY - minY).abs() < 2 ? 2.0 : maxY - minY;

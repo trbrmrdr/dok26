@@ -8,6 +8,8 @@ abstract class LocalDatabaseBackend {
 
   Future<void> insertLocation(DeviceLocationRecord record);
 
+  Future<void> insertDeviceState(DeviceStateRecord record);
+
   Future<List<DeviceVitalRecord>> loadRecentVitals({
     String? wardId,
     String? deviceId,
@@ -20,7 +22,18 @@ abstract class LocalDatabaseBackend {
     int limit = 24,
   });
 
+  Future<List<DeviceStateRecord>> loadRecentDeviceStates({
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  });
+
   Future<LocalDatabaseSummary> loadSummary({
+    String? wardId,
+    String? deviceId,
+  });
+
+  Future<void> clearAll({
     String? wardId,
     String? deviceId,
   });

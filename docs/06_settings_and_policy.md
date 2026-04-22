@@ -11,16 +11,6 @@
 - `latestSyncMinutes`
 - `historySyncMinutes`
 - `alertsInstantly`
-
-UI этого лежит в:
-
-- `ProfileScreen`
-- `SettingsScreen`
-
-## Что нужно добавить
-
-Для реальной мобильной логики не хватает ещё 7 настроек:
-
 - `gps_interval_minutes`
 - `gps_accuracy_target_m`
 - `gps_retry_poor_accuracy_minutes`
@@ -29,6 +19,39 @@ UI этого лежит в:
 - `notify_upload_success`
 - `notify_manual_sync_needed`
 - `notify_app_restarted_dev`
+
+UI этого лежит в:
+
+- `ProfileScreen`
+- `SettingsScreen`
+
+## Что ещё нужно довести
+
+Сами поля уже добавлены в `AppSettings` и редактируются в UI.
+
+Не хватает не полей, а их реального применения:
+
+- GPS auto-policy по интервалу и retry;
+- local notifications по этим флагам;
+- background/reboot поведение;
+- привязка stale/manual sync к реальным данным, а не к mock flow.
+
+## Permission Center
+
+Для Android MVP правила такие:
+
+- при первом запуске приложение само открывает отдельный `Permission Center`;
+- это не часть обычного screen layout, а отдельный модуль/окно поверх UI;
+- в первом показе даём полный список доступов, зачем они нужны и что сломается без них;
+- в списке видно реальный статус каждого доступа;
+- нажатие по строке или checkbox запускает реальное действие: запрос разрешения или переход в системные настройки;
+- если окно уже показывали и обязательные доступы всё ещё не выданы, на старте показываем только короткое предупреждение и кнопку открыть полный `Permission Center`;
+- короткое предупреждение не должно блокировать приложение и не должно перегружать интерфейс.
+
+## Правило хранения
+
+- `SQLite` используем только для длинных локальных данных: GPS, vitals часов и watch/device samples;
+- `SharedPreferences` используем для всего остального: onboarding, flags, settings, active device, permission lifecycle, UI/runtime summary.
 
 ## Рекомендуемая GPS-политика для MVP
 
@@ -73,4 +96,3 @@ UI этого лежит в:
 - GPS policy
 - debug flags
 - server/cache state
-

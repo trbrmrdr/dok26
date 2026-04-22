@@ -28,6 +28,17 @@ enum DeviceSessionStatus {
   error,
 }
 
+enum DeviceMetricsStatus {
+  ok,
+  partial,
+  timeout,
+  permissionsRequired,
+  bluetoothDisabled,
+  unsupported,
+  failed,
+  error,
+}
+
 class DiscoveredDevice {
   const DiscoveredDevice({
     required this.deviceId,
@@ -284,6 +295,134 @@ class DeviceSessionResult {
       device: null,
       services: const <BleGattServiceInfo>[],
       missingPermissions: const <String>[],
+    );
+  }
+}
+
+class DeviceMetricsResult {
+  const DeviceMetricsResult({
+    required this.status,
+    required this.message,
+    required this.device,
+    required this.services,
+    required this.samples,
+    required this.missingPermissions,
+    required this.sampledAtIso,
+    required this.batteryPct,
+    required this.heartRate,
+    required this.spo2,
+    required this.hasBatteryService,
+    required this.hasHeartRateService,
+    required this.hasPulseOxService,
+  });
+
+  final DeviceMetricsStatus status;
+  final String message;
+  final DiscoveredDevice? device;
+  final List<BleGattServiceInfo> services;
+  final List<BleMetricSample> samples;
+  final List<String> missingPermissions;
+  final String sampledAtIso;
+  final int? batteryPct;
+  final int? heartRate;
+  final int? spo2;
+  final bool hasBatteryService;
+  final bool hasHeartRateService;
+  final bool hasPulseOxService;
+
+  bool get isSuccess =>
+      status == DeviceMetricsStatus.ok || status == DeviceMetricsStatus.partial;
+
+  bool get hasAnyMetrics =>
+      batteryPct != null || heartRate != null || spo2 != null;
+
+  factory DeviceMetricsResult.fromMap(Map<String, dynamic> map) {
+    final rawStatus = map['status'] as String? ?? 'error';
+    final status = switch (rawStatus) {
+      'ok' => DeviceMetricsStatus.ok,
+      'partial' => DeviceMetricsStatus.partial,
+      'timeout' => DeviceMetricsStatus.timeout,
+      'permissions_required' => DeviceMetricsStatus.permissionsRequired,
+      'bluetooth_disabled' => DeviceMetricsStatus.bluetoothDisabled,
+      'unsupported' => DeviceMetricsStatus.unsupported,
+      'failed' => DeviceMetricsStatus.failed,
+      _ => DeviceMetricsStatus.error,
+    };
+
+    final rawDevice = map['device'] as Map<dynamic, dynamic>?;
+    return DeviceMetricsResult(
+      status: status,
+      message: map['message'] as String? ?? '',
+      device: rawDevice == null
+          ? null
+          : DiscoveredDevice.fromMap(rawDevice.cast<String, dynamic>()),
+      services: ((map['services'] as List<dynamic>? ?? <dynamic>[]).map(
+        (item) => BleGattServiceInfo.fromMap(
+          (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
+        ),
+      )).toList(growable: false),
+      samples: ((map['samples'] as List<dynamic>? ?? <dynamic>[]).map(
+        (item) => BleMetricSample.fromMap(
+          (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
+        ),
+      )).toList(growable: false),
+      missingPermissions:
+          ((map['missingPermissions'] as List<dynamic>? ?? <dynamic>[])
+              .map((item) => item.toString())).toList(growable: false),
+      sampledAtIso: map['sampledAtIso'] as String? ?? '',
+      batteryPct: (map['batteryPct'] as num?)?.toInt(),
+      heartRate: (map['heartRate'] as num?)?.toInt(),
+      spo2: (map['spo2'] as num?)?.toInt(),
+      hasBatteryService: map['hasBatteryService'] == true,
+      hasHeartRateService: map['hasHeartRateService'] == true,
+      hasPulseOxService: map['hasPulseOxService'] == true,
+    );
+  }
+
+  factory DeviceMetricsResult.error(String message) {
+    return DeviceMetricsResult(
+      status: DeviceMetricsStatus.error,
+      message: message,
+      device: null,
+      services: const <BleGattServiceInfo>[],
+      samples: const <BleMetricSample>[],
+      missingPermissions: const <String>[],
+      sampledAtIso: '',
+      batteryPct: null,
+      heartRate: null,
+      spo2: null,
+      hasBatteryService: false,
+      hasHeartRateService: false,
+      hasPulseOxService: false,
+    );
+  }
+}
+
+class BleMetricSample {
+  const BleMetricSample({
+    required this.sampledAtIso,
+    required this.source,
+    required this.heartRate,
+    required this.spo2,
+    required this.batteryPct,
+  });
+
+  final String sampledAtIso;
+  final String source;
+  final int? heartRate;
+  final int? spo2;
+  final int? batteryPct;
+
+  bool get hasAnyMetric =>
+      heartRate != null || spo2 != null || batteryPct != null;
+
+  factory BleMetricSample.fromMap(Map<String, dynamic> map) {
+    return BleMetricSample(
+      sampledAtIso: map['sampledAtIso'] as String? ?? '',
+      source: map['source'] as String? ?? 'ble',
+      heartRate: (map['heartRate'] as num?)?.toInt(),
+      spo2: (map['spo2'] as num?)?.toInt(),
+      batteryPct: (map['batteryPct'] as num?)?.toInt(),
     );
   }
 }

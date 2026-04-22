@@ -31,7 +31,7 @@ abstract class BaseScreen extends StatelessWidget {
   String get step;
   ScreenBranch get branch => ScreenBranch.neutral;
   ScreenDataMode resolveDataMode(AppController controller) =>
-      ScreenDataMode.demo;
+      ScreenDataMode.real;
 
   Widget buildBody(BuildContext context, AppController controller);
 

@@ -37,11 +37,16 @@ class MonitorScreen extends BaseScreen {
   ScreenDataMode resolveDataMode(AppController controller) {
     final activeDevice = controller.activeDevice;
     if (activeDevice == null) {
-      return ScreenDataMode.real;
+      return controller.isDemoModeEnabled
+          ? ScreenDataMode.demo
+          : ScreenDataMode.real;
     }
-    return activeDevice.isTestDevice
-        ? ScreenDataMode.mixed
-        : ScreenDataMode.real;
+    if (activeDevice.isTestDevice) {
+      return controller.isDemoModeEnabled
+          ? ScreenDataMode.demo
+          : ScreenDataMode.real;
+    }
+    return ScreenDataMode.real;
   }
 
   @override
@@ -49,9 +54,11 @@ class MonitorScreen extends BaseScreen {
     final ward = controller.selectedWard;
     final binding = controller.activeDevice;
     final hasRuntimeData = controller.hasRuntimeDataFor(binding);
-    final runtimeStore = controller.runtimeStore;
     final latestLocation = controller.latestLocationRecord;
     final pulseSeries = controller.pulseSeriesForSelectedWard();
+    final accuracySeries = controller.locationAccuracySeriesForSelectedWard();
+    final demoEnabled = controller.isDemoModeEnabled;
+    final recentEvents = controller.recentTimelineEntries.take(8).toList();
 
     if (binding == null) {
       return Column(
@@ -82,6 +89,17 @@ class MonitorScreen extends BaseScreen {
                 const SizedBox(height: AppTokens.space10),
                 actionButton(
                   context: context,
+                  label: demoEnabled
+                      ? 'Скрыть demo-данные'
+                      : 'Показать demo-данные',
+                  onPressed: demoEnabled
+                      ? controller.disableDemoMode
+                      : controller.enableDemoMode,
+                  tone: AppActionTone.ghost,
+                ),
+                const SizedBox(height: AppTokens.space10),
+                actionButton(
+                  context: context,
                   label: 'Открыть подключение',
                   onPressed: () => onNavigate(AppRoutes.connect),
                   tone: AppActionTone.secondary,
@@ -89,13 +107,48 @@ class MonitorScreen extends BaseScreen {
               ],
             ),
           ),
+          if (demoEnabled) ...<Widget>[
+            const SizedBox(height: AppTokens.space14),
+            appPanel(
+              context: context,
+              tone: AppPanelTone.soft,
+              eyebrow: 'demo режим',
+              title: 'Показаны только demo-данные',
+              body:
+                  'Реального устройства пока нет. Этот блок включён вручную и не подменяет боевой runtime.',
+              child: adaptiveTileGrid(
+                columns: 3,
+                children: <Widget>[
+                  metricTile(
+                    context: context,
+                    label: 'Pulse',
+                    value: '${ward.lastPulse} bpm',
+                    note: 'demo seed',
+                  ),
+                  metricTile(
+                    context: context,
+                    label: 'SpO2',
+                    value: '${ward.spo2}%',
+                    note: 'demo seed',
+                  ),
+                  metricTile(
+                    context: context,
+                    label: 'Location',
+                    value: ward.locationLabel,
+                    note: ward.locationAge,
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       );
     }
 
     final monitorMode = resolveDataMode(controller);
-    final recordedLabel = formatRuntimeTimestampLabel(binding.lastSyncAtIso);
-    final updatedLabel = runtimeStore.lastAckLabel;
+    final measuredLabel = controller.latestMeasuredLabel;
+    final receivedLabel = controller.latestReceivedLabel;
+    final syncedLabel = controller.latestSyncedLabel;
     WardAlert? latestAlert;
     for (final alert in ward.alerts) {
       if (alert.status == AlertState.newAlert) {
@@ -106,6 +159,15 @@ class MonitorScreen extends BaseScreen {
 
     return Column(
       children: <Widget>[
+        if (controller.needsManualSync) ...<Widget>[
+          appInfoStrip(
+            context: context,
+            title: controller.staleDataTitle,
+            body: controller.staleDataMessage,
+            tone: AppPanelTone.soft,
+          ),
+          const SizedBox(height: AppTokens.space14),
+        ],
         appPanel(
           context: context,
           eyebrow: 'источник',
@@ -139,24 +201,40 @@ class MonitorScreen extends BaseScreen {
               ),
               const SizedBox(height: AppTokens.space12),
               detailRow(
-                label: 'Последнее измерение',
-                value: hasRuntimeData ? ward.syncAge : 'ещё не получено',
+                label: 'Состояние',
+                value: controller.activeDeviceConnectionLabel,
+              ),
+              detailRow(
+                label: 'Измерено',
+                value: hasRuntimeData ? measuredLabel : 'ещё не получено',
+              ),
+              detailRow(
+                label: 'Получено телефоном',
+                value: hasRuntimeData ? receivedLabel : 'ещё не получено',
               ),
               detailRow(
                 label: 'Последняя точка',
-                value: hasRuntimeData ? ward.locationAge : 'ещё не получено',
+                value: latestLocation == null
+                    ? (hasRuntimeData ? ward.locationAge : 'ещё не получено')
+                    : '${latestLocation.coordinateLabel} · ${controller.latestLocationMeasuredLabel}',
               ),
               detailRow(
-                label: 'Последний sync',
-                value: recordedLabel,
+                label: 'Качество GPS',
+                value: controller.latestLocationQualityLabel,
               ),
               detailRow(
-                label: 'Последний ack',
-                value: updatedLabel,
+                label: 'Синхронизировано',
+                value: syncedLabel,
               ),
               detailRow(
                 label: 'Источник',
                 value: binding.statusText,
+              ),
+              detailRow(
+                label: 'Runtime service',
+                value: controller.platformRuntime.runtimeServiceActive
+                    ? 'активен'
+                    : 'не активен',
               ),
               if (controller.isSyncingWard) ...<Widget>[
                 const SizedBox(height: AppTokens.space8),
@@ -229,12 +307,57 @@ class MonitorScreen extends BaseScreen {
               tone: AppPanelTone.soft,
             ),
           ),
+          if (demoEnabled) ...<Widget>[
+            const SizedBox(height: AppTokens.space14),
+            appPanel(
+              context: context,
+              tone: AppPanelTone.soft,
+              eyebrow: 'demo режим',
+              title: 'Ручной preview',
+              body:
+                  'Эта панель показана только по явному запросу и не считается боевым runtime summary.',
+              child: adaptiveTileGrid(
+                columns: 3,
+                children: <Widget>[
+                  metricTile(
+                    context: context,
+                    label: 'Pulse',
+                    value: '${ward.lastPulse} bpm',
+                    note: 'demo preview',
+                  ),
+                  metricTile(
+                    context: context,
+                    label: 'SpO2',
+                    value: '${ward.spo2}%',
+                    note: 'demo preview',
+                  ),
+                  metricTile(
+                    context: context,
+                    label: 'Location',
+                    value: ward.locationLabel,
+                    note: ward.locationAge,
+                  ),
+                ],
+              ),
+            ),
+          ] else ...<Widget>[
+            const SizedBox(height: AppTokens.space14),
+            actionButton(
+              context: context,
+              label: 'Показать demo-данные',
+              onPressed: controller.enableDemoMode,
+              tone: AppActionTone.ghost,
+            ),
+          ],
         ] else ...<Widget>[
           appPanel(
             context: context,
             tone: AppPanelTone.soft,
             eyebrow: 'текущее состояние',
             title: '${ward.name} · ${ward.relation}',
+            body: !hasRuntimeData && demoEnabled
+                ? 'Сейчас открыт ручной demo-режим. Реальные локальные записи ещё не пришли.'
+                : null,
             child: Column(
               children: <Widget>[
                 adaptiveTileGrid(
@@ -289,13 +412,14 @@ class MonitorScreen extends BaseScreen {
                       latestLabel: '${ward.lastPulse} bpm',
                       points: pulseSeries,
                       step: const Duration(minutes: 5),
-                      recordedAtLabel: recordedLabel,
-                      updatedAtLabel: updatedLabel,
+                      recordedAtLabel: measuredLabel,
+                      updatedAtLabel: receivedLabel,
                       cadenceLabel: controller.currentFreshnessTarget,
-                      note: ward.note,
-                      mode: monitorMode == ScreenDataMode.real
-                          ? ChartDataMode.real
-                          : ChartDataMode.mixed,
+                      note:
+                          '${ward.note}\n\nСинхронизировано: $syncedLabel',
+                      mode: monitorMode == ScreenDataMode.demo
+                          ? ChartDataMode.demo
+                          : ChartDataMode.real,
                       accent: AppTokens.accent,
                     ),
                   );
@@ -334,6 +458,78 @@ class MonitorScreen extends BaseScreen {
               ),
             ),
           ),
+          if (accuracySeries.isNotEmpty) ...<Widget>[
+            const SizedBox(height: AppTokens.space14),
+            appPanel(
+              context: context,
+              eyebrow: 'gps точность',
+              title: 'История accuracy',
+              body:
+                  'Чем ниже значение, тем лучше точка. Тапни, чтобы открыть timeline качества GPS.',
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+                  onTap: () {
+                    openTimeSeriesChartSheet(
+                      context,
+                      config: TimeSeriesChartConfig(
+                        title: 'GPS accuracy',
+                        subtitle: binding.watchModel,
+                        unit: 'м',
+                        latestLabel: '${accuracySeries.last} м',
+                        points: accuracySeries,
+                        step: Duration(
+                          minutes: controller.settings.gpsIntervalMinutes,
+                        ),
+                        recordedAtLabel: controller.latestLocationMeasuredLabel,
+                        updatedAtLabel: controller.latestLocationReceivedLabel,
+                        cadenceLabel:
+                            'обычно ${controller.settings.gpsIntervalMinutes} мин, retry ${controller.settings.gpsRetryPoorAccuracyMinutes} мин',
+                        note:
+                            'Цель ${controller.settings.gpsAccuracyTargetM} м.\nКачество: ${controller.latestLocationQualityLabel}.',
+                        mode: ChartDataMode.real,
+                        accent: AppTokens.control,
+                      ),
+                    );
+                  },
+                  child: SizedBox(
+                    height: 112,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: accuracySeries.map((value) {
+                        final normalized = value.clamp(0, 300);
+                        return Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: <Widget>[
+                              Container(
+                                width: 16,
+                                height: 28 + (300 - normalized) * 0.24,
+                                decoration: BoxDecoration(
+                                  color: AppTokens.control.withOpacity(0.78),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
+                              const SizedBox(height: AppTokens.space8),
+                              Text(
+                                '$value',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTokens.textSoft,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
         const SizedBox(height: AppTokens.space14),
         appPanel(
@@ -400,6 +596,40 @@ class MonitorScreen extends BaseScreen {
           ),
         ),
         const SizedBox(height: AppTokens.space14),
+        if (recentEvents.isNotEmpty) ...<Widget>[
+          appPanel(
+            context: context,
+            eyebrow: 'runtime log',
+            title: 'Последние записи',
+            body: 'Vitals, GPS и device-state trail из SQLite.',
+            child: AppDisclosurePanel(
+              title: 'Открыть последние события',
+              body: 'Здесь видно, что реально было измерено, получено и записано.',
+              initiallyExpanded: false,
+              child: Column(
+                children: recentEvents
+                    .map(
+                      (item) => Padding(
+                        padding: const EdgeInsets.only(bottom: AppTokens.space10),
+                        child: appInfoStrip(
+                          context: context,
+                          title: item.title,
+                          body:
+                              '${item.subtitle}\nизмерено: ${controller.formatTimestampLabel(item.measuredAtIso)} · получено: ${controller.formatTimestampLabel(item.receivedAtIso)}${item.qualityLabel == null ? '' : '\n${item.qualityLabel}'}',
+                          tone: item.kind == RuntimeTimelineKind.location
+                              ? AppPanelTone.accent
+                              : item.kind == RuntimeTimelineKind.device
+                                  ? AppPanelTone.soft
+                                  : AppPanelTone.normal,
+                        ),
+                      ),
+                    )
+                    .toList(growable: false),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppTokens.space14),
+        ],
         actionButton(
           context: context,
           label: controller.isSyncingWard

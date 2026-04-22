@@ -19,6 +19,15 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<void> insertDeviceState(DeviceStateRecord record) async {
+    await _db.insert(
+      'device_state_samples',
+      record.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
   Future<void> insertVital(DeviceVitalRecord record) async {
     await _db.insert(
       'vital_samples',
@@ -42,6 +51,24 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
     );
     return rows
         .map((item) => DeviceLocationRecord.fromMap(item))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<DeviceStateRecord>> loadRecentDeviceStates({
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) async {
+    final rows = await _db.query(
+      'device_state_samples',
+      where: _whereSql(wardId: wardId, deviceId: deviceId),
+      whereArgs: _whereArgs(wardId: wardId, deviceId: deviceId),
+      orderBy: 'recorded_at_iso DESC',
+      limit: limit,
+    );
+    return rows
+        .map((item) => DeviceStateRecord.fromMap(item))
         .toList(growable: false);
   }
 
@@ -80,6 +107,11 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
       whereSql: whereSql,
       whereArgs: whereArgs,
     );
+    final deviceStateCount = await _countRows(
+      table: 'device_state_samples',
+      whereSql: whereSql,
+      whereArgs: whereArgs,
+    );
     final pendingVitalCount = await _countRows(
       table: 'vital_samples',
       whereSql: _appendUploadWhere(whereSql),
@@ -87,6 +119,11 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
     );
     final pendingLocationCount = await _countRows(
       table: 'location_samples',
+      whereSql: _appendUploadWhere(whereSql),
+      whereArgs: <Object?>[...whereArgs, 'uploaded'],
+    );
+    final pendingDeviceStateCount = await _countRows(
+      table: 'device_state_samples',
       whereSql: _appendUploadWhere(whereSql),
       whereArgs: <Object?>[...whereArgs, 'uploaded'],
     );
@@ -105,14 +142,48 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
     ))
         .cast<DeviceLocationRecord?>()
         .firstOrNull;
+    final lastDeviceState = (await loadRecentDeviceStates(
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: 1,
+    ))
+        .cast<DeviceStateRecord?>()
+        .firstOrNull;
 
     return LocalDatabaseSummary(
       vitalCount: vitalCount,
       locationCount: locationCount,
+      deviceStateCount: deviceStateCount,
       pendingVitalCount: pendingVitalCount,
       pendingLocationCount: pendingLocationCount,
+      pendingDeviceStateCount: pendingDeviceStateCount,
       lastVital: lastVital,
       lastLocation: lastLocation,
+      lastDeviceState: lastDeviceState,
+    );
+  }
+
+  @override
+  Future<void> clearAll({
+    String? wardId,
+    String? deviceId,
+  }) async {
+    final whereSql = _whereSql(wardId: wardId, deviceId: deviceId);
+    final whereArgs = _whereArgs(wardId: wardId, deviceId: deviceId);
+    await _db.delete(
+      'vital_samples',
+      where: whereSql,
+      whereArgs: whereArgs,
+    );
+    await _db.delete(
+      'location_samples',
+      where: whereSql,
+      whereArgs: whereArgs,
+    );
+    await _db.delete(
+      'device_state_samples',
+      where: whereSql,
+      whereArgs: whereArgs,
     );
   }
 
@@ -180,7 +251,7 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
   final dbPath = p.join(databasesPath, 'watch_guard_local.db');
   final db = await openDatabase(
     dbPath,
-    version: 1,
+    version: 2,
     onCreate: (db, version) async {
       await db.execute('''
           CREATE TABLE vital_samples (
@@ -217,6 +288,50 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
       await db.execute(
         'CREATE INDEX idx_location_samples_time ON location_samples(measured_at_iso DESC)',
       );
+      await db.execute('''
+          CREATE TABLE device_state_samples (
+            id TEXT PRIMARY KEY,
+            ward_id TEXT NOT NULL,
+            device_id TEXT NOT NULL,
+            source_adapter_id TEXT NOT NULL,
+            recorded_at_iso TEXT NOT NULL,
+            received_at_iso TEXT NOT NULL,
+            is_connected INTEGER NOT NULL,
+            battery_pct INTEGER,
+            sync_state TEXT NOT NULL,
+            status_text TEXT NOT NULL,
+            gatt_service_count INTEGER NOT NULL,
+            gatt_characteristic_count INTEGER NOT NULL,
+            upload_state TEXT NOT NULL
+          )
+        ''');
+      await db.execute(
+        'CREATE INDEX idx_device_state_samples_time ON device_state_samples(recorded_at_iso DESC)',
+      );
+    },
+    onUpgrade: (db, oldVersion, newVersion) async {
+      if (oldVersion < 2) {
+        await db.execute('''
+            CREATE TABLE IF NOT EXISTS device_state_samples (
+              id TEXT PRIMARY KEY,
+              ward_id TEXT NOT NULL,
+              device_id TEXT NOT NULL,
+              source_adapter_id TEXT NOT NULL,
+              recorded_at_iso TEXT NOT NULL,
+              received_at_iso TEXT NOT NULL,
+              is_connected INTEGER NOT NULL,
+              battery_pct INTEGER,
+              sync_state TEXT NOT NULL,
+              status_text TEXT NOT NULL,
+              gatt_service_count INTEGER NOT NULL,
+              gatt_characteristic_count INTEGER NOT NULL,
+              upload_state TEXT NOT NULL
+            )
+          ''');
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_device_state_samples_time ON device_state_samples(recorded_at_iso DESC)',
+        );
+      }
     },
   );
   return _SqliteLocalDatabaseBackend(db);

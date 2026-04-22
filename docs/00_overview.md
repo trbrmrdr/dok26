@@ -24,9 +24,10 @@
 
 `UI screen -> AppController -> SyncCoordinator -> ConnectorAdapter -> ServerService`
 
-Локальное сохранение сейчас только одно:
+Локальное сохранение сейчас разделено:
 
-`AppController -> LocalCacheService -> SharedPreferences -> AppSnapshot`
+- `AppController -> LocalCacheService -> SharedPreferences -> AppSnapshot`
+- `AppController -> LocalDatabaseService -> SQLite -> vitals/location`
 
 ## Как должно стать для MVP
 
@@ -62,13 +63,13 @@ UI должен читать только:
 - три адаптера источников
 - mock server service
 - сохранение snapshot в `SharedPreferences`
+- локальная SQLite-база для vitals и GPS
 - device lab со статусами часов и подсказками по sync
 
 ## Что пока не реализовано
 
-- локальная БД очередей и history
+- полноценный outbox поверх локальной БД
 - реальный background scheduler
 - реальные push/local notifications
 - реальный server API
 - параллельная работа нескольких collector-слоёв одновременно
-

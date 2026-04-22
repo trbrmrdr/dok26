@@ -138,4 +138,73 @@ class DeviceScanService {
       );
     }
   }
+
+  Future<DeviceMetricsResult> collectBleMetrics(
+    String address, {
+    int timeoutMs = 12000,
+  }) async {
+    if (kIsWeb) {
+      return DeviceMetricsResult.error(
+        'Web-версия не умеет читать BLE/GATT metrics.',
+      );
+    }
+
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return DeviceMetricsResult.error(
+        'Реальный BLE metrics bridge пока реализован только для Android.',
+      );
+    }
+
+    try {
+      final result = await _channel.invokeMapMethod<String, dynamic>(
+        'collectBleMetrics',
+        <String, dynamic>{
+          'address': address,
+          'timeoutMs': timeoutMs,
+        },
+      );
+      return DeviceMetricsResult.fromMap(result ?? <String, dynamic>{});
+    } on PlatformException catch (error) {
+      return DeviceMetricsResult.error(
+        error.message ?? 'BLE metrics bridge завершился с ошибкой платформы.',
+      );
+    } catch (error) {
+      return DeviceMetricsResult.error(
+        'BLE metrics bridge не удалось запустить: $error',
+      );
+    }
+  }
+
+  Future<DeviceMetricsResult> collectSystemHealthMetrics({
+    int timeoutMs = 6000,
+  }) async {
+    if (kIsWeb) {
+      return DeviceMetricsResult.error(
+        'Web-версия не умеет читать системные health sensors.',
+      );
+    }
+
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return DeviceMetricsResult.error(
+        'Реальный системный health collector пока реализован только для Android.',
+      );
+    }
+
+    try {
+      final result = await _channel.invokeMapMethod<String, dynamic>(
+        'collectSystemHealthMetrics',
+        <String, dynamic>{'timeoutMs': timeoutMs},
+      );
+      return DeviceMetricsResult.fromMap(result ?? <String, dynamic>{});
+    } on PlatformException catch (error) {
+      return DeviceMetricsResult.error(
+        error.message ??
+            'Системный health collector завершился с ошибкой платформы.',
+      );
+    } catch (error) {
+      return DeviceMetricsResult.error(
+        'Системный health collector не удалось запустить: $error',
+      );
+    }
+  }
 }

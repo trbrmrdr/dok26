@@ -7,6 +7,7 @@ import '../../core/models/runtime_store_state.dart';
 import '../../core/state/app_controller.dart';
 import '../base/base_screen.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/permission_center_sheet.dart';
 import '../widgets/permission_gate_panel.dart';
 import 'app_routes.dart';
 
@@ -38,144 +39,79 @@ class DevicesLabScreen extends BaseScreen {
   ScreenDataMode resolveDataMode(AppController controller) {
     final activeDevice = controller.activeDevice;
     if (activeDevice == null) {
-      return ScreenDataMode.real;
+      return controller.isDemoModeEnabled
+          ? ScreenDataMode.demo
+          : ScreenDataMode.real;
     }
-    return activeDevice.isTestDevice
-        ? ScreenDataMode.mixed
-        : ScreenDataMode.real;
+    if (activeDevice.isTestDevice) {
+      return controller.isDemoModeEnabled
+          ? ScreenDataMode.demo
+          : ScreenDataMode.real;
+    }
+    return ScreenDataMode.real;
   }
 
   @override
   Widget buildBody(BuildContext context, AppController controller) {
     final platformLabel = controller.currentPlatformLabel;
     final permissions = controller.currentFlowPermissions;
-    final hostDevices = controller.hostRuntimeDevices;
-    final connectedDevices = controller.connectedDevices;
-    final activeDevice = controller.activeDevice;
+    final connectedDevices = controller.realConnectedDevices;
+    final activeDevice = controller.activeDevice?.isTestDevice == true
+        ? null
+        : controller.activeDevice;
     final hasActiveRuntimeData = controller.hasRuntimeDataFor(activeDevice);
-    final runtimeStore = controller.runtimeStore;
+    final dbSummary = controller.localDatabaseSummary;
+    final latestDeviceState = controller.latestDeviceStateRecord;
     final ward = controller.selectedWard;
+    final deviceEvents = controller.recentTimelineEntries
+        .where((item) => item.kind == RuntimeTimelineKind.device)
+        .take(4)
+        .toList(growable: false);
 
     return Column(
       children: <Widget>[
         appPanel(
           context: context,
           tone: AppPanelTone.soft,
-          eyebrow: 'текущий runtime',
-          title: 'Что уже видно на $platformLabel',
+          eyebrow: 'collector runtime',
+          title: 'Что реально работает на $platformLabel',
           body:
-              'Показываем только реальный runtime: хост-девайсы, реальные подключённые часы и статус синхронизации.',
-          child: AppDisclosurePanel(
-            title: 'Хост-устройства',
-            body:
-                'Это служебная сводка окружения. Она не подменяет реальные часы и не считается боевым источником данных.',
-            initiallyExpanded: false,
-            child: hostDevices.isEmpty
-                ? const Text(
-                    'Под это устройство хост-данные ещё не заведены.',
-                    style: TextStyle(color: AppTokens.textSoft, height: 1.45),
-                  )
-                : adaptiveTileGrid(
-                    columns: 3,
-                    compactColumns: 1,
-                    children: hostDevices
-                        .map(
-                          (host) => metricTile(
-                            context: context,
-                            label: '${host.name} · ${host.osVersion}',
-                            value: host.status,
-                            note: '${host.identifier}\n${host.note}',
-                          ),
-                        )
-                        .toList(),
+              'Показываем только продуктовый путь: разрешения, headless runtime и реальные connected devices.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              PermissionGatePanel(
+                platformLabel: platformLabel,
+                permissions: permissions,
+                onOpenCenter: () => openPermissionCenter(
+                  context: context,
+                  controller: controller,
+                ),
+              ),
+              const SizedBox(height: AppTokens.space12),
+              adaptiveTileGrid(
+                compactColumns: 1,
+                children: <Widget>[
+                  metricTile(
+                    context: context,
+                    label: 'Collector',
+                    value: controller.collectorModeLabel,
+                    note: controller.platformRuntime.runtimeServiceActive
+                        ? 'headless runtime активен'
+                        : 'collector активен только в UI',
                   ),
-          ),
-        ),
-        const SizedBox(height: AppTokens.space14),
-        PermissionGatePanel(
-          platformLabel: platformLabel,
-          permissions: permissions,
-          onToggle: controller.togglePermissionGrant,
-        ),
-        const SizedBox(height: AppTokens.space14),
-        appPanel(
-          context: context,
-          eyebrow: 'архитектура',
-          title: 'Конструкции подключения',
-          body:
-              'L1 и L2 считаем боевыми путями. L3 показываем как research-only и не используем как основной продуктовый источник.',
-          child: AppDisclosurePanel(
-            title: 'L1 / L2 / L3',
-            body:
-                'Сами адаптеры остаются в системе всегда, но в UI устройств мы работаем только с реально подключёнными девайсами.',
-            initiallyExpanded: false,
-            child: Column(
-              children: controller.adapters.map((adapter) {
-                final isCurrent =
-                    adapter.id == controller.deviceRuntime.selectedAdapterId;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: AppTokens.space12),
-                  padding: const EdgeInsets.all(AppTokens.space14),
-                  decoration: BoxDecoration(
-                    color: isCurrent
-                        ? const Color(0x1F3C6660)
-                        : Colors.white.withOpacity(0.72),
-                    borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-                    border: Border.all(
-                      color: isCurrent ? AppTokens.accent : AppTokens.line,
+                  metricTile(
+                    context: context,
+                    label: 'Service heartbeat',
+                    value: formatRuntimeTimestampLabel(
+                      controller.platformRuntime.runtimeServiceHeartbeatAtIso,
                     ),
+                    note: controller.platformRuntime.runtimeServiceReason ??
+                        'ещё не было',
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Row(
-                              children: <Widget>[
-                                Expanded(
-                                  child: Text(
-                                    adapter.label,
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: AppTokens.space12),
-                                statusBadge(
-                                  label: adapter.debugOnly
-                                      ? 'research'
-                                      : adapter.productionReady
-                                          ? 'ready'
-                                          : 'planned',
-                                  tone: adapter.debugOnly
-                                      ? AppBadgeTone.muted
-                                      : adapter.productionReady
-                                          ? isCurrent
-                                              ? AppBadgeTone.online
-                                              : AppBadgeTone.warn
-                                          : AppBadgeTone.warn,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: AppTokens.space8),
-                            Text(
-                              adapter.description,
-                              style: const TextStyle(
-                                color: AppTokens.textSoft,
-                                height: 1.45,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
+                ],
+              ),
+            ],
           ),
         ),
         const SizedBox(height: AppTokens.space14),
@@ -287,6 +223,10 @@ class DevicesLabScreen extends BaseScreen {
                       ],
                     ),
                     const SizedBox(height: AppTokens.space14),
+                    detailRow(
+                      label: 'Состояние',
+                      value: controller.activeDeviceConnectionLabel,
+                    ),
                     detailRow(label: 'Статус', value: activeDevice.statusText),
                     detailRow(
                       label: 'Firmware',
@@ -313,8 +253,15 @@ class DevicesLabScreen extends BaseScreen {
                     ),
                     detailRow(
                       label: 'Последний sync',
-                      value: formatRuntimeTimestampLabel(
-                          activeDevice.lastSyncAtIso),
+                      value: controller.latestSyncedLabel,
+                    ),
+                    detailRow(
+                      label: 'Измерено',
+                      value: controller.latestMeasuredLabel,
+                    ),
+                    detailRow(
+                      label: 'Получено телефоном',
+                      value: controller.latestReceivedLabel,
                     ),
                     detailRow(
                       label: 'Последняя BLE-сессия',
@@ -422,7 +369,7 @@ class DevicesLabScreen extends BaseScreen {
                       AppDisclosurePanel(
                         title: 'GATT services и characteristics',
                         body:
-                            'Это живой технический снимок устройства после последней BLE-сессии. Он нужен для разбора Haylou bridge и следующих витальных запросов.',
+                            'Это живой технический снимок устройства после последней BLE-сессии. Он нужен для разбора Android BLE runtime и следующих витальных запросов.',
                         initiallyExpanded: false,
                         child: _GattInventoryList(
                           services: activeDevice.gattServices,
@@ -440,8 +387,8 @@ class DevicesLabScreen extends BaseScreen {
               ? 'Боевых данных пока нет'
               : 'Последний подтверждённый срез',
           body: activeDevice == null || !hasActiveRuntimeData
-              ? 'После первого реального sync здесь появятся vitals, геоданные и состояние очереди.'
-              : 'Summary читается из локального runtime и обновляется после sync/ack.',
+              ? 'После первого реального sync здесь появятся vitals, геоданные и device-state trail.'
+              : 'Summary читается только из SQLite и последних реальных runtime-записей.',
           child: activeDevice == null || !hasActiveRuntimeData
               ? appInfoStrip(
                   context: context,
@@ -468,7 +415,9 @@ class DevicesLabScreen extends BaseScreen {
                           context: context,
                           label: 'SpO2',
                           value: '${ward.spo2}%',
-                          note: runtimeStore.lastAckLabel,
+                          note: formatRuntimeTimestampLabel(
+                            latestDeviceState?.recordedAtIso,
+                          ),
                         ),
                         metricTile(
                           context: context,
@@ -483,23 +432,69 @@ class DevicesLabScreen extends BaseScreen {
                     const SizedBox(height: AppTokens.space12),
                     detailRow(
                       label: 'Pending vitals',
-                      value: '${runtimeStore.pendingVitalCount}',
+                      value: '${dbSummary.pendingVitalCount}',
                     ),
                     detailRow(
                       label: 'Pending locations',
-                      value: '${runtimeStore.pendingLocationCount}',
+                      value: '${dbSummary.pendingLocationCount}',
                     ),
                     detailRow(
-                      label: 'Последний queue',
-                      value: runtimeStore.lastQueuedLabel,
+                      label: 'Pending device rows',
+                      value: '${dbSummary.pendingDeviceStateCount}',
                     ),
                     detailRow(
-                      label: 'Последний ack',
-                      value: runtimeStore.lastAckLabel,
+                      label: 'Измерено',
+                      value: controller.latestMeasuredLabel,
+                    ),
+                    detailRow(
+                      label: 'Получено',
+                      value: controller.latestReceivedLabel,
+                    ),
+                    detailRow(
+                      label: 'Синхронизировано',
+                      value: controller.latestSyncedLabel,
+                    ),
+                    detailRow(
+                      label: 'Runtime service',
+                      value: controller.platformRuntime.runtimeServiceActive
+                          ? 'активен'
+                          : 'не активен',
+                    ),
+                    detailRow(
+                      label: 'Service heartbeat',
+                      value: formatRuntimeTimestampLabel(
+                        controller.platformRuntime.runtimeServiceHeartbeatAtIso,
+                      ),
                     ),
                   ],
                 ),
         ),
+        if (deviceEvents.isNotEmpty) ...<Widget>[
+          const SizedBox(height: AppTokens.space14),
+          appPanel(
+            context: context,
+            eyebrow: 'последние device события',
+            title: 'Runtime log',
+            body: 'Последние реальные device-state записи из SQLite.',
+            child: Column(
+              children: deviceEvents
+                  .map(
+                    (item) => Padding(
+                      padding: const EdgeInsets.only(bottom: AppTokens.space10),
+                      child: appInfoStrip(
+                        context: context,
+                        title: item.title,
+                        body:
+                            '${item.subtitle}\nзаписано: ${controller.formatTimestampLabel(item.measuredAtIso)} · получено: ${controller.formatTimestampLabel(item.receivedAtIso)}\n${item.qualityLabel ?? ''}'
+                                .trim(),
+                        tone: AppPanelTone.soft,
+                      ),
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
+          ),
+        ],
         const SizedBox(height: AppTokens.space14),
         adaptiveTileGrid(
           compactColumns: 1,
@@ -619,7 +614,8 @@ class DevicesLabScreen extends BaseScreen {
                                     onPressed: isScanning ? null : runScan,
                                   ),
                                   if (scanResult?.status ==
-                                      DeviceScanStatus.bluetoothDisabled) ...<Widget>[
+                                      DeviceScanStatus
+                                          .bluetoothDisabled) ...<Widget>[
                                     const SizedBox(height: AppTokens.space10),
                                     actionButton(
                                       context: context,
@@ -629,7 +625,8 @@ class DevicesLabScreen extends BaseScreen {
                                           controller.openBluetoothSettings,
                                     ),
                                   ],
-                                  if (missingPermissions.isNotEmpty) ...<Widget>[
+                                  if (missingPermissions
+                                      .isNotEmpty) ...<Widget>[
                                     const SizedBox(height: AppTokens.space10),
                                     appInfoStrip(
                                       context: context,
@@ -686,20 +683,6 @@ class DevicesLabScreen extends BaseScreen {
                                       onNavigate(AppRoutes.connect);
                                     },
                                   ),
-                                  if (controller.canAddTestDevice &&
-                                      scanResult != null &&
-                                      !scanResult!.hasDevices) ...<Widget>[
-                                    const SizedBox(height: AppTokens.space10),
-                                    actionButton(
-                                      context: context,
-                                      label: 'Добавить тестовое устройство',
-                                      tone: AppActionTone.ghost,
-                                      onPressed: () async {
-                                        Navigator.of(sheetContext).pop();
-                                        await controller.addTestDeviceForDebug();
-                                      },
-                                    ),
-                                  ],
                                 ],
                               ),
                             ),
@@ -804,12 +787,15 @@ class _ConnectedDeviceCard extends StatelessWidget {
                 ),
                 detailRow(
                   label: 'Соединение',
-                  value:
-                      device.isConnected ? 'connected' : 'ожидает соединения',
+                  value: _deviceConnectionStateLabel(device),
                 ),
                 detailRow(
                   label: 'Последний sync',
                   value: formatRuntimeTimestampLabel(device.lastSyncAtIso),
+                ),
+                detailRow(
+                  label: 'Следующее действие',
+                  value: _deviceNextActionLabel(device),
                 ),
                 detailRow(
                   label: 'GATT',
@@ -1016,6 +1002,29 @@ String _scanSheetMessage(DeviceScanResult? result) {
 
 String _batteryLabel(int batteryPct) {
   return batteryPct > 0 ? '$batteryPct%' : 'ещё не получено';
+}
+
+String _deviceConnectionStateLabel(DeviceBinding device) {
+  if (device.isConnected) {
+    return 'подключено';
+  }
+  if (device.companionApp.trim().isNotEmpty) {
+    return 'нужно открыть ${device.companionApp}';
+  }
+  return 'не подключено';
+}
+
+String _deviceNextActionLabel(DeviceBinding device) {
+  if (!device.isConnected && device.companionApp.trim().isNotEmpty) {
+    return 'Открой ${device.companionApp} и дождись connected.';
+  }
+  if (!device.hasGattInventory) {
+    return 'Открой BLE-сессию и сними GATT inventory.';
+  }
+  if (device.lastSyncAtIso == null || device.lastSyncAtIso!.trim().isEmpty) {
+    return 'Запусти первый sync и дождись живых vitals.';
+  }
+  return 'Можно запросить sync сейчас.';
 }
 
 String _safeValue(String value) {

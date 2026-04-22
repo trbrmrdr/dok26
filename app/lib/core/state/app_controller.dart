@@ -2,71 +2,80 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:geolocator/geolocator.dart';
 
-import '../models/app_snapshot.dart';
+import '../models/app_permission.dart';
 import '../models/discovered_device.dart';
 import '../models/device_debug.dart';
 import '../models/flash_message.dart';
 import '../models/forms.dart';
 import '../models/local_records.dart';
-import '../models/runtime_store_state.dart';
+import '../models/platform_bridge_models.dart';
 import '../models/ward.dart';
 import '../services/device_lab_service.dart';
 import '../services/device_scan_service.dart';
+import '../services/gps_policy_service.dart';
 import '../services/local_cache_service.dart';
-import '../services/local_database_service.dart';
+import '../services/local_database_backend.dart';
 import '../services/location_capture_service.dart';
-import '../services/runtime_store_service.dart';
-import '../services/server_service.dart';
+import '../services/platform_bridge_service.dart';
 import '../sync/connector_adapter.dart';
-import '../sync/sync_coordinator.dart';
+
+part 'app_controller_devices.dart';
+part 'app_controller_runtime.dart';
 
 class AppController extends ChangeNotifier {
   AppController._({
     required DeviceLabService deviceLab,
     required DeviceScanService deviceScanService,
-    required LocalCacheService localCache,
-    required LocalDatabaseService localDatabaseService,
+    required PlatformBridgeService platformBridgeService,
+    required LocalDatabaseBackend localDatabase,
     required LocationCaptureService locationCaptureService,
-    required RuntimeStoreService runtimeStoreService,
-    required ServerService serverService,
-    required SyncCoordinator syncCoordinator,
-    required AppSnapshot snapshot,
-    required RuntimeStoreState runtimeStore,
-    required ServerRuntimeState serverRuntime,
+    required GpsPolicyService gpsPolicyService,
+    required AppPrefsState prefsState,
+    required DeviceRuntimeState deviceRuntime,
+    required UiSummaryState uiSummary,
     required LocalDatabaseSummary localDatabaseSummary,
     required List<DeviceVitalRecord> recentVitalRecords,
     required List<DeviceLocationRecord> recentLocationRecords,
-  })  : _localCache = localCache,
-        _localDatabaseService = localDatabaseService,
+    required List<DeviceStateRecord> recentDeviceStateRecords,
+  })  : _localDatabase = localDatabase,
         _locationCaptureService = locationCaptureService,
-        _runtimeStoreService = runtimeStoreService,
+        _platformBridgeService = platformBridgeService,
         _deviceLab = deviceLab,
         _deviceScanService = deviceScanService,
-        _serverService = serverService,
-        _syncCoordinator = syncCoordinator,
-        _snapshot = snapshot,
-        _runtimeStore = runtimeStore,
-        _serverRuntime = serverRuntime,
+        _gpsPolicyService = gpsPolicyService,
+        _prefsState = prefsState,
+        _deviceRuntime = deviceRuntime,
+        _uiSummary = uiSummary,
         _localDatabaseSummary = localDatabaseSummary,
         _recentVitalRecords = recentVitalRecords,
-        _recentLocationRecords = recentLocationRecords;
+        _recentLocationRecords = recentLocationRecords,
+        _recentDeviceStateRecords = recentDeviceStateRecords;
 
-  final LocalCacheService _localCache;
-  final LocalDatabaseService _localDatabaseService;
+  final LocalDatabaseBackend _localDatabase;
   final LocationCaptureService _locationCaptureService;
-  final RuntimeStoreService _runtimeStoreService;
+  final PlatformBridgeService _platformBridgeService;
   final DeviceLabService _deviceLab;
   final DeviceScanService _deviceScanService;
-  final ServerService _serverService;
-  final SyncCoordinator _syncCoordinator;
+  final GpsPolicyService _gpsPolicyService;
 
-  AppSnapshot _snapshot;
-  RuntimeStoreState _runtimeStore;
-  ServerRuntimeState _serverRuntime;
+  AppPrefsState _prefsState;
+  DeviceRuntimeState _deviceRuntime;
+  UiSummaryState _uiSummary;
   LocalDatabaseSummary _localDatabaseSummary;
   List<DeviceVitalRecord> _recentVitalRecords;
   List<DeviceLocationRecord> _recentLocationRecords;
+  List<DeviceStateRecord> _recentDeviceStateRecords;
+  LocationAccessSnapshot _locationAccess = const LocationAccessSnapshot(
+    serviceEnabled: false,
+    permissionGranted: false,
+    backgroundGranted: false,
+    deniedForever: false,
+  );
+  PlatformRuntimeSnapshot _platformRuntime =
+      PlatformRuntimeSnapshot.fallback(platform: 'uninitialized');
   FlashMessage? _flash;
   Timer? _flashTimer;
   bool _isSyncingWard = false;
@@ -76,69 +85,72 @@ class AppController extends ChangeNotifier {
   static Future<AppController> bootstrap() async {
     const deviceLab = DeviceLabService();
     const deviceScanService = DeviceScanService();
+    const platformBridgeService = PlatformBridgeService();
     const locationCaptureService = LocationCaptureService();
-    final localCache = await LocalCacheService.create();
-    final localDatabaseService = await LocalDatabaseService.create();
-    final runtimeStoreService = await RuntimeStoreService.create();
-    final serverService = ServerService();
-    final syncCoordinator = SyncCoordinator(serverService: serverService);
-    final cachedSnapshot = localCache.loadSnapshot();
-    final runtimeStore = runtimeStoreService.loadState();
-    final seed = AppSnapshot.seed();
-    final snapshot = cachedSnapshot == null
-        ? seed
-        : cachedSnapshot.copyWith(
-            deviceRuntime: cachedSnapshot.deviceRuntime.copyWith(
-              permissionGrants: <String, bool>{
-                ...deviceLab.defaultPermissionGrants,
-                ...cachedSnapshot.deviceRuntime.permissionGrants,
-              },
-            ),
-          );
-    final runtime = await serverService.boot();
-    final localDatabaseSummary = await localDatabaseService.loadSummary();
-    final recentVitalRecords = await localDatabaseService.loadRecentVitals();
-    final recentLocationRecords =
-        await localDatabaseService.loadRecentLocations();
+    final gpsPolicyService = GpsPolicyService();
+    final localDatabase = await createLocalDatabaseBackend();
+    final prefsState = await AppPrefsStore.loadPrefsState();
+    final loadedRuntime = await AppPrefsStore.loadDeviceRuntime();
+    final uiSummary = await AppPrefsStore.loadUiSummary();
+    final deviceRuntime = loadedRuntime.copyWith(
+      permissionGrants: <String, bool>{
+        ...deviceLab.defaultPermissionGrants,
+        ...loadedRuntime.permissionGrants,
+      },
+    );
+    final localDatabaseSummary = await localDatabase.loadSummary();
+    final recentVitalRecords = await localDatabase.loadRecentVitals();
+    final recentLocationRecords = await localDatabase.loadRecentLocations();
+    final recentDeviceStateRecords =
+        await localDatabase.loadRecentDeviceStates();
 
     final controller = AppController._(
       deviceLab: deviceLab,
       deviceScanService: deviceScanService,
-      localCache: localCache,
-      localDatabaseService: localDatabaseService,
+      platformBridgeService: platformBridgeService,
+      localDatabase: localDatabase,
       locationCaptureService: locationCaptureService,
-      runtimeStoreService: runtimeStoreService,
-      serverService: serverService,
-      syncCoordinator: syncCoordinator,
-      snapshot: snapshot,
-      runtimeStore: runtimeStore,
-      serverRuntime: runtime,
+      gpsPolicyService: gpsPolicyService,
+      prefsState: prefsState,
+      deviceRuntime: deviceRuntime,
+      uiSummary: uiSummary,
       localDatabaseSummary: localDatabaseSummary,
       recentVitalRecords: recentVitalRecords,
       recentLocationRecords: recentLocationRecords,
+      recentDeviceStateRecords: recentDeviceStateRecords,
     );
 
-    controller._runtimeStore = await runtimeStoreService.recordBoot();
-    await controller._persist();
+    await controller._initializeLocalRuntime();
     return controller;
   }
 
-  AppSnapshot get snapshot => _snapshot;
-  AppPrefsState get prefsState => _snapshot.prefsState;
-  DeviceRuntimeState get deviceRuntime => _snapshot.deviceRuntime;
-  UiSummaryState get uiSummary => _snapshot.uiSummary;
-  RuntimeStoreState get runtimeStore => _runtimeStore;
+  AppPrefsState get prefsState => _prefsState;
+  DeviceRuntimeState get deviceRuntime => _deviceRuntime;
+  UiSummaryState get uiSummary => _uiSummary;
+  ControlForm get controlForm => _prefsState.controlForm;
+  TrustForm get trustForm => _prefsState.trustForm;
+  AppSettings get settings => _prefsState.settings;
+  List<Ward> get wards => _uiSummary.wards;
+  String get selectedWardId => _uiSummary.selectedWardId;
+  String get selectedAdapterId => _deviceRuntime.selectedAdapterId;
+  PlatformRuntimeSnapshot get platformRuntime => _platformRuntime;
+  LocationAccessSnapshot get locationAccess => _locationAccess;
   FlashMessage? get flash => _flash;
-  ServerRuntimeState get serverRuntime => _serverRuntime;
   LocalDatabaseSummary get localDatabaseSummary => _localDatabaseSummary;
   List<DeviceVitalRecord> get recentVitalRecords => _recentVitalRecords;
   List<DeviceLocationRecord> get recentLocationRecords =>
       _recentLocationRecords;
+  List<DeviceStateRecord> get recentDeviceStateRecords =>
+      _recentDeviceStateRecords;
   DeviceVitalRecord? get latestVitalRecord =>
       _recentVitalRecords.isEmpty ? null : _recentVitalRecords.first;
   DeviceLocationRecord? get latestLocationRecord =>
       _recentLocationRecords.isEmpty ? null : _recentLocationRecords.first;
-  List<ConnectorAdapter> get adapters => _syncCoordinator.adapters;
+  DeviceStateRecord? get latestDeviceStateRecord =>
+      _recentDeviceStateRecords.isEmpty
+          ? null
+          : _recentDeviceStateRecords.first;
+  List<ConnectorAdapter> get adapters => ConnectorRegistry.items;
   List<DebugHostDevice> get hostDevices => _deviceLab.hostDevices;
   DebugPlatform get currentPlatform {
     if (kIsWeb) {
@@ -162,9 +174,13 @@ class AppController extends ChangeNotifier {
       )
       .toList(growable: false);
 
-  Ward get selectedWard => _snapshot.selectedWard;
+  Ward get selectedWard => _uiSummary.selectedWard;
   List<DeviceBinding> get connectedDevices => deviceRuntime.connectedDevices;
+  List<DeviceBinding> get realConnectedDevices => connectedDevices
+      .where((item) => !item.isTestDevice)
+      .toList(growable: false);
   bool get hasConnectedDevices => connectedDevices.isNotEmpty;
+  bool get hasRealConnectedDevices => realConnectedDevices.isNotEmpty;
   DeviceBinding? get activeDevice {
     final activeId = deviceRuntime.activeDeviceId;
     if (activeId != null && activeId.isNotEmpty) {
@@ -183,14 +199,39 @@ class AppController extends ChangeNotifier {
 
   DeviceBinding? get deviceBinding => activeDevice;
   bool get hasActiveRuntimeData => hasRuntimeDataFor(activeDevice);
+  String get currentWardStorageId => resolveCanonicalWardId(
+        selectedWardId: _uiSummary.selectedWardId,
+        activeDeviceId: activeDevice?.deviceId,
+      );
+  bool get headlessRuntimeOwnsCollection =>
+      !kIsWeb &&
+      _platformRuntime.isAndroid &&
+      _platformRuntime.runtimeServiceActive;
 
   bool hasRuntimeDataFor(DeviceBinding? device) {
     if (device == null) {
       return false;
     }
 
-    return device.isTestDevice ||
-        ((device.lastSyncAtIso?.trim().isNotEmpty ?? false));
+    if (device.isTestDevice) {
+      return isDemoModeEnabled;
+    }
+
+    final wardId = currentWardStorageId;
+    final deviceId = device.deviceId;
+    final hasLocalVitals = _recentVitalRecords.any(
+      (item) => item.wardId == wardId && item.deviceId == deviceId,
+    );
+    final hasLocalLocations = _recentLocationRecords.any(
+      (item) => item.wardId == wardId && item.deviceId == deviceId,
+    );
+    final hasLocalDeviceState = _recentDeviceStateRecords.any(
+      (item) => item.wardId == wardId && item.deviceId == deviceId,
+    );
+    return hasLocalVitals ||
+        hasLocalLocations ||
+        hasLocalDeviceState ||
+        (device.lastSyncAtIso?.trim().isNotEmpty ?? false);
   }
 
   DebugWatchDevice? get knownWatchProfile {
@@ -201,12 +242,245 @@ class AppController extends ChangeNotifier {
   bool get isSyncingWard => _isSyncingWard;
   double get wardSyncProgress => _wardSyncProgress;
   String get wardSyncStatus => _wardSyncStatus;
-  bool get canAddTestDevice => kDebugMode;
+  bool get canAddTestDevice => kDebugMode && isDemoModeEnabled;
   bool get hasPersistedVitals => _localDatabaseSummary.vitalCount > 0;
   bool get hasPersistedLocations => _localDatabaseSummary.locationCount > 0;
+  bool get isViewerOnlyMode => kIsWeb;
+  bool get isBluetoothEnabled => _platformRuntime.bluetoothEnabled;
+  bool get areNotificationsEnabled => _platformRuntime.notificationsEnabled;
+  bool get hasBlockingPermissions => blockingPermissions.isNotEmpty;
+  bool get isDemoModeEnabled => prefsState.settings.allowDemoData;
+  bool get hasRealVitals => latestVitalRecord != null;
+  bool get hasRealLocations => latestLocationRecord != null;
+  bool get hasRealDeviceState => latestDeviceStateRecord != null;
+  String get latestMeasuredLabel =>
+      _formatRuntimeLabel(latestVitalRecord?.measuredAtIso);
+  String get latestReceivedLabel =>
+      _formatRuntimeLabel(latestVitalRecord?.receivedAtIso);
+  String get latestSyncedLabel => _formatRuntimeLabel(
+      latestDeviceStateRecord?.recordedAtIso ?? activeDevice?.lastSyncAtIso);
+  String get latestLocationMeasuredLabel =>
+      _formatRuntimeLabel(latestLocationRecord?.measuredAtIso);
+  String get latestLocationReceivedLabel =>
+      _formatRuntimeLabel(latestLocationRecord?.receivedAtIso);
+  String get latestDeviceReceivedLabel =>
+      _formatRuntimeLabel(latestDeviceStateRecord?.receivedAtIso);
+  String get latestLocationQualityLabel {
+    final location = latestLocationRecord;
+    if (location == null) {
+      return 'нет точки';
+    }
+    if (location.accuracyM <= settings.gpsAccuracyTargetM) {
+      return 'точность хорошая';
+    }
+    if (location.accuracyM <= settings.gpsAccuracyTargetM * 2) {
+      return 'точность средняя';
+    }
+    return 'точность плохая';
+  }
+
+  String get nextGpsCheckLabel =>
+      _nextDueLabel(latestLocationRecord?.measuredAtIso, _gpsDueMinutes);
+  String get nextRuntimeSyncLabel => _nextDueLabel(
+        latestDeviceStateRecord?.recordedAtIso ?? activeDevice?.lastSyncAtIso,
+        max(1, settings.latestSyncMinutes),
+      );
+  String get localQueueStatusLabel =>
+      'vitals ${localDatabaseSummary.pendingVitalCount} · GPS ${localDatabaseSummary.pendingLocationCount} · device ${localDatabaseSummary.pendingDeviceStateCount}';
+  bool get isSelectedDataStale =>
+      _isIsoOlderThan(_freshnessReferenceIso, settings.latestSyncMinutes);
+  bool get needsManualSync =>
+      activeDevice != null && (!hasRealVitals || isSelectedDataStale);
+  String get activeDeviceConnectionLabel {
+    final device = activeDevice;
+    if (device == null) {
+      return 'не подключено';
+    }
+    if (device.isConnected && !needsManualSync) {
+      return 'подключено';
+    }
+    if (device.companionApp.trim().isNotEmpty && needsManualSync) {
+      return 'открыть ${device.companionApp}';
+    }
+    if (device.isConnected) {
+      return 'подключено, ждём sync';
+    }
+    return 'не подключено';
+  }
+
+  String get staleDataTitle {
+    if (activeDevice == null) {
+      return 'Нет подключённого устройства';
+    }
+    if (!hasRealVitals && !hasRealLocations) {
+      return 'Живые данные ещё не получены';
+    }
+    return 'Данные нужно освежить';
+  }
+
+  String get staleDataMessage {
+    final device = activeDevice;
+    if (device == null) {
+      return 'Сначала добавь реальные часы и выполни первый sync.';
+    }
+    if (!hasRealVitals && !hasRealLocations) {
+      final app = device.companionApp.trim();
+      return app.isEmpty
+          ? 'Устройство уже добавлено, но первый локальный пакет ещё не пришёл. Проверь Bluetooth и запусти ручной sync.'
+          : 'Устройство уже добавлено, но первый локальный пакет ещё не пришёл. Открой $app, дождись connected и затем запроси sync.';
+    }
+    final app = device.companionApp.trim();
+    return app.isEmpty
+        ? 'Последние данные старше целевого окна. Проверь Bluetooth и запроси sync вручную.'
+        : 'Последние данные старше целевого окна. Открой $app, дождись connected и затем запроси sync вручную.';
+  }
+
+  String get collectorModeLabel {
+    if (kIsWeb) {
+      return 'viewer only';
+    }
+    return activeDevice == null
+        ? 'L1+L2 collector ожидает первое устройство'
+        : 'L1 system + L2 BLE collector активны';
+  }
 
   String get cacheStatus =>
-      'SharedPreferences: UI snapshot + runtime trail. SQLite: локальные vitals/location сохраняются отдельно.';
+      'SharedPreferences: настройки, onboarding, active ids и короткие UI-флаги. SQLite: локальные vitals, GPS и device trail.';
+
+  List<int> locationAccuracySeriesForSelectedWard({int fallbackLimit = 12}) {
+    final wardId = currentWardStorageId;
+    final deviceId = activeDevice?.deviceId ?? '';
+    final points = _recentLocationRecords
+        .where(
+          (item) =>
+              item.wardId == wardId &&
+              (deviceId.isEmpty || item.deviceId == deviceId),
+        )
+        .map((item) => item.accuracyM.round())
+        .take(fallbackLimit)
+        .toList(growable: false)
+        .reversed
+        .toList(growable: false);
+    return points;
+  }
+
+  List<RuntimeTimelineEntry> get recentTimelineEntries {
+    final entries = <RuntimeTimelineEntry>[
+      ..._recentVitalRecords.take(8).map(
+            (item) => RuntimeTimelineEntry(
+              kind: RuntimeTimelineKind.vital,
+              title: 'Pulse ${item.pulse} bpm · SpO2 ${item.spo2}%',
+              subtitle: item.sourceAdapterId,
+              measuredAtIso: item.measuredAtIso,
+              receivedAtIso: item.receivedAtIso,
+              qualityLabel:
+                  item.batteryPct > 0 ? 'battery ${item.batteryPct}%' : null,
+            ),
+          ),
+      ..._recentLocationRecords.take(8).map(
+            (item) => RuntimeTimelineEntry(
+              kind: RuntimeTimelineKind.location,
+              title: item.coordinateLabel,
+              subtitle: item.provider,
+              measuredAtIso: item.measuredAtIso,
+              receivedAtIso: item.receivedAtIso,
+              qualityLabel: 'accuracy ${item.accuracyM.toStringAsFixed(0)} м',
+            ),
+          ),
+      ..._recentDeviceStateRecords.take(8).map(
+            (item) => RuntimeTimelineEntry(
+              kind: RuntimeTimelineKind.device,
+              title: item.isConnected
+                  ? 'Устройство подключено'
+                  : 'Устройство offline',
+              subtitle: item.syncState,
+              measuredAtIso: item.recordedAtIso,
+              receivedAtIso: item.receivedAtIso,
+              qualityLabel: item.statusText,
+            ),
+          ),
+    ];
+    entries.sort((left, right) => right.sortIso.compareTo(left.sortIso));
+    return entries.take(12).toList(growable: false);
+  }
+
+  String? get _freshnessReferenceIso =>
+      latestVitalRecord?.measuredAtIso ??
+      latestDeviceStateRecord?.recordedAtIso ??
+      latestLocationRecord?.measuredAtIso ??
+      activeDevice?.lastSyncAtIso;
+
+  bool _isIsoOlderThan(String? isoString, int minutes) {
+    if (isoString == null || isoString.isEmpty) {
+      return true;
+    }
+    final parsed = DateTime.tryParse(isoString)?.toUtc();
+    if (parsed == null) {
+      return true;
+    }
+    final threshold = minutes <= 0 ? 1 : minutes;
+    return DateTime.now().toUtc().difference(parsed) >=
+        Duration(minutes: threshold);
+  }
+
+  int get _gpsDueMinutes {
+    final latest = latestLocationRecord;
+    if (latest == null) {
+      return max(1, settings.gpsIntervalMinutes);
+    }
+    if (latest.accuracyM > settings.gpsAccuracyTargetM) {
+      return max(1, settings.gpsRetryPoorAccuracyMinutes);
+    }
+    return max(1, settings.gpsIntervalMinutes);
+  }
+
+  String _nextDueLabel(String? isoString, int minutes) {
+    if (isoString == null || isoString.isEmpty) {
+      return 'ожидаем первый запуск';
+    }
+    final parsed = DateTime.tryParse(isoString)?.toUtc();
+    if (parsed == null) {
+      return 'неизвестно';
+    }
+    final dueAt = parsed.add(Duration(minutes: minutes));
+    final diff = dueAt.difference(DateTime.now().toUtc());
+    if (diff.inSeconds <= 0) {
+      return 'доступно сейчас';
+    }
+    if (diff.inMinutes < 1) {
+      return 'меньше минуты';
+    }
+    if (diff.inHours < 1) {
+      return 'через ${diff.inMinutes} мин';
+    }
+    return 'через ${diff.inHours} ч';
+  }
+
+  String _formatRuntimeLabel(String? isoString) {
+    if (isoString == null || isoString.isEmpty) {
+      return 'ещё не было';
+    }
+    final parsed = DateTime.tryParse(isoString);
+    if (parsed == null) {
+      return 'неизвестно';
+    }
+    final local = parsed.toLocal();
+    final diff = DateTime.now().difference(local);
+    if (diff.inSeconds < 45) {
+      return 'только что';
+    }
+    if (diff.inMinutes < 60) {
+      return '${diff.inMinutes} мин назад';
+    }
+    if (diff.inHours < 24) {
+      return '${diff.inHours} ч назад';
+    }
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${two(local.day)}.${two(local.month)} ${two(local.hour)}:${two(local.minute)}';
+  }
+
+  String formatTimestampLabel(String? isoString) =>
+      _formatRuntimeLabel(isoString);
 
   bool isPermissionGranted(String permissionId) {
     return deviceRuntime.permissionGrants[permissionId] ??
@@ -214,48 +488,186 @@ class AppController extends ChangeNotifier {
         false;
   }
 
-  List<DevicePermissionState> permissionsForWatch(DebugWatchDevice watch) {
+  AppPermissionState permissionStateForId(String permissionId) {
+    final definition = _deviceLab.permissionById(permissionId);
+
+    if (isPermissionGranted(permissionId)) {
+      if (permissionId == 'android.notifications' &&
+          !_platformRuntime.notificationsEnabled) {
+        return AppPermissionState(
+          definition: definition,
+          status: AppPermissionStatus.needsSettings,
+          statusLabel: 'выключено',
+          statusNote:
+              'Разрешение уже выдано, но уведомления отключены в системных настройках приложения.',
+          actionLabel: 'Открыть настройки',
+          actionIntent: AppPermissionActionIntent.openAppSettings,
+        );
+      }
+
+      return AppPermissionState(
+        definition: definition,
+        status: AppPermissionStatus.granted,
+        statusLabel: 'дано',
+        statusNote: 'Доступ уже выдан и сейчас учитывается в runtime.',
+        actionLabel: 'Проверить',
+        actionIntent: AppPermissionActionIntent.refresh,
+      );
+    }
+
+    switch (permissionId) {
+      case 'android.bluetooth':
+        if (!_platformRuntime.bluetoothEnabled) {
+          return AppPermissionState(
+            definition: definition,
+            status: AppPermissionStatus.serviceDisabled,
+            statusLabel: 'bluetooth off',
+            statusNote:
+                'Системный Bluetooth сейчас выключен. Сначала включи его, потом повтори запрос.',
+            actionLabel: 'Открыть Bluetooth',
+            actionIntent: AppPermissionActionIntent.openBluetoothSettings,
+          );
+        }
+        break;
+      case 'android.location':
+        if (!_locationAccess.serviceEnabled) {
+          return AppPermissionState(
+            definition: definition,
+            status: AppPermissionStatus.serviceDisabled,
+            statusLabel: 'gps off',
+            statusNote:
+                'Служба геолокации выключена на телефоне. Без неё нельзя собрать GPS и BLE discover будет ограничен.',
+            actionLabel: 'Включить геолокацию',
+            actionIntent: AppPermissionActionIntent.openLocationSettings,
+          );
+        }
+        if (_locationAccess.deniedForever) {
+          return AppPermissionState(
+            definition: definition,
+            status: AppPermissionStatus.needsSettings,
+            statusLabel: 'только через настройки',
+            statusNote:
+                'Android больше не даёт этот доступ из системного диалога. Его нужно вернуть вручную в настройках приложения.',
+            actionLabel: 'Открыть настройки',
+            actionIntent: AppPermissionActionIntent.openAppSettings,
+          );
+        }
+        break;
+      case 'android.background_location':
+        if (!_locationAccess.serviceEnabled) {
+          return AppPermissionState(
+            definition: definition,
+            status: AppPermissionStatus.serviceDisabled,
+            statusLabel: 'gps off',
+            statusNote:
+                'Служба геолокации выключена. Сначала включи её, иначе фоновые GPS-точки не пойдут.',
+            actionLabel: 'Включить геолокацию',
+            actionIntent: AppPermissionActionIntent.openLocationSettings,
+          );
+        }
+        if (!_locationAccess.permissionGranted) {
+          return AppPermissionState(
+            definition: definition,
+            status: AppPermissionStatus.blocked,
+            statusLabel: 'нужна базовая геопозиция',
+            statusNote:
+                'Сначала нужно выдать обычный доступ к геолокации, и только потом запрашивать фоновую геолокацию.',
+            actionLabel: 'Выдать геопозицию',
+            actionIntent: AppPermissionActionIntent.request,
+          );
+        }
+        if (_locationAccess.deniedForever) {
+          return AppPermissionState(
+            definition: definition,
+            status: AppPermissionStatus.needsSettings,
+            statusLabel: 'только через настройки',
+            statusNote:
+                'Фоновая геолокация больше не поднимется из обычного диалога. Её нужно включить в системных настройках.',
+            actionLabel: 'Открыть настройки',
+            actionIntent: AppPermissionActionIntent.openAppSettings,
+          );
+        }
+        break;
+      default:
+        break;
+    }
+
+    return AppPermissionState(
+      definition: definition,
+      status: AppPermissionStatus.requestable,
+      statusLabel: 'не дано',
+      statusNote: definition.missingText,
+      actionLabel: 'Запросить',
+      actionIntent: AppPermissionActionIntent.request,
+    );
+  }
+
+  List<AppPermissionState> permissionsForWatch(DebugWatchDevice watch) {
     return watch.requiredPermissionIds
         .map(
-          (permissionId) => DevicePermissionState(
-            definition: _deviceLab.permissionById(permissionId),
-            granted: isPermissionGranted(permissionId),
-          ),
+          permissionStateForId,
         )
         .toList();
   }
 
-  List<DevicePermissionState> get currentFlowPermissions {
-    final known = knownWatchProfile;
-    if (known != null) {
-      return permissionsForWatch(known);
-    }
-
+  List<AppPermissionState> get currentFlowPermissions {
     return _requiredPermissionIdsForCurrentFlow()
-        .map(
-          (permissionId) => DevicePermissionState(
-            definition: _deviceLab.permissionById(permissionId),
-            granted: isPermissionGranted(permissionId),
-          ),
-        )
+        .map(permissionStateForId)
         .toList(growable: false);
   }
 
-  List<DevicePermissionState> get blockingPermissions => currentFlowPermissions
-      .where((item) => item.definition.required && !item.granted)
-      .toList();
+  List<AppPermissionState> get blockingPermissions =>
+      currentFlowPermissions.where((item) => item.isBlocking).toList();
 
-  String get currentFreshnessTarget =>
-      knownWatchProfile?.freshnessTarget ?? _fallbackFreshnessTarget();
+  Future<void> addTestDeviceForDebug() =>
+      AppControllerDevices(this).addTestDeviceForDebug();
 
-  List<String> get currentSyncNowSteps =>
-      knownWatchProfile?.syncNowSteps ?? _fallbackSyncSteps();
+  Future<void> addScannedDevice(DiscoveredDevice device) =>
+      AppControllerDevices(this).addScannedDevice(device);
 
-  List<String> get currentTroubleshooting =>
-      knownWatchProfile?.troubleshooting ?? _fallbackTroubleshooting();
+  Future<DevicePairResult> pairDiscoveredDevice(DiscoveredDevice device) =>
+      AppControllerDevices(this).pairDiscoveredDevice(device);
 
-  List<String> get currentFreshnessChecks =>
-      knownWatchProfile?.freshnessChecks ?? _fallbackFreshnessChecks();
+  Future<void> refreshActiveDeviceRuntimeState() =>
+      AppControllerDevices(this).refreshActiveDeviceRuntimeState();
+
+  Future<void> pairActiveDevice() =>
+      AppControllerDevices(this).pairActiveDevice();
+
+  Future<void> openActiveBleSession() =>
+      AppControllerDevices(this).openActiveBleSession();
+
+  Future<DeviceScanResult> startDeviceScan() =>
+      AppControllerDevices(this).startDeviceScan();
+
+  Future<void> openBluetoothSettings() =>
+      AppControllerDevices(this).openBluetoothSettings();
+
+  Future<void> refreshSelectedWard() =>
+      AppControllerDevices(this).refreshSelectedWard();
+
+  Future<void> _initializeLocalRuntime() =>
+      AppControllerRuntime(this).initializeLocalRuntime();
+
+  Future<void> refreshSystemPermissionState({bool notify = true}) =>
+      AppControllerRuntime(this).refreshSystemPermissionStateImpl(
+        notify: notify,
+      );
+  Future<void> handlePermissionAction(String permissionId) =>
+      AppControllerRuntime(this).handlePermissionActionImpl(permissionId);
+  Future<void> openAppSettings() =>
+      AppControllerRuntime(this).openAppSettingsImpl();
+  Future<void> openLocationSettings() =>
+      AppControllerRuntime(this).openLocationSettingsImpl();
+  Future<bool> hasShownPermissionCenter() =>
+      AppPrefsStore.hasShownPermissionCenter();
+  Future<void> markPermissionCenterShown() =>
+      AppPrefsStore.markPermissionCenterShown();
+  Future<void> sendNotificationPreview(String type) =>
+      AppControllerRuntime(this).sendNotificationPreview(type);
+
+  Future<void> onAppLifecycleChanged(AppLifecycleState state) =>
+      AppControllerRuntime(this).onAppLifecycleChangedImpl(state);
 
   void setFlash(FlashMessage? message) {
     _flashTimer?.cancel();
@@ -269,444 +681,28 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _notify() {
+    notifyListeners();
+  }
+
   void updateControlForm(ControlForm next) {
-    _snapshot = _snapshot.copyWith(
-      prefsState: prefsState.copyWith(controlForm: next),
-    );
+    _prefsState = prefsState.copyWith(controlForm: next);
     _commit('Профиль носителя обновлён.');
   }
 
   void updateTrustForm(TrustForm next) {
-    _snapshot = _snapshot.copyWith(
-      prefsState: prefsState.copyWith(trustForm: next),
-    );
+    _prefsState = prefsState.copyWith(trustForm: next);
     _commit('Права доверенного лица обновлены.');
   }
 
   void updateSettings(AppSettings next) {
-    _snapshot = _snapshot.copyWith(
-      prefsState: prefsState.copyWith(settings: next),
-    );
+    _prefsState = prefsState.copyWith(settings: next);
+    _restartGpsPolicyLoop();
     _commit('Настройки приложения сохранены.');
   }
 
-  void selectWard(String wardId) {
-    _snapshot = _snapshot.copyWith(
-      uiSummary: uiSummary.copyWith(selectedWardId: wardId),
-    );
-    notifyListeners();
-    unawaited(_refreshLocalDatabaseState());
-    unawaited(_persist());
-  }
-
-  void selectAdapter(String adapterId) {
-    _snapshot = _snapshot.copyWith(
-      deviceRuntime: deviceRuntime.copyWith(selectedAdapterId: adapterId),
-    );
-    _commit('Слой подключения переключён.');
-  }
-
-  void activateDevice(String deviceId) {
-    DeviceBinding? nextBinding;
-    for (final device in connectedDevices) {
-      if (device.deviceId == deviceId) {
-        nextBinding = device;
-        break;
-      }
-    }
-    if (nextBinding == null) {
-      return;
-    }
-
-    _snapshot = _snapshot.copyWith(
-      deviceRuntime: deviceRuntime.copyWith(
-        activeDeviceId: nextBinding.deviceId,
-        deviceBinding: nextBinding,
-        selectedAdapterId: nextBinding.adapterId,
-      ),
-      prefsState: prefsState.copyWith(
-        controlForm: prefsState.controlForm.copyWith(
-          watchModel: nextBinding.watchModel,
-          sourceType: nextBinding.adapterId,
-        ),
-      ),
-    );
-    unawaited(_refreshLocalDatabaseState());
-    _commit('Активное устройство переключено на ${nextBinding.watchModel}.');
-  }
-
-  void togglePermissionGrant(String permissionId) {
-    final next = <String, bool>{
-      ..._deviceLab.defaultPermissionGrants,
-      ...deviceRuntime.permissionGrants,
-    };
-    next[permissionId] = !(next[permissionId] ?? false);
-    _snapshot = _snapshot.copyWith(
-      deviceRuntime: deviceRuntime.copyWith(permissionGrants: next),
-    );
-    _commit('Permission state обновлён.');
-  }
-
-  Future<void> addTestDeviceForDebug() async {
-    if (!kDebugMode) {
-      return;
-    }
-
-    final watch = _deviceLab.debugTestWatchForPlatform(currentPlatform);
-    final nowIso = DateTime.now().toUtc().toIso8601String();
-    final binding = DeviceBinding(
-      deviceId: 'test-${DateTime.now().millisecondsSinceEpoch}',
-      adapterId: watch.recommendedAdapterId,
-      adapterLabel:
-          _syncCoordinator.adapterById(watch.recommendedAdapterId).label,
-      layerLabel: _syncCoordinator
-                  .adapterById(watch.recommendedAdapterId)
-                  .layer ==
-              ConnectorLayer.healthLayer
-          ? 'L1 · Health layer'
-          : _syncCoordinator.adapterById(watch.recommendedAdapterId).layer ==
-                  ConnectorLayer.vendorSdk
-              ? 'L2 · Vendor SDK'
-              : 'L3 · Internal companion',
-      watchModel: watch.title,
-      firmwareVersion: watch.firmware,
-      isConnected: true,
-      batteryPct: 95,
-      statusText: 'Тестовое устройство добавлено вручную для debug-сборки.',
-      platform: currentPlatform == DebugPlatform.ios ? 'ios' : 'android',
-      companionApp: watch.companionApp,
-      bluetoothName: watch.bluetoothName,
-      addedAtIso: nowIso,
-      lastSyncAtIso: null,
-      isTestDevice: true,
-    );
-    _applyConnectedDevice(binding);
-    _runtimeStore = await _runtimeStoreService.logEvent(
-      code: 'debug_device_added',
-      message: 'Добавлено тестовое устройство ${binding.watchModel}.',
-    );
-    _commit('Тестовое устройство добавлено в runtime только для debug.');
-  }
-
-  Future<void> addScannedDevice(DiscoveredDevice device) async {
-    final known = _deviceLab.watchByModel(device.name);
-    final adapterId = known?.recommendedAdapterId ?? 'vendor_sdk';
-    final adapter = _syncCoordinator.adapterById(adapterId);
-    final nowIso = DateTime.now().toUtc().toIso8601String();
-    final existing =
-        connectedDevices.where((item) => item.deviceId == device.deviceId);
-    final previous = existing.isEmpty ? null : existing.first;
-
-    final binding = DeviceBinding(
-      deviceId: device.deviceId,
-      adapterId: adapterId,
-      adapterLabel: adapter.label,
-      layerLabel: switch (adapter.layer) {
-        ConnectorLayer.healthLayer => 'L1 · Health layer',
-        ConnectorLayer.vendorSdk => 'L2 · Vendor SDK',
-        ConnectorLayer.internalCompanion => 'L3 · Internal companion',
-      },
-      watchModel:
-          device.name.trim().isEmpty ? device.address : device.name.trim(),
-      firmwareVersion: known?.firmware ?? previous?.firmwareVersion ?? '',
-      isConnected: device.isConnected || previous?.isConnected == true,
-      batteryPct: previous?.batteryPct ?? 0,
-      statusText:
-          _statusTextForDiscoveredDevice(device, currentBinding: previous),
-      platform: device.platform,
-      companionApp: known?.companionApp ?? previous?.companionApp ?? '',
-      bluetoothName: device.name,
-      addedAtIso: previous?.addedAtIso ?? nowIso,
-      lastSyncAtIso: previous?.lastSyncAtIso,
-      isTestDevice: false,
-      lastBleSessionAtIso: previous?.lastBleSessionAtIso,
-      gattServices: previous?.gattServices ?? const <DeviceGattService>[],
-    );
-
-    _applyConnectedDevice(binding);
-    _runtimeStore =
-        await _runtimeStoreService.registerBinding(binding: binding);
-    _runtimeStore = await _runtimeStoreService.logEvent(
-      code: 'scanned_device_added',
-      message:
-          'В runtime добавлено реальное устройство ${binding.watchModel} (${device.address}).',
-    );
-    _commit('Реальное устройство ${binding.watchModel} добавлено.');
-  }
-
-  Future<DevicePairResult> pairDiscoveredDevice(DiscoveredDevice device) async {
-    final result = await _deviceScanService.pairBleDevice(device.address);
-    final eventMessage = switch (result.status) {
-      DevicePairStatus.paired =>
-        'Pairing завершён для ${device.displayName} (${device.address}).',
-      DevicePairStatus.alreadyBonded =>
-        'Устройство ${device.displayName} уже было спарено с телефоном.',
-      DevicePairStatus.failed =>
-        'Pairing завершился неудачно для ${device.displayName}.',
-      DevicePairStatus.timeout =>
-        'Pairing для ${device.displayName} не завершился за отведённое время.',
-      DevicePairStatus.permissionsRequired =>
-        'Android не дал BLE-разрешения для pairing ${device.displayName}.',
-      DevicePairStatus.bluetoothDisabled =>
-        'Pairing остановлен: Bluetooth выключен.',
-      DevicePairStatus.unsupported => result.message,
-      DevicePairStatus.error => result.message,
-    };
-
-    _runtimeStore = await _runtimeStoreService.logEvent(
-      code: 'device_pair',
-      message: eventMessage,
-    );
-
-    final pairedDevice = result.device ?? device;
-    if (result.isSuccess) {
-      await addScannedDevice(pairedDevice);
-      return result;
-    }
-
-    setFlash(
-      FlashMessage(
-        tone: result.status == DevicePairStatus.error ||
-                result.status == DevicePairStatus.failed ||
-                result.status == DevicePairStatus.timeout
-            ? FlashTone.danger
-            : FlashTone.info,
-        text: result.message,
-      ),
-    );
-    notifyListeners();
-    return result;
-  }
-
-  Future<void> refreshActiveDeviceRuntimeState() async {
-    final current = activeDevice;
-    if (current == null ||
-        current.isTestDevice ||
-        current.deviceId.trim().isEmpty) {
-      return;
-    }
-
-    final probe = await _deviceScanService.probeBleDevice(current.deviceId);
-    if (probe == null) {
-      _commit(
-        'Не удалось получить состояние Bluetooth для ${current.watchModel}.',
-        tone: FlashTone.danger,
-      );
-      return;
-    }
-
-    final nextBinding = current.copyWith(
-      isConnected: probe.isConnected,
-      bluetoothName:
-          probe.name.trim().isEmpty ? current.bluetoothName : probe.name.trim(),
-      statusText:
-          _statusTextForDiscoveredDevice(probe, currentBinding: current),
-    );
-
-    _applyConnectedDevice(nextBinding);
-    _runtimeStore = await _runtimeStoreService.logEvent(
-      code: 'device_runtime_probe',
-      message:
-          'Проверено состояние ${nextBinding.watchModel}: ${nextBinding.statusText}',
-    );
-    _commit('Статус устройства ${nextBinding.watchModel} обновлён.');
-  }
-
-  Future<void> pairActiveDevice() async {
-    final current = activeDevice;
-    if (current == null ||
-        current.isTestDevice ||
-        current.deviceId.trim().isEmpty) {
-      return;
-    }
-
-    final result = await _deviceScanService.pairBleDevice(current.deviceId);
-    _runtimeStore = await _runtimeStoreService.logEvent(
-      code: 'device_pair_active',
-      message: result.message,
-    );
-
-    final pairedDevice = result.device;
-    if (pairedDevice != null) {
-      final nextBinding = current.copyWith(
-        isConnected: pairedDevice.isConnected,
-        bluetoothName: pairedDevice.name.trim().isEmpty
-            ? current.bluetoothName
-            : pairedDevice.name.trim(),
-        statusText: _statusTextForDiscoveredDevice(pairedDevice,
-            currentBinding: current),
-      );
-      _applyConnectedDevice(nextBinding);
-    }
-
-    if (result.isSuccess) {
-      _commit(result.message);
-      return;
-    }
-
-    setFlash(
-      FlashMessage(
-        tone: result.status == DevicePairStatus.error ||
-                result.status == DevicePairStatus.failed ||
-                result.status == DevicePairStatus.timeout
-            ? FlashTone.danger
-            : FlashTone.info,
-        text: result.message,
-      ),
-    );
-    notifyListeners();
-  }
-
-  Future<void> openActiveBleSession() async {
-    final current = activeDevice;
-    if (current == null ||
-        current.isTestDevice ||
-        current.deviceId.trim().isEmpty) {
-      return;
-    }
-
-    final result = await _deviceScanService.openBleSession(current.deviceId);
-    final eventMessage = result.isSuccess
-        ? 'BLE-сессия для ${current.watchModel}: ${result.serviceCount} services, ${result.characteristicCount} characteristics.'
-        : result.message;
-
-    _runtimeStore = await _runtimeStoreService.logEvent(
-      code: 'device_ble_session',
-      message: eventMessage,
-    );
-
-    if (result.isSuccess) {
-      final probedDevice = result.device;
-      final nextBinding = current.copyWith(
-        isConnected: probedDevice?.isConnected ?? current.isConnected,
-        bluetoothName: (probedDevice?.name.trim().isNotEmpty ?? false)
-            ? probedDevice!.name.trim()
-            : current.bluetoothName,
-        statusText: _statusTextForSession(current.watchModel, result),
-        lastBleSessionAtIso: DateTime.now().toUtc().toIso8601String(),
-        gattServices: result.services
-            .map(_mapGattServiceInfoToBinding)
-            .toList(growable: false),
-      );
-      _applyConnectedDevice(nextBinding);
-      _commit(
-        'BLE-сессия завершена: найдено ${result.serviceCount} services и ${result.characteristicCount} characteristics.',
-      );
-      return;
-    }
-
-    setFlash(
-      FlashMessage(
-        tone: result.status == DeviceSessionStatus.error ||
-                result.status == DeviceSessionStatus.failed ||
-                result.status == DeviceSessionStatus.timeout
-            ? FlashTone.danger
-            : FlashTone.info,
-        text: result.message,
-      ),
-    );
-    notifyListeners();
-  }
-
-  Future<void> connectSelectedAdapter() async {
-    final watchModel = prefsState.controlForm.watchModel.trim();
-    if (watchModel.isEmpty) {
-      _commit(
-        'Сначала укажите модель часов или добавьте устройство через окно подключения.',
-        tone: FlashTone.danger,
-      );
-      return;
-    }
-
-    final adapter = _syncCoordinator.adapterById(
-      deviceRuntime.selectedAdapterId,
-    );
-    if (!adapter.productionReady) {
-      _commit(
-        'Реальный коннектор для "${adapter.label}" ещё не подключён. Пока можно только запустить scan и ждать native-интеграцию. Тестовое устройство доступно только из debug-окна добавления.',
-        tone: FlashTone.danger,
-      );
-      return;
-    }
-
-    final missing = blockingPermissions;
-    if (missing.isNotEmpty) {
-      final labels = missing.map((item) => item.definition.title).join(', ');
-      _commit(
-        'Нет обязательных разрешений: $labels. Пока не дадите доступ, добавить устройство нельзя.',
-        tone: FlashTone.danger,
-      );
-      return;
-    }
-    try {
-      final binding = await _syncCoordinator.connect(
-        adapterId: deviceRuntime.selectedAdapterId,
-        controlForm: prefsState.controlForm,
-      );
-      final normalizedBinding = _normalizeConnectedBinding(binding);
-      _applyConnectedDevice(normalizedBinding);
-      _runtimeStore = await _runtimeStoreService.registerBinding(
-        binding: normalizedBinding,
-      );
-      _commit('Устройство подключено через ${normalizedBinding.adapterLabel}.');
-    } on StateError catch (error) {
-      _commit(
-        error.message,
-        tone: FlashTone.danger,
-      );
-    }
-  }
-
-  Future<DeviceScanResult> startDeviceScan() async {
-    final result = await _deviceScanService.scanNearbyDevices();
-    final eventMessage = switch (result.status) {
-      DeviceScanStatus.ok => result.devices.isEmpty
-          ? 'Сканирование завершено: реальные устройства рядом не найдены.'
-          : 'Сканирование завершено: найдено ${result.devices.length} реальных устройств.',
-      DeviceScanStatus.permissionsRequired =>
-        'Сканирование остановлено: не даны системные BLE-разрешения.',
-      DeviceScanStatus.bluetoothDisabled =>
-        'Сканирование остановлено: Bluetooth выключен на телефоне.',
-      DeviceScanStatus.unsupported => result.message,
-      DeviceScanStatus.error => result.message,
-    };
-
-    _runtimeStore = await _runtimeStoreService.logEvent(
-      code: 'device_scan',
-      message: eventMessage,
-    );
-
-    setFlash(
-      FlashMessage(
-        tone: result.status == DeviceScanStatus.ok
-            ? FlashTone.success
-            : FlashTone.info,
-        text: result.message,
-      ),
-    );
-    notifyListeners();
-    return result;
-  }
-
-  Future<void> openBluetoothSettings() async {
-    final opened = await _deviceScanService.openBluetoothSettings();
-    if (!opened) {
-      _commit(
-        'Не удалось открыть системные настройки Bluetooth.',
-        tone: FlashTone.danger,
-      );
-      return;
-    }
-
-    _runtimeStore = await _runtimeStoreService.logEvent(
-      code: 'bluetooth_settings_opened',
-      message: 'Открыты системные настройки Bluetooth.',
-    );
-    notifyListeners();
-  }
-
   List<int> pulseSeriesForSelectedWard({int fallbackLimit = 7}) {
-    final wardId = selectedWard.id;
+    final wardId = currentWardStorageId;
     final deviceId = activeDevice?.deviceId ?? '';
     final points = _recentVitalRecords
         .where(
@@ -720,6 +716,9 @@ class AppController extends ChangeNotifier {
         .reversed
         .toList(growable: false);
     if (points.isEmpty) {
+      if (!isDemoModeEnabled) {
+        return const <int>[];
+      }
       return selectedWard.pulseHistory
           .take(fallbackLimit)
           .toList(growable: false);
@@ -727,569 +726,68 @@ class AppController extends ChangeNotifier {
     return points;
   }
 
-  Future<void> captureCurrentLocation() async {
-    final active = activeDevice;
-    final result = await _locationCaptureService.captureCurrentPosition(
-      prefsState.settings,
-    );
+  void _restartGpsPolicyLoop() =>
+      AppControllerRuntime(this).restartGpsPolicyLoopImpl();
 
-    _syncLocationPermissionGrants(
-      granted: result.permissionGranted,
-      backgroundGranted: result.backgroundGranted,
-    );
+  Future<void> _refreshLocalDatabaseState() =>
+      AppControllerRuntime(this).refreshLocalDatabaseStateImpl();
 
-    _runtimeStore = await _runtimeStoreService.logEvent(
-      code: 'gps_capture',
-      message: result.message,
-    );
-
-    if (!result.isSuccess || result.point == null) {
-      setFlash(
-        FlashMessage(
-          tone: result.status == LocationCaptureStatus.error ||
-                  result.status == LocationCaptureStatus.permissionDeniedForever
-              ? FlashTone.danger
-              : FlashTone.info,
-          text: result.message,
-        ),
-      );
-      notifyListeners();
-      return;
-    }
-
-    final point = result.point!;
-    final record = DeviceLocationRecord(
-      id: 'loc-${DateTime.now().microsecondsSinceEpoch}',
-      wardId: selectedWard.id,
-      deviceId: active?.deviceId ?? 'phone-only',
-      sourceAdapterId: active?.adapterId ?? 'gps_only',
-      measuredAtIso: point.measuredAtIso,
-      receivedAtIso: DateTime.now().toUtc().toIso8601String(),
-      latitude: point.latitude,
-      longitude: point.longitude,
-      accuracyM: point.accuracyM,
-      provider: point.provider,
-      uploadState: 'queued',
-    );
-    await _localDatabaseService.insertLocation(record);
-    await _refreshLocalDatabaseState();
-
-    _replaceWard(
-      selectedWard.copyWith(
-        locationLabel: point.coordinateLabel,
-        locationAge: 'только что',
-        note: result.message,
-      ),
-    );
-    _commit(result.message);
-  }
-
-  Future<void> refreshSelectedWard() async {
-    if (_isSyncingWard) {
-      return;
-    }
-
-    final currentBinding = activeDevice;
-    if (currentBinding == null) {
-      _commit(
-        'Сначала добавьте и активируйте устройство.',
-        tone: FlashTone.danger,
-      );
-      return;
-    }
-
-    final adapter = _syncCoordinator.adapterById(currentBinding.adapterId);
-    if (!currentBinding.isTestDevice && !adapter.productionReady) {
-      _commit(
-        'Для "${currentBinding.watchModel}" реальный sync-коннектор ещё не подключён. Пока доступны только подсказки и runtime-подготовка.',
-        tone: FlashTone.danger,
-      );
-      return;
-    }
-
-    _setWardSyncState(
-      syncing: true,
-      progress: 0.08,
-      status: 'Проверяем канал и состояние часов...',
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 140));
-    _setWardSyncState(
-      syncing: true,
-      progress: 0.32,
-      status: 'Считываем последние витальные показатели...',
-    );
-
-    final resultFuture = _syncCoordinator.syncWard(
-      adapterId: currentBinding.adapterId,
-      ward: selectedWard,
-      currentBinding: currentBinding,
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 120));
-    _setWardSyncState(
-      syncing: true,
-      progress: 0.68,
-      status: 'Передаём snapshot в локальный state и на server...',
-    );
-    final result = await resultFuture;
-    final nextBinding = currentBinding.copyWith(
-      batteryPct: result.ward.batteryPct,
-      lastSyncAtIso: DateTime.now().toUtc().toIso8601String(),
-    );
-    _applyConnectedDevice(nextBinding, shouldNotify: false);
-    _runtimeStore = await _runtimeStoreService.queueWardSnapshot(
-      ward: result.ward,
-      binding: nextBinding,
-    );
-    final vitalRecord = DeviceVitalRecord(
-      id: 'vital-${DateTime.now().microsecondsSinceEpoch}',
-      wardId: result.ward.id,
-      deviceId: nextBinding.deviceId,
-      sourceAdapterId: nextBinding.adapterId,
-      measuredAtIso: DateTime.now().toUtc().toIso8601String(),
-      receivedAtIso: DateTime.now().toUtc().toIso8601String(),
-      pulse: result.ward.lastPulse,
-      spo2: result.ward.spo2,
-      batteryPct: result.ward.batteryPct,
-      uploadState: 'queued',
-    );
-    await _localDatabaseService.insertVital(vitalRecord);
-    await _refreshLocalDatabaseState();
-    _replaceWard(result.ward);
-    _serverRuntime = ServerRuntimeState(
-      ready: true,
-      statusLine: result.serverStatus.statusLine,
-      lastBootLabel: _serverRuntime.lastBootLabel,
-    );
-    _runtimeStore = await _runtimeStoreService.markUploadAck(
-      message: 'Server подтвердил приём snapshot для ${result.ward.name}.',
-    );
-    _setWardSyncState(
-      syncing: true,
-      progress: 1,
-      status: 'Последнее обновление: ${result.ward.syncAge}.',
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 180));
-    _setWardSyncState(
-      syncing: false,
-      progress: 1,
-      status: 'Последнее обновление: ${result.ward.syncAge}.',
-    );
-    _commit('Синхронизация завершена.');
-  }
-
-  Future<void> triggerSos() async {
-    final ward = selectedWard;
-    final alert = WardAlert(
-      id: 'alert-sos-${DateTime.now().millisecondsSinceEpoch}',
-      title: 'SOS сигнал отправлен',
-      message:
-          'Сформирован тревожный пакет: ${ward.lastPulse} bpm, battery ${ward.batteryPct}%, ${ward.locationLabel}.',
-      severity: AlertSeverity.critical,
-      status: AlertState.newAlert,
-      triggeredAt: 'сейчас',
-    );
-
-    final updatedWard = ward.copyWith(
-      online: true,
-      syncAge: 'только что',
-      locationAge: 'только что',
-      alerts: <WardAlert>[alert, ...ward.alerts],
-    );
-    _replaceWard(updatedWard);
-    final result = await _syncCoordinator.sendSos(
-      ward: updatedWard,
-      currentBinding: deviceRuntime.deviceBinding,
-    );
-    _runtimeStore = await _runtimeStoreService.logEvent(
-      code: 'sos_sent',
-      message: 'Тревожный пакет отправлен для ${updatedWard.name}.',
-    );
-    _serverRuntime = ServerRuntimeState(
-      ready: true,
-      statusLine: result.statusLine,
-      lastBootLabel: _serverRuntime.lastBootLabel,
-    );
-    _commit('SOS отправлен доверенным лицам и на сервер.',
-        tone: FlashTone.danger);
-  }
-
-  void acknowledgeAlert([String? alertId]) {
-    final ward = selectedWard;
-    final alerts = <WardAlert>[];
-    for (var i = 0; i < ward.alerts.length; i += 1) {
-      final current = ward.alerts[i];
-      if ((alertId != null && current.id == alertId) ||
-          (alertId == null && i == 0)) {
-        alerts.add(current.copyWith(status: AlertState.acked));
-      } else {
-        alerts.add(current);
-      }
-    }
-    _replaceWard(ward.copyWith(alerts: alerts));
-    _commit('Тревога подтверждена.');
-  }
-
-  void addDemoWard() {
-    final nextId = 'ward-${DateTime.now().millisecondsSinceEpoch}';
-    final nextWard = Ward(
-      id: nextId,
-      name: 'Соколова Анна Сергеевна',
-      age: 11,
-      relation: 'дочь',
-      locationLabel: 'Школа № 57',
-      locationAge: '4 мин назад',
-      online: true,
-      lastPulse: 88,
-      spo2: 98,
-      batteryPct: 71,
-      syncAge: '34 сек назад',
-      note: 'Новая тестовая связь добавлена в список.',
-      diagnosis: 'Без специальных показаний',
-      medicines: 'Нет постоянного приёма',
-      allergies: 'Орехи',
-      doctor: 'Педиатр Орлова',
-      doctorPhone: '+7 999 222-11-44',
-      emergencyNote: 'При тревоге сначала уведомить родителя.',
-      permissions:
-          const WardPermissions(vitals: true, location: true, alerts: true),
-      pulseHistory: const <int>[86, 88, 87, 89, 88, 87, 88],
-      alerts: const <WardAlert>[],
-    );
-    _snapshot = _snapshot.copyWith(
-      uiSummary: uiSummary.copyWith(
-        wards: <Ward>[nextWard, ...uiSummary.wards],
-        selectedWardId: nextId,
-      ),
-    );
-    _commit('Тестовый профиль добавлен.');
-  }
-
-  void toggleWardPermission(String permissionKey) {
-    final ward = selectedWard;
-    final permissions = ward.permissions;
-    final nextPermissions = switch (permissionKey) {
-      'vitals' => permissions.copyWith(vitals: !permissions.vitals),
-      'location' => permissions.copyWith(location: !permissions.location),
-      'alerts' => permissions.copyWith(alerts: !permissions.alerts),
-      _ => permissions,
-    };
-    _replaceWard(ward.copyWith(permissions: nextPermissions));
-    _commit('Права доступа обновлены.');
-  }
-
-  Future<void> simulateServerRestore() async {
-    _serverRuntime = await _serverService.boot();
-    _runtimeStore = await _runtimeStoreService.logEvent(
-      code: 'server_restore',
-      message: 'Служебный server listener перезапущен вручную.',
-    );
-    notifyListeners();
-  }
-
-  Future<void> clearRuntimeQueueTrail() async {
-    _runtimeStore = await _runtimeStoreService.clearDebugTrail();
-    setFlash(
-      const FlashMessage(
-        tone: FlashTone.success,
-        text: 'Локальная runtime-очередь и runtime trail очищены.',
-      ),
-    );
-    notifyListeners();
-  }
-
-  void nudgeSelectedWard() {
-    final ward = selectedWard;
-    final random = Random();
-    final nextPulse = max(60, ward.lastPulse + (random.nextBool() ? 2 : -2));
-    _replaceWard(
-      ward.copyWith(
-        lastPulse: nextPulse,
-        syncAge: 'сейчас',
-        locationAge: '1 мин назад',
-        batteryPct: max(12, ward.batteryPct - 1),
-        pulseHistory: <int>[...ward.pulseHistory.skip(1), nextPulse],
-      ),
-    );
-    _commit('Локальный preview обновлён.');
-  }
-
-  List<String> _requiredPermissionIdsForCurrentFlow() {
-    final platform = currentPlatform;
-    final adapterId = deviceRuntime.selectedAdapterId;
-    if (platform == DebugPlatform.ios) {
-      return switch (adapterId) {
-        'health_layer' => <String>[
-            'ios.notifications',
-            'ios.healthkit',
-            'ios.background_refresh',
-          ],
-        'vendor_sdk' => <String>[
-            'ios.notifications',
-            'ios.bluetooth',
-            'ios.background_refresh',
-          ],
-        _ => <String>[
-            'ios.notifications',
-            'ios.bluetooth',
-          ],
-      };
-    }
-
-    return switch (adapterId) {
-      'health_layer' => <String>[
-          'android.notifications',
-          'android.health_connect',
-        ],
-      'vendor_sdk' => <String>[
-          'android.notifications',
-          'android.bluetooth',
-          'android.location',
-        ],
-      _ => <String>[
-          'android.notifications',
-          'android.bluetooth',
-          'android.location',
-        ],
-    };
-  }
-
-  String _fallbackFreshnessTarget() {
-    return switch (deviceRuntime.selectedAdapterId) {
-      'health_layer' =>
-        'Нормальная свежесть: системный health-слой обновляет summary пакетно. Если данные старые, открой companion app и затем запроси sync.',
-      'vendor_sdk' =>
-        'Нормальная свежесть: vendor/BLE слой должен подтягивать новые данные после foreground-сессии и ручного refresh.',
-      _ =>
-        'Research-слой не считается основным. Для боевого режима ориентируйся на Health Layer или Vendor SDK.',
-    };
-  }
-
-  List<String> _fallbackSyncSteps() {
-    final companion = activeDevice?.companionApp;
-    final companionLine = companion == null || companion.isEmpty
-        ? 'Открыть companion app устройства и проверить, что часы действительно подключены.'
-        : 'Открыть $companion и дождаться, пока часы будут показаны как connected.';
-    return <String>[
-      'Проверить Bluetooth, системные разрешения и то, что телефон видит часы рядом.',
-      companionLine,
-      'Если нужен новый пульс или свежий пакет, открыть соответствующий экран на часах и выполнить ручное измерение.',
-      'Вернуться в приложение и нажать "Запросить sync сейчас".',
-    ];
-  }
-
-  List<String> _fallbackTroubleshooting() {
-    return <String>[
-      'Если данных нет, сначала открой companion app вручную и не полагайся только на фон.',
-      'Проверь обязательные разрешения для текущего адаптера.',
-      'Если часы давно не обновлялись, переподключи устройство и заново запусти первую синхронизацию.',
-    ];
-  }
-
-  List<String> _fallbackFreshnessChecks() {
-    return <String>[
-      'Меняется время последней синхронизации.',
-      'Меняются battery, pulse, шаги или другие summary-поля.',
-      'В runtime store появляется новый queue/ack trail.',
-    ];
-  }
-
-  String _statusTextForDiscoveredDevice(
-    DiscoveredDevice device, {
-    DeviceBinding? currentBinding,
-  }) {
-    final hasInventory = currentBinding?.hasGattInventory ?? false;
-    if (device.isConnected) {
-      return hasInventory
-          ? 'Часы подключены к телефону по Bluetooth. GATT inventory уже снят, можно переходить к живому bridge/sync.'
-          : 'Часы подключены к телефону по Bluetooth. Ждём рабочий pairing-bridge и первый живой sync.';
-    }
-    if (device.isBonded) {
-      return hasInventory
-          ? 'Часы уже спарены с телефоном. Последний GATT inventory сохранён, но активного соединения сейчас нет.'
-          : 'Часы уже спарены с телефоном, но сейчас нет активного соединения.';
-    }
-    return hasInventory
-        ? 'Устройство ранее прошло BLE-сессию, но сейчас не в активном соединении. Для нового inventory или sync повтори подключение.'
-        : 'Обнаружено реальным BLE-сканом. Ждёт pairing и первого живого sync.';
-  }
-
-  String _statusTextForSession(
-    String watchModel,
-    DeviceSessionResult result,
-  ) {
-    if (!result.isSuccess) {
-      return result.message;
-    }
-
-    final profile = _deviceLab.watchByModel(watchModel);
-    final companionHint = profile?.companionApp.trim().isNotEmpty == true
-        ? ' Дальше можно сопоставлять GATT со схемой ${profile!.companionApp}.'
-        : '';
-    return 'BLE-сессия завершена. Снят GATT inventory: ${result.serviceCount} services, ${result.characteristicCount} characteristics.$companionHint';
-  }
-
-  Future<void> _refreshLocalDatabaseState() async {
-    final wardId = selectedWard.id;
-    final deviceId = activeDevice?.deviceId;
-    _localDatabaseSummary = await _localDatabaseService.loadSummary(
-      wardId: wardId,
-      deviceId: deviceId,
-    );
-    _recentVitalRecords = await _localDatabaseService.loadRecentVitals(
-      wardId: wardId,
-      deviceId: deviceId,
-      limit: 24,
-    );
-    _recentLocationRecords = await _localDatabaseService.loadRecentLocations(
-      wardId: wardId,
-      deviceId: deviceId,
-      limit: 24,
-    );
-  }
-
-  void _syncLocationPermissionGrants({
-    required bool granted,
-    required bool backgroundGranted,
-  }) {
-    final next = <String, bool>{
-      ..._deviceLab.defaultPermissionGrants,
-      ...deviceRuntime.permissionGrants,
-    };
-    next['android.location'] = granted;
-    next['android.background_location'] = backgroundGranted;
-    _snapshot = _snapshot.copyWith(
-      deviceRuntime: deviceRuntime.copyWith(permissionGrants: next),
-    );
-  }
-
-  DeviceBinding _normalizeConnectedBinding(
-    DeviceBinding binding, {
-    bool isTestDevice = false,
-  }) {
-    final known = _deviceLab.watchByModel(binding.watchModel);
-    final current = activeDevice;
-    final nowIso = DateTime.now().toUtc().toIso8601String();
-    final deviceId = current?.deviceId.isNotEmpty == true
-        ? current!.deviceId
-        : 'dev-${DateTime.now().millisecondsSinceEpoch}';
-
-    return binding.copyWith(
-      deviceId: binding.deviceId.isNotEmpty ? binding.deviceId : deviceId,
-      watchModel: binding.watchModel.isNotEmpty
-          ? binding.watchModel
-          : prefsState.controlForm.watchModel,
-      platform: binding.platform.isNotEmpty
-          ? binding.platform
-          : currentPlatform == DebugPlatform.ios
-              ? 'ios'
-              : 'android',
-      companionApp: binding.companionApp.isNotEmpty
-          ? binding.companionApp
-          : known?.companionApp ?? '',
-      bluetoothName: binding.bluetoothName.isNotEmpty
-          ? binding.bluetoothName
-          : known?.bluetoothName ?? '',
-      firmwareVersion: binding.firmwareVersion.isNotEmpty
-          ? binding.firmwareVersion
-          : known?.firmware ?? '',
-      addedAtIso: binding.addedAtIso.isNotEmpty
-          ? binding.addedAtIso
-          : current?.addedAtIso ?? nowIso,
-      lastSyncAtIso: binding.lastSyncAtIso ?? current?.lastSyncAtIso,
-      lastBleSessionAtIso:
-          binding.lastBleSessionAtIso ?? current?.lastBleSessionAtIso,
-      gattServices: binding.gattServices.isNotEmpty
-          ? binding.gattServices
-          : current?.gattServices ?? const <DeviceGattService>[],
-      isTestDevice: isTestDevice || binding.isTestDevice,
-    );
-  }
-
-  DeviceGattService _mapGattServiceInfoToBinding(BleGattServiceInfo service) {
-    return DeviceGattService(
-      uuid: service.uuid,
-      isPrimary: service.isPrimary,
-      characteristics: service.characteristics
-          .map(
-            (characteristic) => DeviceGattCharacteristic(
-              uuid: characteristic.uuid,
-              propertiesLabel: characteristic.propertiesLabel,
-            ),
-          )
-          .toList(growable: false),
-    );
-  }
+  List<String> _requiredPermissionIdsForCurrentFlow() =>
+      AppControllerRuntime(this).requiredPermissionIdsForCurrentFlowImpl();
 
   void _applyConnectedDevice(
     DeviceBinding binding, {
     bool shouldNotify = true,
-  }) {
-    final updatedDevices = <DeviceBinding>[];
-    var replaced = false;
-    for (final device in connectedDevices) {
-      if (device.deviceId == binding.deviceId) {
-        updatedDevices.add(binding);
-        replaced = true;
-      } else {
-        updatedDevices.add(device);
-      }
-    }
-    if (!replaced) {
-      updatedDevices.insert(0, binding);
-    }
+  }) =>
+      AppControllerRuntime(this).applyConnectedDeviceImpl(
+        binding,
+        shouldNotify: shouldNotify,
+      );
 
-    _snapshot = _snapshot.copyWith(
-      deviceRuntime: deviceRuntime.copyWith(
-        connectedDevices: updatedDevices,
-        activeDeviceId: binding.deviceId,
-        deviceBinding: binding,
-        selectedAdapterId: binding.adapterId,
-      ),
-      prefsState: prefsState.copyWith(
-        controlForm: prefsState.controlForm.copyWith(
-          watchModel: binding.watchModel,
-          sourceType: binding.adapterId,
-        ),
-      ),
-    );
-    if (shouldNotify) {
-      notifyListeners();
-    }
-    unawaited(_refreshLocalDatabaseState());
-    unawaited(_persist());
-  }
-
-  void _replaceWard(Ward nextWard) {
-    final wards = uiSummary.wards
-        .map((item) => item.id == nextWard.id ? nextWard : item)
-        .toList();
-    _snapshot = _snapshot.copyWith(
-      uiSummary: uiSummary.copyWith(wards: wards),
-    );
-  }
+  void _replaceWard(Ward nextWard) =>
+      AppControllerRuntime(this).replaceWardImpl(nextWard);
 
   void _setWardSyncState({
     required bool syncing,
     required double progress,
     required String status,
-  }) {
-    _isSyncingWard = syncing;
-    _wardSyncProgress = progress;
-    _wardSyncStatus = status;
-    notifyListeners();
-  }
+  }) =>
+      AppControllerRuntime(this).setWardSyncStateImpl(
+        syncing: syncing,
+        progress: progress,
+        status: status,
+      );
 
-  void _commit(String message, {FlashTone tone = FlashTone.success}) {
-    setFlash(FlashMessage(tone: tone, text: message));
-    notifyListeners();
-    unawaited(_persist());
-  }
-
-  Future<void> _persist() => _localCache.saveSnapshot(_snapshot);
+  void _commit(String message, {FlashTone tone = FlashTone.success}) =>
+      AppControllerRuntime(this).commitStateImpl(message, tone: tone);
 
   @override
   void dispose() {
     _flashTimer?.cancel();
+    _gpsPolicyService.stop();
     super.dispose();
   }
+}
+
+enum RuntimeTimelineKind { vital, location, device }
+
+class RuntimeTimelineEntry {
+  const RuntimeTimelineEntry({
+    required this.kind,
+    required this.title,
+    required this.subtitle,
+    required this.measuredAtIso,
+    required this.receivedAtIso,
+    this.qualityLabel,
+  });
+
+  final RuntimeTimelineKind kind;
+  final String title;
+  final String subtitle;
+  final String measuredAtIso;
+  final String receivedAtIso;
+  final String? qualityLabel;
+
+  String get sortIso =>
+      receivedAtIso.isNotEmpty ? receivedAtIso : measuredAtIso;
 }

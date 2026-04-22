@@ -5,6 +5,7 @@ import '../../core/models/runtime_store_state.dart';
 import '../../core/state/app_controller.dart';
 import '../base/base_screen.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/permission_center_sheet.dart';
 import '../widgets/permission_gate_panel.dart';
 import 'app_routes.dart';
 
@@ -24,7 +25,7 @@ class ConnectScreen extends BaseScreen {
 
   @override
   String get subtitle =>
-      'Здесь выбирается активный слой подключения, заполняется модель часов и запускается реальное подключение устройства.';
+      'Здесь заполняется профиль носителя, проверяются разрешения и запускается реальный scan/add flow для часов.';
 
   @override
   String get kicker => 'устройство';
@@ -34,18 +35,21 @@ class ConnectScreen extends BaseScreen {
 
   @override
   Widget buildBody(BuildContext context, AppController controller) {
-    final form = controller.snapshot.controlForm;
-    final selectedAdapter = controller.snapshot.selectedAdapterId;
+    final form = controller.controlForm;
     final binding = controller.activeDevice;
     final hasRuntimeData = controller.hasRuntimeDataFor(binding);
     final permissions = controller.currentFlowPermissions;
+    final connectionLabel = controller.activeDeviceConnectionLabel;
 
     return Column(
       children: <Widget>[
         PermissionGatePanel(
           platformLabel: controller.currentPlatformLabel,
           permissions: permissions,
-          onToggle: controller.togglePermissionGrant,
+          onOpenCenter: () => openPermissionCenter(
+            context: context,
+            controller: controller,
+          ),
         ),
         const SizedBox(height: AppTokens.space14),
         appPanel(
@@ -86,28 +90,6 @@ class ConnectScreen extends BaseScreen {
                 onPressed: () => onNavigate(AppRoutes.devicesLab),
               ),
               const SizedBox(height: AppTokens.space12),
-              appSelectField(
-                label: 'Источник данных',
-                value: form.sourceType,
-                onChanged: (value) => controller.updateControlForm(
-                  form.copyWith(sourceType: value ?? form.sourceType),
-                ),
-                items: const <DropdownMenuItem<String>>[
-                  DropdownMenuItem(
-                    value: 'health_layer',
-                    child: Text('Health layer'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'vendor_sdk',
-                    child: Text('Vendor SDK / BLE'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'internal_app',
-                    child: Text('Internal app bridge'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppTokens.space12),
               appTextField(
                 label: 'Экстренный контакт',
                 initialValue: form.emergencyContact,
@@ -135,77 +117,39 @@ class ConnectScreen extends BaseScreen {
         const SizedBox(height: AppTokens.space14),
         appPanel(
           context: context,
-          eyebrow: 'слои подключения',
-          title: 'Выбор активного коннектора',
+          eyebrow: 'боевой источник',
+          title: 'Как сейчас работает подключение',
           body:
-              'Третий слой остаётся research-only. В боевом flow ориентируемся на реальные устройства и текущий adapter policy.',
+              'Основной продуктовый путь сейчас идёт через реальные Android collectors: L1 system sensor и L2 BLE работают вместе, L3 не показываем как боевой сценарий.',
           child: Column(
-            children: controller.adapters.map((adapter) {
-              final active = adapter.id == selectedAdapter;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: AppTokens.space12),
-                child: Material(
-                  color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-                  child: InkWell(
-                    onTap: () => controller.selectAdapter(adapter.id),
-                    borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(AppTokens.space16),
-                      decoration: BoxDecoration(
-                        color: active
-                            ? const Color(0x1F3C6660)
-                            : Colors.white.withOpacity(0.72),
-                        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-                        border: Border.all(
-                          color: active ? AppTokens.accent : AppTokens.line,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Row(
-                            children: <Widget>[
-                              Expanded(
-                                child: Text(
-                                  adapter.label,
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: AppTokens.space12),
-                              statusBadge(
-                                label: adapter.debugOnly
-                                    ? 'research'
-                                    : adapter.productionReady
-                                        ? 'ready'
-                                        : 'planned',
-                                tone: adapter.debugOnly
-                                    ? AppBadgeTone.muted
-                                    : adapter.productionReady
-                                        ? AppBadgeTone.online
-                                        : AppBadgeTone.warn,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppTokens.space8),
-                          Text(
-                            adapter.description,
-                            style: const TextStyle(
-                              color: AppTokens.textSoft,
-                              height: 1.45,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Wrap(
+                spacing: AppTokens.space8,
+                runSpacing: AppTokens.space8,
+                children: <Widget>[
+                  statusBadge(
+                    label: 'L2 active',
+                    tone: AppBadgeTone.online,
                   ),
-                ),
-              );
-            }).toList(),
+                  statusBadge(
+                    label: 'L1 active',
+                    tone: AppBadgeTone.online,
+                  ),
+                  statusBadge(
+                    label: 'L3 hidden',
+                    tone: AppBadgeTone.muted,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTokens.space12),
+              appInfoStrip(
+                context: context,
+                title: 'Текущий collector',
+                body: controller.collectorModeLabel,
+                tone: AppPanelTone.soft,
+              ),
+            ],
           ),
         ),
         const SizedBox(height: AppTokens.space14),
@@ -227,6 +171,17 @@ class ConnectScreen extends BaseScreen {
                       'Укажи модель часов, проверь разрешения и нажми "Подключить устройство". Если хочешь посмотреть список уже добавленных устройств, открой экран устройств.',
                   tone: AppPanelTone.soft,
                 ),
+                const SizedBox(height: AppTokens.space12),
+                actionButton(
+                  context: context,
+                  label: controller.isDemoModeEnabled
+                      ? 'Скрыть demo-данные'
+                      : 'Показать demo-данные',
+                  onPressed: controller.isDemoModeEnabled
+                      ? controller.disableDemoMode
+                      : controller.enableDemoMode,
+                  tone: AppActionTone.ghost,
+                ),
               ],
             ),
           )
@@ -235,12 +190,13 @@ class ConnectScreen extends BaseScreen {
             context: context,
             tone:
                 binding.isTestDevice ? AppPanelTone.soft : AppPanelTone.accent,
-            eyebrow: 'подключено',
+            eyebrow: 'реальное устройство',
             title: binding.watchModel,
             body: '${binding.adapterLabel} · ${binding.layerLabel}',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
+                detailRow(label: 'Состояние', value: connectionLabel),
                 detailRow(label: 'Статус', value: binding.statusText),
                 detailRow(
                   label: 'Firmware',
@@ -266,15 +222,22 @@ class ConnectScreen extends BaseScreen {
                 ),
                 detailRow(
                   label: 'Последний sync',
-                  value: formatRuntimeTimestampLabel(binding.lastSyncAtIso),
+                  value: controller.latestSyncedLabel,
+                ),
+                detailRow(
+                  label: 'Измерено',
+                  value: controller.latestMeasuredLabel,
+                ),
+                detailRow(
+                  label: 'Получено',
+                  value: controller.latestReceivedLabel,
                 ),
                 if (!hasRuntimeData) ...<Widget>[
                   const SizedBox(height: AppTokens.space12),
                   appInfoStrip(
                     context: context,
                     title: 'Первого живого sync ещё нет',
-                    body:
-                        'Устройство уже добавлено в runtime, но реальных vitals и истории ещё нет. Следующий этап — рабочий bridge и первый live sync.',
+                    body: controller.staleDataMessage,
                     tone: AppPanelTone.soft,
                   ),
                 ],
@@ -322,10 +285,10 @@ class ConnectScreen extends BaseScreen {
         const SizedBox(height: AppTokens.space14),
         actionButton(
           context: context,
-          label: binding?.isConnected == true
-              ? 'Переподключить устройство'
-              : 'Подключить устройство',
-          onPressed: controller.connectSelectedAdapter,
+          label: binding == null
+              ? 'Открыть окно добавления'
+              : 'Открыть устройства и переподключить',
+          onPressed: () => onNavigate(AppRoutes.devicesLab),
         ),
         const SizedBox(height: AppTokens.space10),
         actionButton(
@@ -349,5 +312,21 @@ class ConnectScreen extends BaseScreen {
         ],
       ],
     );
+  }
+
+  @override
+  ScreenDataMode resolveDataMode(AppController controller) {
+    final activeDevice = controller.activeDevice;
+    if (activeDevice == null) {
+      return controller.isDemoModeEnabled
+          ? ScreenDataMode.demo
+          : ScreenDataMode.real;
+    }
+    if (activeDevice.isTestDevice) {
+      return controller.isDemoModeEnabled
+          ? ScreenDataMode.demo
+          : ScreenDataMode.real;
+    }
+    return ScreenDataMode.real;
   }
 }

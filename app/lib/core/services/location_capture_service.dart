@@ -53,11 +53,49 @@ class LocationCaptureResult {
   bool get isSuccess => status == LocationCaptureStatus.ok && point != null;
 }
 
+class LocationAccessSnapshot {
+  const LocationAccessSnapshot({
+    required this.serviceEnabled,
+    required this.permissionGranted,
+    required this.backgroundGranted,
+    required this.deniedForever,
+  });
+
+  final bool serviceEnabled;
+  final bool permissionGranted;
+  final bool backgroundGranted;
+  final bool deniedForever;
+}
+
 class LocationCaptureService {
   const LocationCaptureService();
 
+  Future<LocationAccessSnapshot> inspectAccess() async {
+    if (kIsWeb) {
+      return const LocationAccessSnapshot(
+        serviceEnabled: false,
+        permissionGranted: false,
+        backgroundGranted: false,
+        deniedForever: false,
+      );
+    }
+
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    final permission = await Geolocator.checkPermission();
+    return LocationAccessSnapshot(
+      serviceEnabled: serviceEnabled,
+      permissionGranted:
+          permission == LocationPermission.always ||
+              permission == LocationPermission.whileInUse,
+      backgroundGranted: permission == LocationPermission.always,
+      deniedForever: permission == LocationPermission.deniedForever,
+    );
+  }
+
   Future<LocationCaptureResult> captureCurrentPosition(
-    AppSettings settings,
+    AppSettings settings, {
+    bool requestPermissionIfNeeded = true,
+  }
   ) async {
     if (kIsWeb) {
       return const LocationCaptureResult(
@@ -87,7 +125,7 @@ class LocationCaptureService {
     }
 
     var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
+    if (permission == LocationPermission.denied && requestPermissionIfNeeded) {
       permission = await Geolocator.requestPermission();
     }
 

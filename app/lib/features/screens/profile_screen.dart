@@ -30,9 +30,9 @@ class ProfileScreen extends BaseScreen {
 
   @override
   Widget buildBody(BuildContext context, AppController controller) {
-    final control = controller.snapshot.controlForm;
-    final trust = controller.snapshot.trustForm;
-    final settings = controller.snapshot.settings;
+    final control = controller.controlForm;
+    final trust = controller.trustForm;
+    final settings = controller.settings;
 
     AppSettings mutateSettings({
       bool? pushEnabled,

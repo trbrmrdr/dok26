@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/design/app_tokens.dart';
-import '../../core/models/device_debug.dart';
+import '../../core/models/app_permission.dart';
 import 'app_ui.dart';
 
 class PermissionGatePanel extends StatelessWidget {
@@ -9,18 +9,16 @@ class PermissionGatePanel extends StatelessWidget {
     super.key,
     required this.platformLabel,
     required this.permissions,
-    required this.onToggle,
+    required this.onOpenCenter,
   });
 
   final String platformLabel;
-  final List<DevicePermissionState> permissions;
-  final ValueChanged<String> onToggle;
+  final List<AppPermissionState> permissions;
+  final VoidCallback onOpenCenter;
 
   @override
   Widget build(BuildContext context) {
-    final blocking = permissions
-        .where((item) => item.definition.required && !item.granted)
-        .toList();
+    final blocking = permissions.where((item) => item.isBlocking).toList();
 
     return appPanel(
       context: context,
@@ -28,8 +26,8 @@ class PermissionGatePanel extends StatelessWidget {
       eyebrow: 'доступы',
       title: 'Обязательные доступы · $platformLabel',
       body: blocking.isEmpty
-          ? 'Все критичные разрешения сейчас отмечены как выданные. Ниже можно проверить текущее состояние доступов.'
-          : 'Есть недостающие доступы. Пока они не выданы, pairing или синхронизация будут заблокированы.',
+          ? 'Все критичные разрешения отмечены как выданные. Полный список и повторный запрос лежат в отдельном центре доступов.'
+          : 'Есть недостающие доступы. Приложение не блокируем, но GPS, pairing или sync будут неполными, пока эти права не выданы.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -47,7 +45,7 @@ class PermissionGatePanel extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   const Text(
-                    'Не дано — сделать ничего нельзя',
+                    'Сейчас требуют внимания',
                     style: TextStyle(
                       color: AppTokens.critical,
                       fontSize: 14,
@@ -55,115 +53,53 @@ class PermissionGatePanel extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: AppTokens.space8),
-                  ...blocking.map(
-                    (item) => Padding(
-                      padding: const EdgeInsets.only(bottom: AppTokens.space8),
-                      child: Text(
-                        '${item.definition.title}: ${item.definition.missingText}',
-                        style: const TextStyle(height: 1.45),
+                  ...blocking.take(3).map(
+                        (item) => Padding(
+                          padding:
+                              const EdgeInsets.only(bottom: AppTokens.space8),
+                          child: Text(
+                            '${item.definition.title}: ${item.statusNote}',
+                            style: const TextStyle(height: 1.45),
+                          ),
+                        ),
+                      ),
+                  if (blocking.length > 3)
+                    Text(
+                      'И ещё ${blocking.length - 3} пунктов лежат в полном центре доступов.',
+                      style: const TextStyle(
+                        color: AppTokens.textSoft,
+                        height: 1.45,
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
           ],
-          ...permissions.map(
-            (item) => _PermissionRow(
-              state: item,
-              onToggle: () => onToggle(item.definition.id),
-            ),
+          Wrap(
+            spacing: AppTokens.space8,
+            runSpacing: AppTokens.space8,
+            children: <Widget>[
+              statusBadge(
+                label: blocking.isEmpty
+                    ? 'обязательное ок'
+                    : '${blocking.length} missing',
+                tone: blocking.isEmpty
+                    ? AppBadgeTone.online
+                    : AppBadgeTone.critical,
+              ),
+              statusBadge(
+                label: '${permissions.length} проверок',
+                tone: AppBadgeTone.muted,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTokens.space12),
+          actionButton(
+            context: context,
+            label: 'Открыть центр доступов',
+            onPressed: onOpenCenter,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _PermissionRow extends StatelessWidget {
-  const _PermissionRow({
-    required this.state,
-    required this.onToggle,
-  });
-
-  final DevicePermissionState state;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: AppTokens.space12),
-      padding: const EdgeInsets.all(AppTokens.space14),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.74),
-        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        border: Border.all(color: AppTokens.line),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isCompact = constraints.maxWidth <= AppTokens.breakpointCompact;
-          final copy = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      state.definition.title,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppTokens.space12),
-                  statusBadge(
-                    label: state.granted ? 'дано' : 'нет',
-                    tone: state.granted
-                        ? AppBadgeTone.online
-                        : state.definition.required
-                            ? AppBadgeTone.critical
-                            : AppBadgeTone.warn,
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppTokens.space8),
-              Text(
-                state.definition.summary,
-                style: const TextStyle(
-                  color: AppTokens.textSoft,
-                  height: 1.45,
-                ),
-              ),
-            ],
-          );
-
-          final toggle = Switch.adaptive(
-            value: state.granted,
-            onChanged: (_) => onToggle(),
-            activeColor: AppTokens.accent,
-          );
-
-          if (isCompact) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                copy,
-                const SizedBox(height: AppTokens.space10),
-                toggle,
-              ],
-            );
-          }
-
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Expanded(child: copy),
-              const SizedBox(width: AppTokens.space12),
-              toggle,
-            ],
-          );
-        },
       ),
     );
   }

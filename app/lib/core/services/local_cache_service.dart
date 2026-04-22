@@ -2,31 +2,218 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../models/app_snapshot.dart';
+import '../models/forms.dart';
+import '../models/ward.dart';
 
-class LocalCacheService {
-  LocalCacheService(this._prefs);
+class AppPrefsStore {
+  static const String _prefsStateKey = 'watch_guard.prefs_state.v2';
+  static const String _deviceRuntimeKey = 'watch_guard.device_runtime.v2';
+  static const String _uiSummaryKey = 'watch_guard.ui_summary.v2';
+  static const String _permissionLifecycleKey =
+      'watch_guard.permission_lifecycle.v1';
+  static const String _permissionCenterStateKey =
+      'watch_guard.permission_center.v1';
+  static const String _notificationMarksKey =
+      'watch_guard.notification_marks.v1';
+  static const String _legacySnapshotKey = 'watch_guard.snapshot.v1';
 
-  static const String _snapshotKey = 'watch_guard.snapshot.v1';
-
-  final SharedPreferences _prefs;
-
-  static Future<LocalCacheService> create() async {
+  static Future<AppPrefsState> loadPrefsState() async {
     final prefs = await SharedPreferences.getInstance();
-    return LocalCacheService(prefs);
+    final raw = prefs.getString(_prefsStateKey);
+    if (raw != null && raw.isNotEmpty) {
+      return AppPrefsState.fromJson(_decode(raw));
+    }
+
+    final legacy = _loadLegacySnapshot(prefs);
+    if (legacy != null) {
+      final prefsJson =
+          (legacy['prefsState'] as Map<dynamic, dynamic>? ?? legacy)
+              .cast<String, dynamic>();
+      return AppPrefsState.fromJson(prefsJson);
+    }
+
+    return AppPrefsState.seed();
   }
 
-  AppSnapshot? loadSnapshot() {
-    final raw = _prefs.getString(_snapshotKey);
+  static Future<DeviceRuntimeState> loadDeviceRuntime() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_deviceRuntimeKey);
+    if (raw != null && raw.isNotEmpty) {
+      return DeviceRuntimeState.fromJson(_decode(raw));
+    }
+
+    final legacy = _loadLegacySnapshot(prefs);
+    if (legacy != null) {
+      final runtimeJson =
+          (legacy['deviceRuntime'] as Map<dynamic, dynamic>? ?? legacy)
+              .cast<String, dynamic>();
+      return DeviceRuntimeState.fromJson(runtimeJson);
+    }
+
+    return DeviceRuntimeState.empty();
+  }
+
+  static Future<UiSummaryState> loadUiSummary() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_uiSummaryKey);
+    if (raw != null && raw.isNotEmpty) {
+      final loaded = UiSummaryState.fromJson(_decode(raw));
+      return loaded.wards.isEmpty ? UiSummaryState.seed() : loaded;
+    }
+
+    final legacy = _loadLegacySnapshot(prefs);
+    if (legacy != null) {
+      final summaryJson =
+          (legacy['uiSummary'] as Map<dynamic, dynamic>? ?? legacy)
+              .cast<String, dynamic>();
+      final loaded = UiSummaryState.fromJson(summaryJson);
+      return loaded.wards.isEmpty ? UiSummaryState.seed() : loaded;
+    }
+
+    return UiSummaryState.seed();
+  }
+
+  static Future<void> savePrefsState(AppPrefsState state) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefsStateKey, jsonEncode(state.toJson()));
+  }
+
+  static Future<void> saveDeviceRuntime(DeviceRuntimeState state) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_deviceRuntimeKey, jsonEncode(state.toJson()));
+  }
+
+  static Future<void> saveUiSummary(UiSummaryState state) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_uiSummaryKey, jsonEncode(state.toJson()));
+  }
+
+  static Future<Map<String, bool>> loadRequestedPermissionMap() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_permissionLifecycleKey);
+    if (raw == null || raw.isEmpty) {
+      return <String, bool>{};
+    }
+
+    final decoded = _decode(raw);
+    return decoded.map(
+      (key, value) => MapEntry(key, value == true),
+    );
+  }
+
+  static Future<bool> hasRequestedPermission(String permissionId) async {
+    final requested = await loadRequestedPermissionMap();
+    return requested[permissionId] == true;
+  }
+
+  static Future<void> markPermissionRequested(String permissionId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final next = <String, bool>{
+      ...await loadRequestedPermissionMap(),
+      permissionId: true,
+    };
+    await prefs.setString(_permissionLifecycleKey, jsonEncode(next));
+  }
+
+  static Future<bool> hasShownPermissionCenter() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_permissionCenterStateKey);
+    if (raw == null || raw.isEmpty) {
+      return false;
+    }
+    if (raw == 'true') {
+      return true;
+    }
+
+    final decoded = _decode(raw);
+    return decoded['shown'] == true;
+  }
+
+  static Future<void> markPermissionCenterShown() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _permissionCenterStateKey,
+      jsonEncode(
+        <String, dynamic>{
+          'shown': true,
+          'shownAtIso': DateTime.now().toUtc().toIso8601String(),
+          'version': 1,
+        },
+      ),
+    );
+  }
+
+  static Future<bool> shouldNotifyEvent(
+    String key, {
+    String? marker,
+    int minMinutes = 0,
+  }) async {
+    final marks = await loadNotificationMarks();
+    final current = marks[key];
+    if (current == null) {
+      return true;
+    }
+
+    final currentMarker = current['marker'] as String?;
+    if (marker != null && currentMarker == marker) {
+      return false;
+    }
+
+    if (minMinutes <= 0) {
+      return true;
+    }
+
+    final sentAtIso = current['sentAtIso'] as String?;
+    final sentAt = sentAtIso == null ? null : DateTime.tryParse(sentAtIso);
+    if (sentAt == null) {
+      return true;
+    }
+
+    final elapsed = DateTime.now().toUtc().difference(sentAt.toUtc());
+    return elapsed >= Duration(minutes: minMinutes);
+  }
+
+  static Future<void> markEventNotified(
+    String key, {
+    String? marker,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final next = <String, Map<String, dynamic>>{
+      ...await loadNotificationMarks(),
+      key: <String, dynamic>{
+        'marker': marker,
+        'sentAtIso': DateTime.now().toUtc().toIso8601String(),
+      },
+    };
+    await prefs.setString(_notificationMarksKey, jsonEncode(next));
+  }
+
+  static Future<Map<String, Map<String, dynamic>>>
+      loadNotificationMarks() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_notificationMarksKey);
+    if (raw == null || raw.isEmpty) {
+      return <String, Map<String, dynamic>>{};
+    }
+
+    final decoded = _decode(raw);
+    return decoded.map(
+      (key, value) => MapEntry(
+        key,
+        (value as Map<dynamic, dynamic>).cast<String, dynamic>(),
+      ),
+    );
+  }
+
+  static Map<String, dynamic>? _loadLegacySnapshot(SharedPreferences prefs) {
+    final raw = prefs.getString(_legacySnapshotKey);
     if (raw == null || raw.isEmpty) {
       return null;
     }
-
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
-    return AppSnapshot.fromJson(decoded);
+    return _decode(raw);
   }
 
-  Future<void> saveSnapshot(AppSnapshot snapshot) {
-    return _prefs.setString(_snapshotKey, jsonEncode(snapshot.toJson()));
+  static Map<String, dynamic> _decode(String raw) {
+    return (jsonDecode(raw) as Map<dynamic, dynamic>).cast<String, dynamic>();
   }
 }

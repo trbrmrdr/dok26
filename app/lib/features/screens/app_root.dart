@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/state/app_scope.dart';
+import '../widgets/permission_center_sheet.dart';
 import 'app_routes.dart';
 import 'connect_screen.dart';
 import 'devices_lab_screen.dart';
@@ -19,8 +21,27 @@ class AppRoot extends StatefulWidget {
 
 class _AppRootState extends State<AppRoot> {
   final List<String> _stack = <String>[AppRoutes.home];
+  bool _permissionCenterStateLoaded = false;
+  bool _permissionCenterShownOnce = false;
+  bool _permissionSheetOpen = false;
+  bool _permissionReminderDismissedForSession = false;
+  bool _skipReminderThisSession = false;
+  bool _bootstrappedPermissionCenter = false;
 
   String get _currentRoute => _stack.isEmpty ? AppRoutes.home : _stack.last;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_bootstrappedPermissionCenter) {
+      return;
+    }
+
+    _bootstrappedPermissionCenter = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _bootstrapPermissionCenter();
+    });
+  }
 
   void _navigate(String route) {
     if (_currentRoute == route) {
@@ -40,9 +61,88 @@ class _AppRootState extends State<AppRoot> {
     });
   }
 
+  Future<void> _bootstrapPermissionCenter() async {
+    final controller = AppScope.of(context);
+    final shown = await controller.hasShownPermissionCenter();
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _permissionCenterStateLoaded = true;
+      _permissionCenterShownOnce = shown;
+    });
+
+    if (!shown) {
+      await _openPermissionCenter(firstRun: true);
+    }
+  }
+
+  Future<void> _openPermissionCenter({required bool firstRun}) async {
+    if (_permissionSheetOpen) {
+      return;
+    }
+
+    final controller = AppScope.of(context);
+    setState(() {
+      _permissionSheetOpen = true;
+      _permissionCenterShownOnce = true;
+      _permissionReminderDismissedForSession = false;
+      if (firstRun) {
+        _skipReminderThisSession = true;
+      }
+    });
+
+    await openPermissionCenter(
+      context: context,
+      controller: controller,
+      firstRun: firstRun,
+    );
+
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _permissionSheetOpen = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return _buildScreen(_currentRoute);
+    final controller = AppScope.of(context);
+    final showReminder = _permissionCenterStateLoaded &&
+        _permissionCenterShownOnce &&
+        controller.hasBlockingPermissions &&
+        !_permissionSheetOpen &&
+        !_permissionReminderDismissedForSession &&
+        !_skipReminderThisSession;
+
+    return Stack(
+      children: <Widget>[
+        _buildScreen(_currentRoute),
+        if (showReminder)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: PermissionReminderCard(
+                  missingCount: controller.blockingPermissions.length,
+                  onOpen: () => _openPermissionCenter(firstRun: false),
+                  onDismiss: () {
+                    setState(() {
+                      _permissionReminderDismissedForSession = true;
+                    });
+                  },
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _buildScreen(String route) {

@@ -33,7 +33,7 @@ class WardsScreen extends BaseScreen {
 
   @override
   Widget buildBody(BuildContext context, AppController controller) {
-    final wards = controller.snapshot.wards;
+    final wards = controller.wards;
     final selected = controller.selectedWard;
 
     return Column(

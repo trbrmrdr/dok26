@@ -2,6 +2,21 @@ enum AlertState { newAlert, acked }
 
 enum AlertSeverity { warn, critical }
 
+String resolveCanonicalWardId({
+  required String selectedWardId,
+  String? activeDeviceId,
+}) {
+  final selected = selectedWardId.trim();
+  if (selected.isNotEmpty) {
+    return selected;
+  }
+  final deviceId = activeDeviceId?.trim() ?? '';
+  if (deviceId.isNotEmpty) {
+    return 'ward-$deviceId';
+  }
+  return 'ward-local';
+}
+
 class WardAlert {
   const WardAlert({
     required this.id,
@@ -142,6 +157,34 @@ class Ward {
   final List<int> pulseHistory;
   final List<WardAlert> alerts;
 
+  factory Ward.placeholder() => const Ward(
+        id: '',
+        name: 'Данные ещё не получены',
+        age: 0,
+        relation: '',
+        locationLabel: 'Нет координат',
+        locationAge: 'Нет данных',
+        online: false,
+        lastPulse: 0,
+        spo2: 0,
+        batteryPct: 0,
+        syncAge: 'Нет данных',
+        note: 'Добавьте часы, выдайте разрешения и дождитесь первого локального sync.',
+        diagnosis: '',
+        medicines: '',
+        allergies: '',
+        doctor: '',
+        doctorPhone: '',
+        emergencyNote: '',
+        permissions: WardPermissions(
+          vitals: false,
+          location: false,
+          alerts: false,
+        ),
+        pulseHistory: <int>[],
+        alerts: <WardAlert>[],
+      );
+
   Ward copyWith({
     String? id,
     String? name,
@@ -243,5 +286,54 @@ class Ward {
                 WardAlert.fromJson(
                     (item as Map<dynamic, dynamic>).cast<String, dynamic>())))
             .toList(),
+      );
+}
+
+class UiSummaryState {
+  const UiSummaryState({
+    required this.wards,
+    required this.selectedWardId,
+  });
+
+  final List<Ward> wards;
+  final String selectedWardId;
+
+  Ward get selectedWard {
+    if (wards.isEmpty) {
+      return Ward.placeholder();
+    }
+    return wards.firstWhere(
+      (item) => item.id == selectedWardId,
+      orElse: () => wards.first,
+    );
+  }
+
+  UiSummaryState copyWith({
+    List<Ward>? wards,
+    String? selectedWardId,
+  }) {
+    return UiSummaryState(
+      wards: wards ?? this.wards,
+      selectedWardId: selectedWardId ?? this.selectedWardId,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'wards': wards.map((item) => item.toJson()).toList(),
+        'selectedWardId': selectedWardId,
+      };
+
+  factory UiSummaryState.fromJson(Map<String, dynamic> json) => UiSummaryState(
+        wards: ((json['wards'] as List<dynamic>? ?? <dynamic>[]).map(
+          (item) => Ward.fromJson(
+            (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
+          ),
+        )).toList(),
+        selectedWardId: json['selectedWardId'] as String? ?? '',
+      );
+
+  factory UiSummaryState.seed() => const UiSummaryState(
+        wards: <Ward>[],
+        selectedWardId: '',
       );
 }

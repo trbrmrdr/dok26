@@ -1,3 +1,4 @@
+import '../models/app_permission.dart';
 import '../models/device_debug.dart';
 
 class DeviceLabService {
@@ -36,118 +37,107 @@ class DeviceLabService {
         ),
       ];
 
-  List<PermissionDefinition> get permissions => const <PermissionDefinition>[
-        PermissionDefinition(
+  List<AppPermissionDefinition> get permissions =>
+      const <AppPermissionDefinition>[
+        AppPermissionDefinition(
           id: 'android.notifications',
           title: 'Уведомления',
-          platform: DebugPlatform.android,
           required: true,
           summary:
               'Нужны, чтобы тревоги и сообщения доверенным лицам доходили сразу.',
           missingText:
               'Не дано: приложение не сможет гарантированно доставлять тревоги и статусы.',
         ),
-        PermissionDefinition(
+        AppPermissionDefinition(
           id: 'android.bluetooth',
           title: 'Bluetooth / BLE scan',
-          platform: DebugPlatform.android,
           required: true,
           summary:
               'Нужен для поиска часов, pairing и чтения данных через vendor/BLE слой.',
           missingText: 'Не дано: добавить часы и читать BLE-данные нельзя.',
         ),
-        PermissionDefinition(
+        AppPermissionDefinition(
           id: 'android.location',
           title: 'Точная геопозиция',
-          platform: DebugPlatform.android,
           required: true,
           summary:
               'На Android 10 BLE-поиск и геозоны упираются в location-права.',
           missingText: 'Не дано: BLE discover и геозоны будут неполноценны.',
         ),
-        PermissionDefinition(
-          id: 'android.health_connect',
-          title: 'Health Connect',
-          platform: DebugPlatform.android,
+        AppPermissionDefinition(
+          id: 'android.body_sensors',
+          title: 'Датчик пульса / Body sensors',
           required: true,
           summary:
-              'Нужен для production-слоя чтения и записи health-данных на Android.',
+              'Нужен для системного L1-слоя, который читает реальный пульс через датчики Android, если они есть на телефоне.',
           missingText:
-              'Не дано: L1 Health Layer читать пульс, шаги и сон не сможет.',
+              'Не дано: L1 system collector не сможет читать pulse через Android sensor API.',
         ),
-        PermissionDefinition(
+        AppPermissionDefinition(
           id: 'android.activity',
           title: 'Activity Recognition',
-          platform: DebugPlatform.android,
           required: false,
           summary:
               'Нужно для более корректных шагов, тренировок и фоновых триггеров движения.',
           missingText:
               'Не дано: шаги и тренировки будут зависеть только от часов и vendor app.',
         ),
-        PermissionDefinition(
+        AppPermissionDefinition(
           id: 'android.background_location',
           title: 'Фоновая геолокация',
-          platform: DebugPlatform.android,
           required: false,
           summary:
               'Нужна для geofence и маршрутов после сворачивания приложения.',
           missingText:
               'Не дано: геозоны и фоновые маршрутные тревоги работать не будут.',
         ),
-        PermissionDefinition(
+        AppPermissionDefinition(
           id: 'ios.notifications',
           title: 'Уведомления',
-          platform: DebugPlatform.ios,
           required: true,
           summary:
               'Нужны для push-тревог и локальных предупреждений caregiver-сценария.',
           missingText:
               'Не дано: приложение не сможет доставлять тревожные сообщения.',
         ),
-        PermissionDefinition(
+        AppPermissionDefinition(
           id: 'ios.bluetooth',
           title: 'Bluetooth',
-          platform: DebugPlatform.ios,
           required: true,
           summary:
               'Нужен Mi Fitness и будущему vendor bridge для pairing с часами.',
           missingText: 'Не дано: iPhone не сможет подключить часы по BLE.',
         ),
-        PermissionDefinition(
+        AppPermissionDefinition(
           id: 'ios.healthkit',
           title: 'HealthKit / Apple Health',
-          platform: DebugPlatform.ios,
           required: true,
           summary:
               'Нужен для L1-слоя чтения пульса, сна, активности и других health samples.',
           missingText:
               'Не дано: приложение не сможет читать health-данные через Apple Health.',
         ),
-        PermissionDefinition(
+        AppPermissionDefinition(
           id: 'ios.background_refresh',
           title: 'Background App Refresh',
-          platform: DebugPlatform.ios,
           required: true,
           summary:
               'Нужен для фоновой синхронизации и актуализации snapshot после выхода из app.',
           missingText:
               'Не дано: фоновые обновления и автоматический sync станут ненадёжными.',
         ),
-        PermissionDefinition(
+        AppPermissionDefinition(
           id: 'ios.location_always',
           title: 'Геопозиция Always',
-          platform: DebugPlatform.ios,
           required: false,
           summary:
               'Нужна для геозон и маршрутов вне активного сеанса приложения.',
           missingText:
               'Не дано: маршрутные и geofence-сценарии будут ограничены foreground-режимом.',
         ),
-        PermissionDefinition(
+        AppPermissionDefinition(
           id: 'ios.mi_fitness_health_sync',
           title: 'Mi Fitness -> Apple Health',
-          platform: DebugPlatform.ios,
           required: true,
           summary:
               'Это app-level тумблер в Mi Fitness, который разрешает синхронизацию в Apple Health.',
@@ -158,9 +148,9 @@ class DeviceLabService {
 
   Map<String, bool> get defaultPermissionGrants => const <String, bool>{
         'android.notifications': false,
-        'android.bluetooth': true,
-        'android.location': true,
-        'android.health_connect': false,
+        'android.bluetooth': false,
+        'android.location': false,
+        'android.body_sensors': false,
         'android.activity': false,
         'android.background_location': false,
         'ios.notifications': false,
@@ -186,7 +176,7 @@ class DeviceLabService {
           bluetoothName: 'HAYLOU RT · 20:1B:88:F8:99:F4',
           firmware: 'LS05s · V21.01.004.2.1.1.3.51',
           dataRoute:
-              'Watch -> BLE GATT -> Haylou Fun -> MMKV/SQLite -> Health Connect и/или vendor API -> наш sync',
+              'Watch -> BLE GATT -> companion app и/или системный sensor layer -> наш локальный sync',
           syncCadence:
               'По локальной базе: heart rate 144 слота/сутки (~10 минут), steps 24 слота/сутки (~1 час), workout HR ~10 секунд.',
           freshnessTarget:
@@ -214,7 +204,7 @@ class DeviceLabService {
           ],
           stepsToConnect: <String>[
             'Открыть Haylou Fun и залогиниться в companion app.',
-            'Выдать Bluetooth, location и уведомления, затем проверить Health Connect.',
+            'Выдать Bluetooth, location, notifications и при наличии системного датчика дать Body Sensors.',
             'Запустить Add device и дождаться BLE-скана.',
             'После pairing читать свежие данные через L2, а системный слой держать как fallback.',
           ],
@@ -243,7 +233,7 @@ class DeviceLabService {
             'android.notifications',
             'android.bluetooth',
             'android.location',
-            'android.health_connect',
+            'android.body_sensors',
           ],
           metrics: <DebugMetricSeries>[
             DebugMetricSeries(
@@ -416,7 +406,7 @@ class DeviceLabService {
         ),
       ];
 
-  PermissionDefinition permissionById(String permissionId) {
+  AppPermissionDefinition permissionById(String permissionId) {
     return permissions.firstWhere(
       (item) => item.id == permissionId,
       orElse: () => permissions.first,
@@ -445,7 +435,8 @@ class DeviceLabService {
 
   DebugWatchDevice debugTestWatchForPlatform(DebugPlatform platform) {
     return watches.firstWhere(
-      (item) => item.platform == platform || item.platform == DebugPlatform.shared,
+      (item) =>
+          item.platform == platform || item.platform == DebugPlatform.shared,
       orElse: () => watches.first,
     );
   }

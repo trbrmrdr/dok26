@@ -21,7 +21,7 @@ class SettingsScreen extends BaseScreen {
 
   @override
   String get subtitle =>
-      'Здесь собраны server/cache state, sync policy, push settings и флаги для дальнейшей native-реализации.';
+      'Здесь только реальный runtime: локальная база, GPS policy, уведомления и состояние фонового сбора.';
 
   @override
   String get kicker => 'system settings';
@@ -31,12 +31,12 @@ class SettingsScreen extends BaseScreen {
 
   @override
   Widget buildBody(BuildContext context, AppController controller) {
-    final settings = controller.snapshot.settings;
+    final settings = controller.settings;
     final binding = controller.activeDevice;
-    final runtimeStore = controller.runtimeStore;
     final dbSummary = controller.localDatabaseSummary;
     final latestVital = controller.latestVitalRecord;
     final latestLocation = controller.latestLocationRecord;
+    final latestDeviceState = controller.latestDeviceStateRecord;
 
     AppSettings mutate({
       bool? pushEnabled,
@@ -82,7 +82,7 @@ class SettingsScreen extends BaseScreen {
           eyebrow: 'local sqlite',
           title: 'Локальная база данных',
           body:
-              'Vitals и GPS теперь пишутся в отдельную SQLite-базу. Пока данные не чистим после ack, чтобы видеть полный dev-trail.',
+              'Vitals, GPS и device trail пишутся в SQLite. До серверного этапа данные остаются локально, чтобы их можно было проверить на телефоне.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -90,12 +90,20 @@ class SettingsScreen extends BaseScreen {
               detailRow(
                   label: 'Location rows', value: '${dbSummary.locationCount}'),
               detailRow(
+                label: 'Device rows',
+                value: '${dbSummary.deviceStateCount}',
+              ),
+              detailRow(
                 label: 'Pending vitals',
                 value: '${dbSummary.pendingVitalCount}',
               ),
               detailRow(
                 label: 'Pending locations',
                 value: '${dbSummary.pendingLocationCount}',
+              ),
+              detailRow(
+                label: 'Pending device rows',
+                value: '${dbSummary.pendingDeviceStateCount}',
               ),
               detailRow(
                 label: 'Последний vital',
@@ -109,6 +117,27 @@ class SettingsScreen extends BaseScreen {
                     ? 'ещё не записывался'
                     : '${latestLocation.coordinateLabel} · ${latestLocation.accuracyM.toStringAsFixed(0)} м · ${formatRuntimeTimestampLabel(latestLocation.measuredAtIso)}',
               ),
+              detailRow(
+                label: 'Последний device state',
+                value: latestDeviceState == null
+                    ? 'ещё не записывался'
+                    : '${latestDeviceState.syncState} · ${latestDeviceState.isConnected ? 'connected' : 'offline'} · ${formatRuntimeTimestampLabel(latestDeviceState.recordedAtIso)}',
+              ),
+              if (latestDeviceState != null)
+                detailRow(
+                  label: 'Device detail',
+                  value: latestDeviceState.statusText,
+                ),
+              detailRow(
+                label: 'Bluetooth',
+                value: controller.isBluetoothEnabled ? 'включён' : 'выключен',
+              ),
+              detailRow(
+                label: 'Notifications',
+                value: controller.areNotificationsEnabled
+                    ? 'разрешены'
+                    : 'нужна ручная выдача',
+              ),
               const SizedBox(height: AppTokens.space10),
               actionButton(
                 context: context,
@@ -117,6 +146,15 @@ class SettingsScreen extends BaseScreen {
                   controller.captureCurrentLocation();
                 },
               ),
+              const SizedBox(height: AppTokens.space10),
+              actionButton(
+                context: context,
+                label: 'Очистить локальную SQLite',
+                onPressed: () {
+                  controller.clearLocalStoredData();
+                },
+                tone: AppActionTone.ghost,
+              ),
             ],
           ),
         ),
@@ -124,29 +162,43 @@ class SettingsScreen extends BaseScreen {
         appPanel(
           context: context,
           eyebrow: 'system state',
-          title: 'Server и local cache',
+          title: 'Локальный runtime',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
+              detailRow(label: 'Режим', value: 'локальный runtime без сервера'),
               detailRow(
-                  label: 'Server', value: controller.serverRuntime.statusLine),
-              detailRow(
-                  label: 'Последний boot',
-                  value: controller.serverRuntime.lastBootLabel),
-              detailRow(label: 'Cache', value: controller.cacheStatus),
-              detailRow(
-                label: 'Активный connector',
-                value: binding == null
-                    ? 'ещё не подключён'
-                    : '${binding.adapterLabel} · ${binding.layerLabel}',
+                label: 'Runtime service',
+                value: controller.platformRuntime.runtimeServiceActive
+                    ? 'активен'
+                    : 'не активен',
               ),
-              actionButton(
-                context: context,
-                label: 'Перезапустить server listener',
-                onPressed: () {
-                  controller.simulateServerRestore();
-                },
-                tone: AppActionTone.ghost,
+              detailRow(
+                label: 'Service heartbeat',
+                value: controller.platformRuntime.runtimeServiceHeartbeatAtIso ==
+                        null
+                    ? 'ещё не было'
+                    : formatRuntimeTimestampLabel(
+                        controller.platformRuntime.runtimeServiceHeartbeatAtIso,
+                      ),
+              ),
+              detailRow(
+                label: 'Service reason',
+                value:
+                    controller.platformRuntime.runtimeServiceReason ?? 'ещё нет',
+              ),
+              detailRow(
+                label: 'Активное устройство',
+                value: binding == null
+                    ? 'ещё не подключено'
+                    : '${binding.watchModel} · ${binding.adapterLabel}',
+              ),
+              detailRow(label: 'Хранилище', value: controller.cacheStatus),
+              detailRow(
+                label: 'Последний runtime sync',
+                value: binding?.lastSyncAtIso == null
+                    ? 'ещё не было'
+                    : formatRuntimeTimestampLabel(binding!.lastSyncAtIso),
               ),
               const SizedBox(height: AppTokens.space10),
               actionButton(
@@ -162,65 +214,68 @@ class SettingsScreen extends BaseScreen {
         appPanel(
           context: context,
           tone: AppPanelTone.soft,
-          eyebrow: 'runtime store',
-          title: 'Локальная очередь и служебные события',
+          eyebrow: 'device runtime',
+          title: 'Состояние устройства',
           body:
-              'Это переходный trail поверх SQLite-базы. Здесь видно события клиента, а реальные vitals/location уже лежат отдельно в базе.',
+              'До серверного этапа ориентируемся на реальный `device_state_samples` в SQLite и текущее активное устройство.',
           child: AppDisclosurePanel(
-            title: 'Очереди, ack и последние события',
+            title: 'Последний device state',
             body:
-                'Для web и Android блок одинаковый. Очередь и события пока остаются здесь, а реальные записи уже живут в SQLite.',
+                'Показываем только реальные локальные device-state записи. Отдельный runtime trail больше не используется.',
             initiallyExpanded: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 detailRow(
                   label: 'Активное устройство',
-                  value: runtimeStore.activeDeviceSummary,
+                  value: binding == null
+                      ? 'ещё не привязано'
+                      : '${binding.watchModel} · ${binding.adapterLabel}',
                 ),
                 detailRow(
                   label: 'Pending vitals',
-                  value: '${runtimeStore.pendingVitalCount}',
+                  value: '${dbSummary.pendingVitalCount}',
                 ),
                 detailRow(
                   label: 'Pending location',
-                  value: '${runtimeStore.pendingLocationCount}',
+                  value: '${dbSummary.pendingLocationCount}',
                 ),
                 detailRow(
-                  label: 'Всего queued vitals',
-                  value: '${runtimeStore.totalVitalsQueued}',
+                  label: 'Pending device rows',
+                  value: '${dbSummary.pendingDeviceStateCount}',
                 ),
                 detailRow(
-                  label: 'Всего queued locations',
-                  value: '${runtimeStore.totalLocationsQueued}',
+                  label: 'Последний device state',
+                  value: latestDeviceState == null
+                      ? 'ещё не было'
+                      : formatRuntimeTimestampLabel(
+                          latestDeviceState.recordedAtIso,
+                        ),
                 ),
                 detailRow(
-                  label: 'Ack batches',
-                  value: '${runtimeStore.totalUploadsAcked}',
+                  label: 'Device trail',
+                  value: latestDeviceState?.statusText ?? 'ещё не было',
                 ),
                 detailRow(
-                  label: 'Последний queue',
-                  value: runtimeStore.lastQueuedLabel,
-                ),
-                detailRow(
-                  label: 'Последний ack',
-                  value: runtimeStore.lastAckLabel,
-                ),
-                detailRow(
-                  label: 'Последнее событие',
-                  value: runtimeStore.lastEventLabel,
+                  label: 'Последний device state',
+                  value: latestDeviceState == null
+                      ? 'ещё не было'
+                      : formatRuntimeTimestampLabel(
+                          latestDeviceState.recordedAtIso,
+                        ),
                 ),
                 const SizedBox(height: AppTokens.space10),
                 appInfoStrip(
                   context: context,
                   title: 'Текущее состояние',
-                  body: runtimeStore.lastEventMessage,
+                  body: latestDeviceState?.statusText ??
+                      'Device trail появится после первого scan/pair/sync.',
                   tone: AppPanelTone.soft,
                 ),
-                if (runtimeStore.recentEvents.isNotEmpty) ...<Widget>[
+                if (latestDeviceState != null) ...<Widget>[
                   const SizedBox(height: AppTokens.space12),
                   const Text(
-                    'Последние события',
+                    'Ключевые поля',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
@@ -228,61 +283,19 @@ class SettingsScreen extends BaseScreen {
                     ),
                   ),
                   const SizedBox(height: AppTokens.space8),
-                  ...runtimeStore.recentEvents.take(4).map(
-                        (event) => Padding(
-                          padding:
-                              const EdgeInsets.only(bottom: AppTokens.space8),
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(AppTokens.space12),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.72),
-                              borderRadius:
-                                  BorderRadius.circular(AppTokens.radiusMd),
-                              border: Border.all(color: AppTokens.line),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Text(
-                                  event.code,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTokens.textSoft,
-                                  ),
-                                ),
-                                const SizedBox(height: AppTokens.space4),
-                                Text(
-                                  event.message,
-                                  style: const TextStyle(
-                                    height: 1.45,
-                                    color: AppTokens.text,
-                                  ),
-                                ),
-                                const SizedBox(height: AppTokens.space4),
-                                Text(
-                                  event.occurredAtLabel,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppTokens.textSoft,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
+                  detailRow(
+                    label: 'Sync state',
+                    value: latestDeviceState.syncState,
+                  ),
+                  detailRow(
+                    label: 'Connected',
+                    value: latestDeviceState.isConnected ? 'да' : 'нет',
+                  ),
+                  detailRow(
+                    label: 'Battery',
+                    value: latestDeviceState.batteryPct?.toString() ?? 'нет',
+                  ),
                 ],
-                const SizedBox(height: AppTokens.space10),
-                actionButton(
-                  context: context,
-                  label: 'Очистить runtime trail',
-                  onPressed: () {
-                    controller.clearRuntimeQueueTrail();
-                  },
-                  tone: AppActionTone.ghost,
-                ),
               ],
             ),
           ),
@@ -442,10 +455,10 @@ class SettingsScreen extends BaseScreen {
         appPanel(
           context: context,
           tone: AppPanelTone.soft,
-          eyebrow: 'dev notifications',
-          title: 'Служебные уведомления',
+          eyebrow: 'notifications',
+          title: 'Локальные уведомления',
           body:
-              'Это пока frontend policy. Реальный native notification layer будет подключён отдельным этапом.',
+              'Без dev-spam: новые данные, нужен ручной sync и уведомление после ребута. Успешная отправка пригодится после серверного этапа.',
           child: Column(
             children: <Widget>[
               appToggleTile(
@@ -460,7 +473,7 @@ class SettingsScreen extends BaseScreen {
               appToggleTile(
                 label: 'Уведомлять об успешной отправке',
                 hint:
-                    'Нужно для контроля интеграции, чтобы видеть, что пакет ушёл на сервер и подтвердился.',
+                    'Сработает после серверного этапа. Сейчас можно только проверить превью.',
                 value: settings.notifyUploadSuccess,
                 onChanged: (value) => controller.updateSettings(
                   mutate(notifyUploadSuccess: value),
@@ -485,6 +498,33 @@ class SettingsScreen extends BaseScreen {
                 onChanged: (value) => controller.updateSettings(
                   mutate(notifyAppRestartedDev: value),
                 ),
+              ),
+              const SizedBox(height: AppTokens.space12),
+              adaptiveTileGrid(
+                compactColumns: 1,
+                children: <Widget>[
+                  actionButton(
+                    context: context,
+                    label: 'Проверить: новые данные',
+                    tone: AppActionTone.secondary,
+                    onPressed: () =>
+                        controller.sendNotificationPreview('new_data'),
+                  ),
+                  actionButton(
+                    context: context,
+                    label: 'Проверить: ручной sync',
+                    tone: AppActionTone.secondary,
+                    onPressed: () =>
+                        controller.sendNotificationPreview('manual_sync'),
+                  ),
+                  actionButton(
+                    context: context,
+                    label: 'Проверить: отправка',
+                    tone: AppActionTone.ghost,
+                    onPressed: () =>
+                        controller.sendNotificationPreview('upload_success'),
+                  ),
+                ],
               ),
             ],
           ),

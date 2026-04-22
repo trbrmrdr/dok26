@@ -141,6 +141,7 @@ class AppSettings {
     required this.notifyUploadSuccess,
     required this.notifyManualSyncNeeded,
     required this.notifyAppRestartedDev,
+    required this.allowDemoData,
   });
 
   final bool pushEnabled;
@@ -158,6 +159,7 @@ class AppSettings {
   final bool notifyUploadSuccess;
   final bool notifyManualSyncNeeded;
   final bool notifyAppRestartedDev;
+  final bool allowDemoData;
 
   AppSettings copyWith({
     bool? pushEnabled,
@@ -175,6 +177,7 @@ class AppSettings {
     bool? notifyUploadSuccess,
     bool? notifyManualSyncNeeded,
     bool? notifyAppRestartedDev,
+    bool? allowDemoData,
   }) {
     return AppSettings(
       pushEnabled: pushEnabled ?? this.pushEnabled,
@@ -195,6 +198,7 @@ class AppSettings {
           notifyManualSyncNeeded ?? this.notifyManualSyncNeeded,
       notifyAppRestartedDev:
           notifyAppRestartedDev ?? this.notifyAppRestartedDev,
+      allowDemoData: allowDemoData ?? this.allowDemoData,
     );
   }
 
@@ -214,6 +218,7 @@ class AppSettings {
         'notifyUploadSuccess': notifyUploadSuccess,
         'notifyManualSyncNeeded': notifyManualSyncNeeded,
         'notifyAppRestartedDev': notifyAppRestartedDev,
+        'allowDemoData': allowDemoData,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -232,7 +237,94 @@ class AppSettings {
         notifyNewData: json['notifyNewData'] as bool? ?? true,
         notifyUploadSuccess: json['notifyUploadSuccess'] as bool? ?? false,
         notifyManualSyncNeeded: json['notifyManualSyncNeeded'] as bool? ?? true,
-        notifyAppRestartedDev: json['notifyAppRestartedDev'] as bool? ?? true,
+        notifyAppRestartedDev: json['notifyAppRestartedDev'] as bool? ?? false,
+        allowDemoData: json['allowDemoData'] as bool? ?? false,
+      );
+}
+
+class AppPrefsState {
+  const AppPrefsState({
+    required this.controlForm,
+    required this.trustForm,
+    required this.settings,
+  });
+
+  final ControlForm controlForm;
+  final TrustForm trustForm;
+  final AppSettings settings;
+
+  AppPrefsState copyWith({
+    ControlForm? controlForm,
+    TrustForm? trustForm,
+    AppSettings? settings,
+  }) {
+    return AppPrefsState(
+      controlForm: controlForm ?? this.controlForm,
+      trustForm: trustForm ?? this.trustForm,
+      settings: settings ?? this.settings,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'controlForm': controlForm.toJson(),
+        'trustForm': trustForm.toJson(),
+        'settings': settings.toJson(),
+      };
+
+  factory AppPrefsState.fromJson(Map<String, dynamic> json) => AppPrefsState(
+        controlForm: ControlForm.fromJson(
+          (json['controlForm'] as Map<dynamic, dynamic>? ??
+                  <dynamic, dynamic>{})
+              .cast<String, dynamic>(),
+        ),
+        trustForm: TrustForm.fromJson(
+          (json['trustForm'] as Map<dynamic, dynamic>? ?? <dynamic, dynamic>{})
+              .cast<String, dynamic>(),
+        ),
+        settings: AppSettings.fromJson(
+          (json['settings'] as Map<dynamic, dynamic>? ?? <dynamic, dynamic>{})
+              .cast<String, dynamic>(),
+        ),
+      );
+
+  factory AppPrefsState.seed() => const AppPrefsState(
+        controlForm: ControlForm(
+          fullName: '',
+          phone: '',
+          watchModel: '',
+          sourceType: 'vendor_sdk',
+          emergencyContact: '',
+          emergencyPhone: '',
+          medicalNote: '',
+        ),
+        trustForm: TrustForm(
+          fullName: '',
+          relationType: '',
+          channel: 'push',
+          phone: '',
+          email: '',
+          canViewLocation: false,
+          canReceiveAlerts: false,
+          canCall: false,
+        ),
+        settings: AppSettings(
+          pushEnabled: true,
+          telegramFallback: true,
+          geofenceAlerts: true,
+          weeklyDigest: false,
+          latestSyncMinutes: 5,
+          historySyncMinutes: 15,
+          alertsInstantly: true,
+          gpsIntervalMinutes: 10,
+          gpsAccuracyTargetM: 150,
+          gpsRetryPoorAccuracyMinutes: 3,
+          gpsMinDistanceM: 50,
+          notifyNewData: true,
+          notifyUploadSuccess: false,
+          notifyManualSyncNeeded: true,
+          notifyAppRestartedDev: false,
+          allowDemoData: false,
+        ),
       );
 }
 
@@ -421,5 +513,91 @@ class DeviceBinding {
             (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
           ),
         )).toList(growable: false),
+      );
+}
+
+class DeviceRuntimeState {
+  const DeviceRuntimeState({
+    required this.selectedAdapterId,
+    required this.activeDeviceId,
+    required this.permissionGrants,
+    required this.connectedDevices,
+    required this.deviceBinding,
+  });
+
+  final String selectedAdapterId;
+  final String? activeDeviceId;
+  final Map<String, bool> permissionGrants;
+  final List<DeviceBinding> connectedDevices;
+  final DeviceBinding? deviceBinding;
+
+  DeviceRuntimeState copyWith({
+    String? selectedAdapterId,
+    String? activeDeviceId,
+    Map<String, bool>? permissionGrants,
+    List<DeviceBinding>? connectedDevices,
+    DeviceBinding? deviceBinding,
+    bool clearDeviceBinding = false,
+    bool clearActiveDevice = false,
+  }) {
+    return DeviceRuntimeState(
+      selectedAdapterId: selectedAdapterId ?? this.selectedAdapterId,
+      activeDeviceId:
+          clearActiveDevice ? null : activeDeviceId ?? this.activeDeviceId,
+      permissionGrants: permissionGrants ?? this.permissionGrants,
+      connectedDevices: connectedDevices ?? this.connectedDevices,
+      deviceBinding:
+          clearDeviceBinding ? null : deviceBinding ?? this.deviceBinding,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'selectedAdapterId': selectedAdapterId,
+        'activeDeviceId': activeDeviceId,
+        'permissionGrants': permissionGrants,
+        'connectedDevices':
+            connectedDevices.map((item) => item.toJson()).toList(),
+        'deviceBinding': deviceBinding?.toJson(),
+      };
+
+  factory DeviceRuntimeState.fromJson(Map<String, dynamic> json) => (() {
+        final binding = json['deviceBinding'] == null
+            ? null
+            : DeviceBinding.fromJson(
+                (json['deviceBinding'] as Map<dynamic, dynamic>)
+                    .cast<String, dynamic>(),
+              );
+        final connected = ((json['connectedDevices'] as List<dynamic>? ??
+                <dynamic>[])
+            .map(
+              (item) => DeviceBinding.fromJson(
+                (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
+              ),
+            ))
+            .toList();
+        final fallbackConnected = connected.isEmpty && binding != null
+            ? <DeviceBinding>[binding]
+            : connected;
+
+        return DeviceRuntimeState(
+          selectedAdapterId:
+              json['selectedAdapterId'] as String? ?? 'vendor_sdk',
+          activeDeviceId:
+              json['activeDeviceId'] as String? ?? binding?.deviceId,
+          permissionGrants:
+              ((json['permissionGrants'] as Map<dynamic, dynamic>? ??
+                      <dynamic, dynamic>{})
+                  .map((key, value) => MapEntry(key.toString(), value == true))),
+          connectedDevices: fallbackConnected,
+          deviceBinding: binding,
+        );
+      })();
+
+  factory DeviceRuntimeState.empty() => const DeviceRuntimeState(
+        selectedAdapterId: 'vendor_sdk',
+        activeDeviceId: null,
+        permissionGrants: <String, bool>{},
+        connectedDevices: <DeviceBinding>[],
+        deviceBinding: null,
       );
 }
