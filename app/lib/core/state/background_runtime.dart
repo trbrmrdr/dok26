@@ -8,9 +8,10 @@ import '../models/forms.dart';
 import '../models/local_records.dart';
 import '../models/platform_bridge_models.dart';
 import '../models/ward.dart';
+import '../layers/notifications_layer.dart';
+import '../layers/storage_layer.dart';
+import '../runtime/runtime_data_core.dart';
 import '../services/device_scan_service.dart';
-import '../services/local_cache_service.dart';
-import '../services/local_database_backend.dart';
 import '../services/location_capture_service.dart';
 import '../services/platform_bridge_service.dart';
 
@@ -21,7 +22,7 @@ class BackgroundRuntime {
   static const LocationCaptureService _locationCaptureService =
       LocationCaptureService();
 
-  static LocalDatabaseBackend? _localDatabase;
+  static StorageLayerContext? _storageContext;
   static Timer? _tickTimer;
   static bool _started = false;
   static bool _tickInFlight = false;
@@ -31,7 +32,7 @@ class BackgroundRuntime {
       return;
     }
     _started = true;
-    _localDatabase ??= await createLocalDatabaseBackend();
+    _storageContext ??= await StorageLayer.createContext();
     unawaited(_tick());
     _tickTimer?.cancel();
     _tickTimer = Timer.periodic(
@@ -52,9 +53,9 @@ class BackgroundRuntime {
         return;
       }
 
-      final prefsState = await AppPrefsStore.loadPrefsState();
-      final deviceRuntime = await AppPrefsStore.loadDeviceRuntime();
-      final uiSummary = await AppPrefsStore.loadUiSummary();
+      final prefsState = await StorageLayer.loadPrefsState();
+      final deviceRuntime = await StorageLayer.loadDeviceRuntime();
+      final uiSummary = await StorageLayer.loadUiSummary();
       final activeDevice = _resolveActiveDevice(deviceRuntime);
       final wardId = _resolveWardId(uiSummary, activeDevice);
 
@@ -89,7 +90,8 @@ class BackgroundRuntime {
     }
 
     final locationDeviceId = activeDevice?.deviceId ?? 'phone-only';
-    final summary = await _localDatabase!.loadSummary(
+    final summary = await StorageLayer.loadSummary(
+      _storageContext!,
       wardId: wardId,
       deviceId: locationDeviceId,
     );
@@ -134,7 +136,7 @@ class BackgroundRuntime {
       provider: point.provider,
       uploadState: 'queued',
     );
-    await _localDatabase!.insertLocation(record);
+    await StorageLayer.insertLocation(_storageContext!, record);
   }
 
   static Future<void> _refreshActiveDeviceIfDue({
@@ -148,7 +150,8 @@ class BackgroundRuntime {
       return;
     }
 
-    final summary = await _localDatabase!.loadSummary(
+    final summary = await StorageLayer.loadSummary(
+      _storageContext!,
       wardId: wardId,
       deviceId: activeDevice.deviceId,
     );
@@ -158,42 +161,35 @@ class BackgroundRuntime {
       return;
     }
 
-    final results = await Future.wait<DeviceMetricsResult>(<Future<DeviceMetricsResult>>[
-      _deviceScanService.collectSystemHealthMetrics(),
-      _deviceScanService.collectBleMetrics(activeDevice.deviceId),
-    ]);
-    final systemResult = results[0];
-    final bleResult = results[1];
-    final nowIso = DateTime.now().toUtc().toIso8601String();
-    final latestSyncIso = _latestSyncIsoFromResults(systemResult, bleResult);
-    final nextBinding = activeDevice.copyWith(
-      isConnected: bleResult.device?.isConnected ?? activeDevice.isConnected,
-      bluetoothName: bleResult.device?.name.trim().isNotEmpty == true
-          ? bleResult.device!.name.trim()
-          : activeDevice.bluetoothName,
-      batteryPct: bleResult.batteryPct ?? activeDevice.batteryPct,
-      statusText: _combinedCollectorMessage(systemResult, bleResult),
-      lastSyncAtIso: latestSyncIso.isEmpty ? nowIso : latestSyncIso,
-      gattServices: bleResult.services
-          .map(
-            (service) => DeviceGattService(
-              uuid: service.uuid,
-              isPrimary: service.isPrimary,
-              characteristics: service.characteristics
-                  .map(
-                    (item) => DeviceGattCharacteristic(
-                      uuid: item.uuid,
-                      propertiesLabel: item.propertiesLabel,
-                    ),
-                  )
-                  .toList(growable: false),
-            ),
-          )
-          .toList(growable: false),
+    const systemResult = DeviceMetricsResult(
+      status: DeviceMetricsStatus.unsupported,
+      message: '',
+      device: null,
+      services: <BleGattServiceInfo>[],
+      samples: <BleMetricSample>[],
+      missingPermissions: <String>[],
+      sampledAtIso: '',
+      batteryPct: null,
+      heartRate: null,
+      spo2: null,
+      hasBatteryService: false,
+      hasHeartRateService: false,
+      hasPulseOxService: false,
     );
+    final bleResult = await _deviceScanService.collectBleMetrics(
+      activeDevice.deviceId,
+    );
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final collectorSnapshot = RuntimeDataCore.buildCollectorSyncSnapshot(
+      currentBinding: activeDevice,
+      systemResult: systemResult,
+      bleResult: bleResult,
+      fallbackNowIso: nowIso,
+    );
+    final nextBinding = collectorSnapshot.nextBinding;
 
     final nextRuntime = _replaceActiveDevice(deviceRuntime, nextBinding);
-    await AppPrefsStore.saveDeviceRuntime(nextRuntime);
+    await StorageLayer.saveDeviceRuntime(nextRuntime);
 
     final systemRows = await _persistSystemMetrics(
       wardId: wardId,
@@ -216,7 +212,8 @@ class BackgroundRuntime {
             ? 'background_collectors_partial'
             : 'background_collectors_empty';
 
-    await _localDatabase!.insertDeviceState(
+    await StorageLayer.insertDeviceState(
+      _storageContext!,
       DeviceStateRecord(
         id: 'bg-device-${DateTime.now().microsecondsSinceEpoch}',
         wardId: wardId,
@@ -227,7 +224,7 @@ class BackgroundRuntime {
         isConnected: nextBinding.isConnected,
         batteryPct: nextBinding.batteryPct,
         syncState: syncState,
-        statusText: _combinedCollectorMessage(systemResult, bleResult),
+        statusText: collectorSnapshot.combinedMessage,
         gattServiceCount: nextBinding.gattServiceCount,
         gattCharacteristicCount: nextBinding.gattCharacteristicCount,
         uploadState: 'queued',
@@ -235,12 +232,15 @@ class BackgroundRuntime {
     );
 
     if (settings.notifyNewData && insertedVitalRows > 0) {
-      await _notifyEventIfAllowed(
+      await NotificationsLayer.notifyEventIfAllowed(
+        const NotificationsLayerContext(
+          platformBridgeService: _platformBridgeService,
+        ),
         key: 'watch_new_data',
         marker: nextBinding.lastSyncAtIso,
         title: 'Watch Guard',
         body:
-            'Получены новые данные collectors: $insertedVitalRows sample. ${_combinedCollectorMessage(systemResult, bleResult)}',
+            'Получены новые данные collectors: $insertedVitalRows sample. ${collectorSnapshot.combinedMessage}',
         notificationId: 8804,
         minMinutes: 2,
       );
@@ -250,7 +250,10 @@ class BackgroundRuntime {
       final body = appName.isEmpty
           ? 'Новых данных от часов нет. Проверь Bluetooth и запусти ручной sync.'
           : 'Новых данных от часов нет. Открой $appName, дождись connected и повтори sync.';
-      await _notifyEventIfAllowed(
+      await NotificationsLayer.notifyEventIfAllowed(
+        const NotificationsLayerContext(
+          platformBridgeService: _platformBridgeService,
+        ),
         key: 'manual_sync_needed',
         marker: '${nextBinding.deviceId}:$syncState',
         title: 'Watch Guard',
@@ -268,57 +271,21 @@ class BackgroundRuntime {
     required String nowIso,
     required DeviceVitalRecord? latestVital,
   }) async {
-    final samples =
-        result.samples.where((sample) => sample.hasAnyMetric).toList(growable: false);
-    if (samples.isEmpty && result.heartRate == null && result.spo2 == null) {
-      return 0;
-    }
-    var insertedRows = 0;
-    if (samples.isNotEmpty) {
-      var rollingPulse = latestVital?.pulse ?? 0;
-      var rollingSpo2 = latestVital?.spo2 ?? 0;
-      for (var index = 0; index < samples.length; index += 1) {
-        final sample = samples[index];
-        rollingPulse = sample.heartRate ?? rollingPulse;
-        rollingSpo2 = sample.spo2 ?? rollingSpo2;
-        if (rollingPulse <= 0 && rollingSpo2 <= 0) {
-          continue;
-        }
-        await _localDatabase!.insertVital(
-          DeviceVitalRecord(
-            id: 'bg-system-vital-${DateTime.now().microsecondsSinceEpoch}-$index',
-            wardId: wardId,
-            deviceId: binding.deviceId,
-            sourceAdapterId: 'android_health_background',
-            measuredAtIso:
-                sample.sampledAtIso.isEmpty ? nowIso : sample.sampledAtIso,
-            receivedAtIso: nowIso,
-            pulse: rollingPulse,
-            spo2: rollingSpo2,
-            batteryPct: binding.batteryPct,
-            uploadState: 'queued',
-          ),
-        );
-        insertedRows += 1;
-      }
-      return insertedRows;
-    }
-
-    await _localDatabase!.insertVital(
-      DeviceVitalRecord(
-        id: 'bg-system-vital-${DateTime.now().microsecondsSinceEpoch}',
+    return RuntimeDataCore.persistMetricSeries(
+      MetricPersistenceOptions(
+        storageContext: _storageContext!,
         wardId: wardId,
         deviceId: binding.deviceId,
+        result: result,
         sourceAdapterId: 'android_health_background',
-        measuredAtIso: result.sampledAtIso.isEmpty ? nowIso : result.sampledAtIso,
-        receivedAtIso: nowIso,
-        pulse: result.heartRate ?? latestVital?.pulse ?? 0,
-        spo2: result.spo2 ?? latestVital?.spo2 ?? 0,
-        batteryPct: binding.batteryPct,
-        uploadState: 'queued',
+        idPrefix: 'bg-system-vital',
+        nowIso: nowIso,
+        initialPulse: latestVital?.pulse ?? 0,
+        initialSpo2: latestVital?.spo2 ?? 0,
+        initialBattery: binding.batteryPct,
+        skipRowsWithoutData: true,
       ),
     );
-    return 1;
   }
 
   static Future<int> _persistBleMetrics({
@@ -328,93 +295,22 @@ class BackgroundRuntime {
     required String nowIso,
     required DeviceVitalRecord? latestVital,
   }) async {
-    final samples =
-        result.samples.where((sample) => sample.hasAnyMetric).toList(growable: false);
-    final fallbackPulse = result.heartRate ?? latestVital?.pulse;
-    final fallbackSpo2 = result.spo2 ?? latestVital?.spo2;
-    final canPersistVital =
-        samples.isNotEmpty || fallbackPulse != null || fallbackSpo2 != null;
-    if (!canPersistVital) {
-      return 0;
-    }
-
-    var insertedRows = 0;
-    if (samples.isNotEmpty) {
-      var rollingPulse = latestVital?.pulse ?? result.heartRate ?? 0;
-      var rollingSpo2 = latestVital?.spo2 ?? result.spo2 ?? 0;
-      var rollingBattery = result.batteryPct ?? binding.batteryPct;
-      for (var index = 0; index < samples.length; index += 1) {
-        final sample = samples[index];
-        rollingPulse = sample.heartRate ?? rollingPulse;
-        rollingSpo2 = sample.spo2 ?? rollingSpo2;
-        rollingBattery = sample.batteryPct ?? rollingBattery;
-        if (rollingPulse <= 0 && rollingSpo2 <= 0 && rollingBattery <= 0) {
-          continue;
-        }
-        await _localDatabase!.insertVital(
-          DeviceVitalRecord(
-            id: 'bg-ble-vital-${DateTime.now().microsecondsSinceEpoch}-$index',
-            wardId: wardId,
-            deviceId: binding.deviceId,
-            sourceAdapterId: 'android_ble_background',
-            measuredAtIso:
-                sample.sampledAtIso.isEmpty ? nowIso : sample.sampledAtIso,
-            receivedAtIso: nowIso,
-            pulse: rollingPulse,
-            spo2: rollingSpo2,
-            batteryPct: rollingBattery,
-            uploadState: 'queued',
-          ),
-        );
-        insertedRows += 1;
-      }
-      return insertedRows;
-    }
-
-    await _localDatabase!.insertVital(
-      DeviceVitalRecord(
-        id: 'bg-ble-vital-${DateTime.now().microsecondsSinceEpoch}',
+    return RuntimeDataCore.persistMetricSeries(
+      MetricPersistenceOptions(
+        storageContext: _storageContext!,
         wardId: wardId,
         deviceId: binding.deviceId,
+        result: result,
         sourceAdapterId: 'android_ble_background',
-        measuredAtIso: result.sampledAtIso.isEmpty ? nowIso : result.sampledAtIso,
-        receivedAtIso: nowIso,
-        pulse: fallbackPulse ?? 0,
-        spo2: fallbackSpo2 ?? 0,
-        batteryPct: result.batteryPct ?? binding.batteryPct,
-        uploadState: 'queued',
+        idPrefix: 'bg-ble-vital',
+        nowIso: nowIso,
+        initialPulse: latestVital?.pulse ?? result.heartRate ?? 0,
+        initialSpo2: latestVital?.spo2 ?? result.spo2 ?? 0,
+        initialBattery: result.batteryPct ?? binding.batteryPct,
+        skipRowsWithoutData: true,
+        allowBatteryOnlySampleRows: true,
       ),
     );
-    return 1;
-  }
-
-  static String _combinedCollectorMessage(
-    DeviceMetricsResult systemResult,
-    DeviceMetricsResult bleResult,
-  ) {
-    final parts = <String>[];
-    if (systemResult.message.trim().isNotEmpty) {
-      parts.add('L1: ${systemResult.message.trim()}');
-    }
-    if (bleResult.message.trim().isNotEmpty) {
-      parts.add('L2: ${bleResult.message.trim()}');
-    }
-    return parts.isEmpty ? 'Android collectors завершили sync.' : parts.join(' ');
-  }
-
-  static String _latestSyncIsoFromResults(
-    DeviceMetricsResult systemResult,
-    DeviceMetricsResult bleResult,
-  ) {
-    final samples = <String>[
-      systemResult.sampledAtIso,
-      bleResult.sampledAtIso,
-    ].where((item) => item.trim().isNotEmpty).toList(growable: false);
-    if (samples.isEmpty) {
-      return '';
-    }
-    samples.sort();
-    return samples.last;
   }
 
   static bool _shouldCaptureLocation({
@@ -502,29 +398,4 @@ class BackgroundRuntime {
     );
   }
 
-  static Future<void> _notifyEventIfAllowed({
-    required String key,
-    required String title,
-    required String body,
-    required int notificationId,
-    String? marker,
-    int minMinutes = 0,
-  }) async {
-    final canNotify = await AppPrefsStore.shouldNotifyEvent(
-      key,
-      marker: marker,
-      minMinutes: minMinutes,
-    );
-    if (!canNotify) {
-      return;
-    }
-    final shown = await _platformBridgeService.showLocalNotification(
-      title: title,
-      body: body,
-      notificationId: notificationId,
-    );
-    if (shown) {
-      await AppPrefsStore.markEventNotified(key, marker: marker);
-    }
-  }
 }

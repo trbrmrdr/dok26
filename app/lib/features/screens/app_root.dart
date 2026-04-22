@@ -3,14 +3,10 @@ import 'package:flutter/material.dart';
 import '../../core/state/app_scope.dart';
 import '../widgets/permission_center_sheet.dart';
 import 'app_routes.dart';
-import 'connect_screen.dart';
-import 'devices_lab_screen.dart';
-import 'home_screen.dart';
-import 'medical_card_screen.dart';
-import 'monitor_screen.dart';
+import 'data_screen.dart';
+import 'gps_screen.dart';
 import 'profile_screen.dart';
-import 'settings_screen.dart';
-import 'wards_screen.dart';
+import 'watch_screen.dart';
 
 class AppRoot extends StatefulWidget {
   const AppRoot({super.key});
@@ -20,15 +16,13 @@ class AppRoot extends StatefulWidget {
 }
 
 class _AppRootState extends State<AppRoot> {
-  final List<String> _stack = <String>[AppRoutes.home];
+  String _currentRoute = AppRoutes.profile;
   bool _permissionCenterStateLoaded = false;
   bool _permissionCenterShownOnce = false;
   bool _permissionSheetOpen = false;
   bool _permissionReminderDismissedForSession = false;
   bool _skipReminderThisSession = false;
   bool _bootstrappedPermissionCenter = false;
-
-  String get _currentRoute => _stack.isEmpty ? AppRoutes.home : _stack.last;
 
   @override
   void didChangeDependencies() {
@@ -44,20 +38,12 @@ class _AppRootState extends State<AppRoot> {
   }
 
   void _navigate(String route) {
-    if (_currentRoute == route) {
+    final normalized = _normalizeRoute(route);
+    if (_currentRoute == normalized) {
       return;
     }
     setState(() {
-      _stack.add(route);
-    });
-  }
-
-  void _back() {
-    if (_stack.length <= 1) {
-      return;
-    }
-    setState(() {
-      _stack.removeLast();
+      _currentRoute = normalized;
     });
   }
 
@@ -146,52 +132,50 @@ class _AppRootState extends State<AppRoot> {
   }
 
   Widget _buildScreen(String route) {
-    final onBack = _stack.length > 1 ? _back : null;
+    final normalized = _normalizeRoute(route);
 
-    return switch (route) {
-      AppRoutes.home => HomeScreen(
-          currentRoute: route,
-          onNavigate: _navigate,
-        ),
-      AppRoutes.connect => ConnectScreen(
-          currentRoute: route,
-          onNavigate: _navigate,
-          onBack: onBack,
-        ),
-      AppRoutes.devicesLab => DevicesLabScreen(
-          currentRoute: route,
-          onNavigate: _navigate,
-          onBack: onBack,
-        ),
-      AppRoutes.wards => WardsScreen(
-          currentRoute: route,
-          onNavigate: _navigate,
-          onBack: onBack,
-        ),
-      AppRoutes.monitor => MonitorScreen(
-          currentRoute: route,
-          onNavigate: _navigate,
-          onBack: onBack,
-        ),
-      AppRoutes.medicalCard => MedicalCardScreen(
-          currentRoute: route,
-          onNavigate: _navigate,
-          onBack: onBack,
-        ),
+    return switch (normalized) {
       AppRoutes.profile => ProfileScreen(
-          currentRoute: route,
+          currentRoute: normalized,
           onNavigate: _navigate,
-          onBack: onBack,
+          onBack: null,
         ),
-      AppRoutes.settings => SettingsScreen(
-          currentRoute: route,
+      AppRoutes.data => DataScreen(
+          currentRoute: normalized,
           onNavigate: _navigate,
-          onBack: onBack,
+          onBack: null,
         ),
-      _ => HomeScreen(
-          currentRoute: AppRoutes.home,
+      AppRoutes.watch => WatchScreen(
+          currentRoute: normalized,
           onNavigate: _navigate,
+          onBack: null,
         ),
+      AppRoutes.gps => GpsScreen(
+          currentRoute: normalized,
+          onNavigate: _navigate,
+          onBack: null,
+        ),
+      _ => ProfileScreen(
+          currentRoute: AppRoutes.profile,
+          onNavigate: _navigate,
+          onBack: null,
+        ),
+    };
+  }
+
+  String _normalizeRoute(String route) {
+    return switch (route) {
+      AppRoutes.profile ||
+      AppRoutes.home ||
+      AppRoutes.settings ||
+      AppRoutes.wards ||
+      AppRoutes.medicalCard =>
+        AppRoutes.profile,
+      AppRoutes.data => AppRoutes.data,
+      AppRoutes.watch || AppRoutes.devicesLab || AppRoutes.connect =>
+        AppRoutes.watch,
+      AppRoutes.gps || AppRoutes.monitor => AppRoutes.gps,
+      _ => AppRoutes.profile,
     };
   }
 }

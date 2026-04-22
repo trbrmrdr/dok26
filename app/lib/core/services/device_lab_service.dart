@@ -67,11 +67,11 @@ class DeviceLabService {
         AppPermissionDefinition(
           id: 'android.body_sensors',
           title: 'Датчик пульса / Body sensors',
-          required: true,
+          required: false,
           summary:
-              'Нужен для системного L1-слоя, который читает реальный пульс через датчики Android, если они есть на телефоне.',
+              'Телефонный датчик пульса оставлен только как редкий debug-инструмент. Основной продуктовый путь часов идёт через BLE/vendor bridge и будущий Health Connect bridge.',
           missingText:
-              'Не дано: L1 system collector не сможет читать pulse через Android sensor API.',
+              'Не дано: phone body sensor debug не будет доступен. На обычный сбор данных часов это не влияет.',
         ),
         AppPermissionDefinition(
           id: 'android.activity',
@@ -176,7 +176,7 @@ class DeviceLabService {
           bluetoothName: 'HAYLOU RT · 20:1B:88:F8:99:F4',
           firmware: 'LS05s · V21.01.004.2.1.1.3.51',
           dataRoute:
-              'Watch -> BLE GATT -> companion app и/или системный sensor layer -> наш локальный sync',
+              'Watch -> BLE GATT -> companion app и/или системный health layer -> наш локальный sync',
           syncCadence:
               'По локальной базе: heart rate 144 слота/сутки (~10 минут), steps 24 слота/сутки (~1 час), workout HR ~10 секунд.',
           freshnessTarget:
@@ -204,9 +204,9 @@ class DeviceLabService {
           ],
           stepsToConnect: <String>[
             'Открыть Haylou Fun и залогиниться в companion app.',
-            'Выдать Bluetooth, location, notifications и при наличии системного датчика дать Body Sensors.',
+            'Выдать Bluetooth, location и notifications.',
             'Запустить Add device и дождаться BLE-скана.',
-            'После pairing читать свежие данные через L2, а системный слой держать как fallback.',
+            'После pairing читать свежие данные через L2, а системный health layer использовать только там, где companion app его реально наполняет.',
           ],
           troubleshooting: <String>[
             'Если данные старше часа: открыть Haylou Fun хотя бы один раз, не надеяться только на фоновый sync.',

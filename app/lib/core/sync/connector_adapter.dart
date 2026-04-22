@@ -62,7 +62,7 @@ class HealthLayerAdapter extends ConnectorAdapter {
 
   @override
   String get description =>
-      'Системный production-слой: Android body sensors / system health signals, HealthKit на iOS.';
+      'Системный production-слой: Android Health Connect / system health store, HealthKit на iOS. Телефонный датчик оставляем только как debug-path.';
 
   @override
   ConnectorLayer get layer => ConnectorLayer.healthLayer;

@@ -1918,15 +1918,41 @@ class MainActivity : FlutterActivity() {
         val adapter = bluetoothManager?.adapter
         val missingBlePermissions = missingBlePermissions()
         val missingBodySensorPermissions = missingBodySensorPermissions()
+        val healthConnectInstalled = isPackageInstalled("com.google.android.apps.healthdata")
+        val healthConnectSettingsAvailable =
+            canResolveIntent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS") ||
+                canResolveIntent("android.health.connect.action.HEALTH_HOME_SETTINGS")
         return mapOf(
             "platform" to "android",
             "bluetoothEnabled" to (adapter?.isEnabled == true),
             "bluetoothPermissionGranted" to missingBlePermissions.isEmpty(),
             "bodySensorsPermissionGranted" to missingBodySensorPermissions.isEmpty(),
+            "healthConnectInstalled" to healthConnectInstalled,
+            "healthConnectSettingsAvailable" to healthConnectSettingsAvailable,
+            "healthConnectAvailable" to (healthConnectInstalled || healthConnectSettingsAvailable),
             "notificationsEnabled" to AndroidNotificationHelper.notificationsEnabled(this),
             "notificationPermissionGranted" to AndroidNotificationHelper.notificationPermissionGranted(this),
             "missingBlePermissions" to missingBlePermissions,
         ) + RuntimePrefs.runtimeServiceSnapshot(this)
+    }
+
+    private fun isPackageInstalled(packageName: String): Boolean {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun canResolveIntent(action: String): Boolean {
+        return Intent(action).resolveActivity(packageManager) != null
     }
 
     private fun missingBodySensorPermissions(): List<String> {

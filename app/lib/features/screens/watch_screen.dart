@@ -1,0 +1,519 @@
+import 'package:flutter/material.dart';
+
+import '../../core/design/app_tokens.dart';
+import '../../core/models/device_debug.dart';
+import '../../core/models/discovered_device.dart';
+import '../../core/models/forms.dart';
+import '../../core/state/app_controller.dart';
+import '../base/base_screen.dart';
+import '../widgets/layer_ui.dart';
+
+class WatchScreen extends BaseScreen {
+  const WatchScreen({
+    super.key,
+    required super.currentRoute,
+    required super.onNavigate,
+    required super.onBack,
+  });
+
+  @override
+  String get title => 'Часы';
+
+  @override
+  String get subtitle =>
+      'Компактный список устройств, live-действия и debug-путь по L1/L2/L3 без отдельного экрана устройств.';
+
+  @override
+  String get kicker => 'watch debug';
+
+  @override
+  String get step => 'Часы';
+
+  @override
+  Widget buildBody(BuildContext context, AppController controller) {
+    final devices = controller.realConnectedDevices;
+    final active = controller.activeDevice?.isTestDevice == true
+        ? null
+        : controller.activeDevice;
+    final deviceEvents = controller.recentTimelineEntries
+        .where((item) => item.kind == RuntimeTimelineKind.device)
+        .toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        layerSection(
+          context: context,
+          title: 'Слой часов',
+          subtitle:
+              'Основные действия для теста watch/runtime: scan, pairing, BLE session, sync и collector status.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Wrap(
+                spacing: AppTokens.space10,
+                runSpacing: AppTokens.space10,
+                children: <Widget>[
+                  layerTag(controller.collectorModeLabel),
+                  layerTag(
+                    controller.platformRuntime.runtimeServiceActive
+                        ? 'service active'
+                        : 'service off',
+                    background: controller.platformRuntime.runtimeServiceActive
+                        ? const Color(0x1446725F)
+                        : const Color(0x14A55346),
+                    foreground: controller.platformRuntime.runtimeServiceActive
+                        ? AppTokens.success
+                        : AppTokens.critical,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTokens.space12),
+              Wrap(
+                spacing: AppTokens.space10,
+                runSpacing: AppTokens.space10,
+                children: <Widget>[
+                  layerActionButton(
+                    label: 'Добавить / сканировать',
+                    onPressed: () => _showAddDeviceSheet(
+                      context: context,
+                      controller: controller,
+                    ),
+                    expand: false,
+                  ),
+                  layerActionButton(
+                    label: 'Открыть Bluetooth',
+                    onPressed: controller.openBluetoothSettings,
+                    tone: LayerButtonTone.outline,
+                    expand: false,
+                  ),
+                  if (controller.canAddTestDevice)
+                    layerActionButton(
+                      label: 'Добавить test-device',
+                      onPressed: controller.addTestDeviceForDebug,
+                      tone: LayerButtonTone.subtle,
+                      expand: false,
+                    ),
+                ],
+              ),
+              if (controller.currentPlatform == DebugPlatform.android) ...<Widget>[
+                const SizedBox(height: AppTokens.space12),
+                layerGroup(<Widget>[
+                  layerTile(
+                    title: 'Health Connect',
+                    subtitle: controller.healthConnectStatusMessage,
+                    trailing: controller.healthConnectStatusLabel,
+                  ),
+                ]),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppTokens.space16),
+        layerSection(
+          context: context,
+          title: 'Активное устройство',
+          subtitle: active == null
+              ? 'Пока ни одни часы не выбраны.'
+              : '${active.watchModel} · ${active.adapterLabel} · ${active.layerLabel}',
+          child: active == null
+              ? const Text(
+                  'Добавьте реальные часы через scan/add flow и раскройте их ниже.',
+                  style: TextStyle(color: AppTokens.textSoft),
+                )
+              : Column(
+                  children: <Widget>[
+                    layerGroup(<Widget>[
+                      layerTile(
+                        title: 'Состояние',
+                        subtitle: active.statusText,
+                        trailing: controller.activeDeviceConnectionLabel,
+                      ),
+                      layerTile(
+                        title: 'Последний sync',
+                        subtitle: controller.latestSyncedLabel,
+                        trailing: active.batteryPct > 0
+                            ? '${active.batteryPct}%'
+                            : 'battery ?',
+                      ),
+                      layerTile(
+                        title: 'GATT inventory',
+                        subtitle: active.hasGattInventory
+                            ? '${active.gattServiceCount} services / ${active.gattCharacteristicCount} characteristics'
+                            : 'ещё не снимался',
+                        trailing: active.platform,
+                      ),
+                      layerTile(
+                        title: 'Companion app',
+                        subtitle: active.companionApp.isEmpty
+                            ? 'не задан'
+                            : active.companionApp,
+                        trailing: controller.currentPlatformLabel,
+                      ),
+                    ]),
+                    const SizedBox(height: AppTokens.space12),
+                    Wrap(
+                      spacing: AppTokens.space10,
+                      runSpacing: AppTokens.space10,
+                      children: <Widget>[
+                        layerActionButton(
+                          label: 'Refresh runtime',
+                          onPressed: controller.refreshActiveDeviceRuntimeState,
+                          tone: LayerButtonTone.outline,
+                          expand: false,
+                        ),
+                        layerActionButton(
+                          label: 'Pair',
+                          onPressed: controller.pairActiveDevice,
+                          tone: LayerButtonTone.subtle,
+                          expand: false,
+                        ),
+                        layerActionButton(
+                          label: 'BLE session',
+                          onPressed: controller.openActiveBleSession,
+                          tone: LayerButtonTone.subtle,
+                          expand: false,
+                        ),
+                        layerActionButton(
+                          label: controller.isSyncingWard
+                              ? 'Sync ${(controller.wardSyncProgress * 100).round()}%'
+                              : 'Sync now',
+                          onPressed: controller.isSyncingWard
+                              ? null
+                              : controller.refreshSelectedWard,
+                          expand: false,
+                        ),
+                      ],
+                    ),
+                    if (controller.isSyncingWard) ...<Widget>[
+                      const SizedBox(height: AppTokens.space12),
+                      LinearProgressIndicator(
+                        value: controller.wardSyncProgress,
+                        minHeight: 8,
+                        backgroundColor: AppTokens.line,
+                        color: AppTokens.accent,
+                      ),
+                      const SizedBox(height: AppTokens.space8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          controller.wardSyncStatus,
+                          style: const TextStyle(
+                            color: AppTokens.textSoft,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+        ),
+        const SizedBox(height: AppTokens.space16),
+        layerMiniChart(
+          context: context,
+          title: 'Pulse history',
+          values: controller.pulseSeriesForSelectedWard(),
+          emptyLabel: 'Vitals по активным часам ещё не появились.',
+        ),
+        const SizedBox(height: AppTokens.space16),
+        layerSection(
+          context: context,
+          title: 'Список часов',
+          subtitle:
+              'Компактный список устройств. При раскрытии карточки устройство становится активным.',
+          child: devices.isEmpty
+              ? const Text(
+                  'Реальные устройства пока не добавлены.',
+                  style: TextStyle(color: AppTokens.textSoft),
+                )
+              : Column(
+                  children: List<Widget>.generate(devices.length, (index) {
+                    final device = devices[index];
+                    final isActive = active?.deviceId == device.deviceId;
+                    return Column(
+                      children: <Widget>[
+                        _WatchExpansionTile(
+                          controller: controller,
+                          device: device,
+                          isActive: isActive,
+                        ),
+                        if (index != devices.length - 1)
+                          const Divider(color: AppTokens.line),
+                      ],
+                    );
+                  }),
+                ),
+        ),
+        const SizedBox(height: AppTokens.space16),
+        layerSection(
+          context: context,
+          title: 'Логи связи с часами',
+          subtitle:
+              'Последние device-state события и состояния синхронизации, которые уже записаны локально.',
+          child: deviceEvents.isEmpty
+              ? const Text(
+                  'Device-state событий пока нет.',
+                  style: TextStyle(color: AppTokens.textSoft),
+                )
+              : layerGroup(
+                  deviceEvents
+                      .map(
+                        (item) => layerTile(
+                          title: item.title,
+                          subtitle:
+                              '${item.subtitle}\n${controller.formatTimestampLabel(item.measuredAtIso)}${item.qualityLabel == null ? '' : '\n${item.qualityLabel!}'}',
+                        ),
+                      )
+                      .toList(growable: false),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showAddDeviceSheet({
+    required BuildContext context,
+    required AppController controller,
+  }) async {
+    var isScanning = false;
+    DeviceScanResult? scanResult;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            Future<void> runScan() async {
+              setSheetState(() {
+                isScanning = true;
+              });
+              final result = await controller.startDeviceScan();
+              if (context.mounted) {
+                setSheetState(() {
+                  isScanning = false;
+                  scanResult = result;
+                });
+              }
+            }
+
+            final devices = scanResult?.devices ?? const <DiscoveredDevice>[];
+            final missingPermissions =
+                scanResult?.missingPermissions ?? const <String>[];
+
+            return FractionallySizedBox(
+              heightFactor: 0.92,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppTokens.space14),
+                  child: Material(
+                    borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+                    color: AppTokens.surfaceStrong,
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppTokens.space18),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Center(
+                              child: Container(
+                                width: 44,
+                                height: 5,
+                                margin:
+                                    const EdgeInsets.only(bottom: AppTokens.space16),
+                                decoration: BoxDecoration(
+                                  color: AppTokens.lineStrong,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
+                            ),
+                            layerSection(
+                              context: context,
+                              title: 'Добавление часов',
+                              subtitle:
+                                  'Реальный scan/add flow. Для production дальше можно оставить system/vendor путь без тяжёлого кастомного мастера.',
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    isScanning
+                                        ? 'Идёт поиск реальных BLE-устройств...'
+                                        : _scanSheetMessage(scanResult),
+                                    style: const TextStyle(
+                                      color: AppTokens.textSoft,
+                                      height: 1.45,
+                                    ),
+                                  ),
+                                  const SizedBox(height: AppTokens.space12),
+                                  layerActionButton(
+                                    label: isScanning
+                                        ? 'Сканирование...'
+                                        : 'Сканировать реальные устройства',
+                                    onPressed: isScanning ? null : runScan,
+                                  ),
+                                  if (missingPermissions.isNotEmpty) ...<Widget>[
+                                    const SizedBox(height: AppTokens.space12),
+                                    Text(
+                                      'Не хватает разрешений: ${missingPermissions.join(', ')}',
+                                      style: const TextStyle(
+                                        color: AppTokens.warning,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                  if (devices.isNotEmpty) ...<Widget>[
+                                    const SizedBox(height: AppTokens.space16),
+                                    layerGroup(
+                                      devices
+                                          .map(
+                                            (device) => layerTile(
+                                              title: device.displayName,
+                                              subtitle:
+                                                  'MAC ${device.address} · RSSI ${device.rssi ?? 0} dBm · bonded ${device.isBonded ? 'да' : 'нет'}',
+                                              trailingWidget: Wrap(
+                                                spacing: AppTokens.space8,
+                                                children: <Widget>[
+                                                  layerActionButton(
+                                                    label: 'Pair',
+                                                    onPressed: () async {
+                                                      Navigator.of(sheetContext)
+                                                          .pop();
+                                                      await controller
+                                                          .pairDiscoveredDevice(
+                                                              device);
+                                                    },
+                                                    tone: LayerButtonTone.subtle,
+                                                    expand: false,
+                                                  ),
+                                                  layerActionButton(
+                                                    label: 'Add',
+                                                    onPressed: () async {
+                                                      Navigator.of(sheetContext)
+                                                          .pop();
+                                                      await controller
+                                                          .addScannedDevice(device);
+                                                    },
+                                                    tone:
+                                                        LayerButtonTone.outline,
+                                                    expand: false,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          )
+                                          .toList(growable: false),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _WatchExpansionTile extends StatelessWidget {
+  const _WatchExpansionTile({
+    required this.controller,
+    required this.device,
+    required this.isActive,
+  });
+
+  final AppController controller;
+  final DeviceBinding device;
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: EdgeInsets.zero,
+      onExpansionChanged: (expanded) {
+        if (expanded) {
+          controller.activateDevice(device.deviceId);
+        }
+      },
+      title: Text(
+        device.watchModel,
+        style: const TextStyle(
+          color: AppTokens.text,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      subtitle: Text(
+        '${device.adapterLabel} · ${device.layerLabel}',
+        style: const TextStyle(color: AppTokens.textSoft),
+      ),
+      trailing: layerTag(
+        isActive ? 'active' : (device.isConnected ? 'connected' : 'offline'),
+        background: isActive
+            ? const Color(0x14516B7B)
+            : device.isConnected
+                ? const Color(0x1446725F)
+                : const Color(0x14A55346),
+        foreground:
+            isActive ? AppTokens.control : device.isConnected ? AppTokens.success : AppTokens.critical,
+      ),
+      children: <Widget>[
+        layerGroup(<Widget>[
+          layerTile(
+            title: 'Статус',
+            subtitle: device.statusText,
+            trailing: device.batteryPct > 0 ? '${device.batteryPct}%' : 'battery ?',
+          ),
+          layerTile(
+            title: 'Последний sync',
+            subtitle: controller.formatTimestampLabel(device.lastSyncAtIso),
+          ),
+          layerTile(
+            title: 'BLE / companion',
+            subtitle: device.bluetoothName.isEmpty
+                ? device.companionApp
+                : '${device.bluetoothName} · ${device.companionApp}',
+          ),
+          if (device.hasGattInventory)
+            layerTile(
+              title: 'GATT inventory',
+              subtitle:
+                  '${device.gattServiceCount} services / ${device.gattCharacteristicCount} characteristics',
+            ),
+        ]),
+      ],
+    );
+  }
+}
+
+String _scanSheetMessage(DeviceScanResult? result) {
+  if (result == null) {
+    return 'Нажмите кнопку ниже, чтобы запустить реальный поиск часов рядом с телефоном.';
+  }
+
+  if (result.message.trim().isNotEmpty) {
+    return result.message;
+  }
+
+  return switch (result.status) {
+    DeviceScanStatus.ok => result.hasDevices
+        ? 'Сканирование завершено. Выберите устройство ниже.'
+        : 'Сканирование завершено. Реальных устройств рядом не найдено.',
+    DeviceScanStatus.permissionsRequired =>
+      'BLE-сканирование упёрлось в системные разрешения.',
+    DeviceScanStatus.bluetoothDisabled =>
+      'Bluetooth выключен. Включите его и повторите сканирование.',
+    DeviceScanStatus.unsupported =>
+      'На этой платформе BLE-скан пока не доступен.',
+    DeviceScanStatus.error => 'Сканирование завершилось ошибкой.',
+  };
+}

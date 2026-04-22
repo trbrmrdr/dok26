@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../core/design/app_tokens.dart';
@@ -415,8 +417,7 @@ class MonitorScreen extends BaseScreen {
                       recordedAtLabel: measuredLabel,
                       updatedAtLabel: receivedLabel,
                       cadenceLabel: controller.currentFreshnessTarget,
-                      note:
-                          '${ward.note}\n\nСинхронизировано: $syncedLabel',
+                      note: '${ward.note}\n\nСинхронизировано: $syncedLabel',
                       mode: monitorMode == ScreenDataMode.demo
                           ? ChartDataMode.demo
                           : ChartDataMode.real,
@@ -430,26 +431,11 @@ class MonitorScreen extends BaseScreen {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: pulseSeries.map((value) {
                       return Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: <Widget>[
-                            Container(
-                              width: 18,
-                              height: 32 + (value - 70) * 3,
-                              decoration: BoxDecoration(
-                                color: AppTokens.accent.withOpacity(0.78),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
-                            const SizedBox(height: AppTokens.space8),
-                            Text(
-                              '$value',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppTokens.textSoft,
-                              ),
-                            ),
-                          ],
+                        child: _MiniChartBar(
+                          barWidth: 18,
+                          targetBarHeight: (32 + (value - 70) * 3).toDouble(),
+                          label: '$value',
+                          color: AppTokens.accent.withOpacity(0.78),
                         ),
                       );
                     }).toList(),
@@ -501,26 +487,12 @@ class MonitorScreen extends BaseScreen {
                       children: accuracySeries.map((value) {
                         final normalized = value.clamp(0, 300);
                         return Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: <Widget>[
-                              Container(
-                                width: 16,
-                                height: 28 + (300 - normalized) * 0.24,
-                                decoration: BoxDecoration(
-                                  color: AppTokens.control.withOpacity(0.78),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                              ),
-                              const SizedBox(height: AppTokens.space8),
-                              Text(
-                                '$value',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppTokens.textSoft,
-                                ),
-                              ),
-                            ],
+                          child: _MiniChartBar(
+                            barWidth: 16,
+                            targetBarHeight:
+                                (28 + (300 - normalized) * 0.24).toDouble(),
+                            label: '$value',
+                            color: AppTokens.control.withOpacity(0.78),
                           ),
                         );
                       }).toList(),
@@ -604,13 +576,15 @@ class MonitorScreen extends BaseScreen {
             body: 'Vitals, GPS и device-state trail из SQLite.',
             child: AppDisclosurePanel(
               title: 'Открыть последние события',
-              body: 'Здесь видно, что реально было измерено, получено и записано.',
+              body:
+                  'Здесь видно, что реально было измерено, получено и записано.',
               initiallyExpanded: false,
               child: Column(
                 children: recentEvents
                     .map(
                       (item) => Padding(
-                        padding: const EdgeInsets.only(bottom: AppTokens.space10),
+                        padding:
+                            const EdgeInsets.only(bottom: AppTokens.space10),
                         child: appInfoStrip(
                           context: context,
                           title: item.title,
@@ -662,6 +636,56 @@ class MonitorScreen extends BaseScreen {
           tone: AppActionTone.ghost,
         ),
       ],
+    );
+  }
+}
+
+class _MiniChartBar extends StatelessWidget {
+  const _MiniChartBar({
+    required this.barWidth,
+    required this.targetBarHeight,
+    required this.label,
+    required this.color,
+  });
+
+  final double barWidth;
+  final double targetBarHeight;
+  final String label;
+  final Color color;
+
+  static const TextStyle _labelStyle = TextStyle(
+    fontSize: 12,
+    height: 1,
+    color: AppTokens.textSoft,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const reservedLabelHeight = 16.0;
+        const spacingHeight = AppTokens.space8;
+        final maxBarHeight = math.max(
+          0.0,
+          constraints.maxHeight - reservedLabelHeight - spacingHeight,
+        );
+
+        return Column(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: <Widget>[
+            Container(
+              width: barWidth,
+              height: math.min(targetBarHeight, maxBarHeight),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            const SizedBox(height: spacingHeight),
+            Text(label, style: _labelStyle),
+          ],
+        );
+      },
     );
   }
 }

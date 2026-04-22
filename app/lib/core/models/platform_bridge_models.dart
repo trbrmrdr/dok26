@@ -4,6 +4,9 @@ class PlatformRuntimeSnapshot {
     required this.bluetoothEnabled,
     required this.bluetoothPermissionGranted,
     required this.bodySensorsPermissionGranted,
+    required this.healthConnectAvailable,
+    required this.healthConnectInstalled,
+    required this.healthConnectSettingsAvailable,
     required this.notificationsEnabled,
     required this.notificationPermissionGranted,
     required this.missingBlePermissions,
@@ -17,6 +20,9 @@ class PlatformRuntimeSnapshot {
   final bool bluetoothEnabled;
   final bool bluetoothPermissionGranted;
   final bool bodySensorsPermissionGranted;
+  final bool healthConnectAvailable;
+  final bool healthConnectInstalled;
+  final bool healthConnectSettingsAvailable;
   final bool notificationsEnabled;
   final bool notificationPermissionGranted;
   final List<String> missingBlePermissions;
@@ -35,6 +41,9 @@ class PlatformRuntimeSnapshot {
       bluetoothEnabled: false,
       bluetoothPermissionGranted: false,
       bodySensorsPermissionGranted: false,
+      healthConnectAvailable: false,
+      healthConnectInstalled: false,
+      healthConnectSettingsAvailable: false,
       notificationsEnabled: false,
       notificationPermissionGranted: false,
       missingBlePermissions: const <String>[],
@@ -51,6 +60,10 @@ class PlatformRuntimeSnapshot {
       bluetoothEnabled: map['bluetoothEnabled'] == true,
       bluetoothPermissionGranted: map['bluetoothPermissionGranted'] == true,
       bodySensorsPermissionGranted: map['bodySensorsPermissionGranted'] == true,
+      healthConnectAvailable: map['healthConnectAvailable'] == true,
+      healthConnectInstalled: map['healthConnectInstalled'] == true,
+      healthConnectSettingsAvailable:
+          map['healthConnectSettingsAvailable'] == true,
       notificationsEnabled: map['notificationsEnabled'] == true,
       notificationPermissionGranted:
           map['notificationPermissionGranted'] == true,

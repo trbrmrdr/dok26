@@ -1,0 +1,282 @@
+import '../models/forms.dart';
+import '../models/local_records.dart';
+import '../models/ward.dart';
+import '../services/local_cache_service.dart';
+import '../services/local_database_backend.dart';
+
+class StorageLayerContext {
+  const StorageLayerContext({
+    required this.localDatabase,
+  });
+
+  final LocalDatabaseBackend localDatabase;
+}
+
+class StorageUiStateSnapshot {
+  const StorageUiStateSnapshot({
+    required this.prefsState,
+    required this.deviceRuntime,
+    required this.uiSummary,
+  });
+
+  final AppPrefsState prefsState;
+  final DeviceRuntimeState deviceRuntime;
+  final UiSummaryState uiSummary;
+}
+
+class StorageLocalStateSnapshot {
+  const StorageLocalStateSnapshot({
+    required this.summary,
+    required this.recentVitalRecords,
+    required this.recentLocationRecords,
+    required this.recentDeviceStateRecords,
+  });
+
+  final LocalDatabaseSummary summary;
+  final List<DeviceVitalRecord> recentVitalRecords;
+  final List<DeviceLocationRecord> recentLocationRecords;
+  final List<DeviceStateRecord> recentDeviceStateRecords;
+}
+
+class StorageBootstrapSnapshot {
+  const StorageBootstrapSnapshot({
+    required this.context,
+    required this.uiState,
+    required this.localState,
+  });
+
+  final StorageLayerContext context;
+  final StorageUiStateSnapshot uiState;
+  final StorageLocalStateSnapshot localState;
+}
+
+class StorageLayer {
+  StorageLayer._();
+
+  static Future<StorageLayerContext> createContext() async {
+    final localDatabase = await createLocalDatabaseBackend();
+    return StorageLayerContext(localDatabase: localDatabase);
+  }
+
+  static Future<StorageBootstrapSnapshot> bootstrap({
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) async {
+    final context = await createContext();
+    final uiState = await loadUiState();
+    final localState = await loadLocalState(
+      context,
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: limit,
+    );
+    return StorageBootstrapSnapshot(
+      context: context,
+      uiState: uiState,
+      localState: localState,
+    );
+  }
+
+  static Future<StorageUiStateSnapshot> loadUiState() =>
+      _StoragePrefsStore.loadUiState();
+
+  static Future<AppPrefsState> loadPrefsState() => AppPrefsStore.loadPrefsState();
+
+  static Future<DeviceRuntimeState> loadDeviceRuntime() =>
+      AppPrefsStore.loadDeviceRuntime();
+
+  static Future<UiSummaryState> loadUiSummary() => AppPrefsStore.loadUiSummary();
+
+  static Future<void> persistUiState({
+    required AppPrefsState prefsState,
+    required DeviceRuntimeState deviceRuntime,
+    required UiSummaryState uiSummary,
+  }) {
+    return _StoragePrefsStore.persistUiState(
+      prefsState: prefsState,
+      deviceRuntime: deviceRuntime,
+      uiSummary: uiSummary,
+    );
+  }
+
+  static Future<void> savePrefsState(AppPrefsState state) =>
+      AppPrefsStore.savePrefsState(state);
+
+  static Future<void> saveDeviceRuntime(DeviceRuntimeState state) =>
+      AppPrefsStore.saveDeviceRuntime(state);
+
+  static Future<void> saveUiSummary(UiSummaryState state) =>
+      AppPrefsStore.saveUiSummary(state);
+
+  static Future<bool> hasShownPermissionCenter() =>
+      AppPrefsStore.hasShownPermissionCenter();
+
+  static Future<void> markPermissionCenterShown() =>
+      AppPrefsStore.markPermissionCenterShown();
+
+  static Future<StorageLocalStateSnapshot> loadLocalState(
+    StorageLayerContext context, {
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) {
+    return _StorageDatabaseStore(context).loadLocalState(
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: limit,
+    );
+  }
+
+  static Future<LocalDatabaseSummary> loadSummary(
+    StorageLayerContext context, {
+    String? wardId,
+    String? deviceId,
+  }) {
+    return context.localDatabase.loadSummary(
+      wardId: wardId,
+      deviceId: deviceId,
+    );
+  }
+
+  static Future<List<DeviceVitalRecord>> loadRecentVitals(
+    StorageLayerContext context, {
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) {
+    return context.localDatabase.loadRecentVitals(
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: limit,
+    );
+  }
+
+  static Future<List<DeviceLocationRecord>> loadRecentLocations(
+    StorageLayerContext context, {
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) {
+    return context.localDatabase.loadRecentLocations(
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: limit,
+    );
+  }
+
+  static Future<List<DeviceStateRecord>> loadRecentDeviceStates(
+    StorageLayerContext context, {
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) {
+    return context.localDatabase.loadRecentDeviceStates(
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: limit,
+    );
+  }
+
+  static Future<void> insertVital(
+    StorageLayerContext context,
+    DeviceVitalRecord record,
+  ) {
+    return context.localDatabase.insertVital(record);
+  }
+
+  static Future<void> insertLocation(
+    StorageLayerContext context,
+    DeviceLocationRecord record,
+  ) {
+    return context.localDatabase.insertLocation(record);
+  }
+
+  static Future<void> insertDeviceState(
+    StorageLayerContext context,
+    DeviceStateRecord record,
+  ) {
+    return context.localDatabase.insertDeviceState(record);
+  }
+
+  static Future<void> clearAll(
+    StorageLayerContext context, {
+    String? wardId,
+    String? deviceId,
+  }) {
+    return context.localDatabase.clearAll(
+      wardId: wardId,
+      deviceId: deviceId,
+    );
+  }
+
+  static Future<void> dispose(StorageLayerContext context) =>
+      context.localDatabase.dispose();
+}
+
+class _StoragePrefsStore {
+  _StoragePrefsStore._();
+
+  static Future<StorageUiStateSnapshot> loadUiState() async {
+    final prefsState = await AppPrefsStore.loadPrefsState();
+    final deviceRuntime = await AppPrefsStore.loadDeviceRuntime();
+    final uiSummary = await AppPrefsStore.loadUiSummary();
+    return StorageUiStateSnapshot(
+      prefsState: prefsState,
+      deviceRuntime: deviceRuntime,
+      uiSummary: uiSummary,
+    );
+  }
+
+  static Future<void> persistUiState({
+    required AppPrefsState prefsState,
+    required DeviceRuntimeState deviceRuntime,
+    required UiSummaryState uiSummary,
+  }) async {
+    await Future.wait(<Future<void>>[
+      AppPrefsStore.savePrefsState(prefsState),
+      AppPrefsStore.saveDeviceRuntime(deviceRuntime),
+      AppPrefsStore.saveUiSummary(uiSummary),
+    ]);
+  }
+}
+
+class _StorageDatabaseStore {
+  const _StorageDatabaseStore(this.context);
+
+  final StorageLayerContext context;
+
+  Future<StorageLocalStateSnapshot> loadLocalState({
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) async {
+    final summary = await context.localDatabase.loadSummary(
+      wardId: wardId,
+      deviceId: deviceId,
+    );
+    final recentVitalRecords = await context.localDatabase.loadRecentVitals(
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: limit,
+    );
+    final recentLocationRecords =
+        await context.localDatabase.loadRecentLocations(
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: limit,
+    );
+    final recentDeviceStateRecords =
+        await context.localDatabase.loadRecentDeviceStates(
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: limit,
+    );
+    return StorageLocalStateSnapshot(
+      summary: summary,
+      recentVitalRecords: recentVitalRecords,
+      recentLocationRecords: recentLocationRecords,
+      recentDeviceStateRecords: recentDeviceStateRecords,
+    );
+  }
+}

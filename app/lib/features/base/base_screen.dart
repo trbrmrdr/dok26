@@ -135,278 +135,289 @@ abstract class BaseScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(phoneRadius),
                             child: Material(
                               color: Colors.transparent,
-                              child: Column(
+                              child: Stack(
                                 children: <Widget>[
-                                  if (showPreviewChrome) ...<Widget>[
-                                    Container(
-                                      width: 124,
-                                      height: 30,
-                                      margin: const EdgeInsets.only(top: 10),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF1A1E21),
-                                        borderRadius:
-                                            BorderRadius.circular(999),
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          22, 16, 22, 10),
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: <Widget>[
-                                          const Text(
-                                            '9:41',
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: 0.5,
-                                              color: Color(0xB8172229),
-                                            ),
+                                  Column(
+                                    children: <Widget>[
+                                      if (showPreviewChrome) ...<Widget>[
+                                        Container(
+                                          width: 124,
+                                          height: 30,
+                                          margin:
+                                              const EdgeInsets.only(top: 10),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF1A1E21),
+                                            borderRadius:
+                                                BorderRadius.circular(999),
                                           ),
-                                          Row(
-                                            children: List<Widget>.generate(
-                                              3,
-                                              (index) => Container(
-                                                width: index == 0
-                                                    ? 8
-                                                    : index == 1
-                                                        ? 15
-                                                        : 22,
-                                                height: index == 2 ? 10 : 8,
-                                                margin: const EdgeInsets.only(
-                                                    left: 6),
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      const Color(0xB8172229),
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          999),
+                                        ),
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                              22, 16, 22, 10),
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: <Widget>[
+                                              const Text(
+                                                '9:41',
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w800,
+                                                  letterSpacing: 0.5,
+                                                  color: Color(0xB8172229),
                                                 ),
                                               ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                  Expanded(
-                                    child: Padding(
-                                      padding: EdgeInsets.fromLTRB(
-                                        bodyHorizontalPadding,
-                                        bodyTopPadding,
-                                        bodyHorizontalPadding,
-                                        bodyBottomPadding,
-                                      ),
-                                      child: Column(
-                                        children: <Widget>[
-                                          Expanded(
-                                            child: LayoutBuilder(
-                                              builder: (context, constraints) {
-                                                return SingleChildScrollView(
-                                                  padding: EdgeInsets.fromLTRB(
-                                                    showPreviewChrome ? 10 : 0,
-                                                    0,
-                                                    showPreviewChrome ? 10 : 0,
-                                                    18,
-                                                  ),
-                                                  child: ConstrainedBox(
-                                                    constraints: BoxConstraints(
-                                                      minHeight:
-                                                          constraints.maxHeight,
+                                              Row(
+                                                children: List<Widget>.generate(
+                                                  3,
+                                                  (index) => Container(
+                                                    width: index == 0
+                                                        ? 8
+                                                        : index == 1
+                                                            ? 15
+                                                            : 22,
+                                                    height:
+                                                        index == 2 ? 10 : 8,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            left: 6),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xB8172229),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              999),
                                                     ),
-                                                    child: Column(
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .start,
-                                                      children: <Widget>[
-                                                        Padding(
-                                                          padding: EdgeInsets
-                                                              .fromLTRB(
-                                                            headerHorizontalPadding,
-                                                            18,
-                                                            headerHorizontalPadding,
-                                                            12,
-                                                          ),
-                                                          child: Column(
-                                                            crossAxisAlignment:
-                                                                CrossAxisAlignment
-                                                                    .start,
-                                                            children: <Widget>[
-                                                              Row(
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                      Expanded(
+                                        child: Padding(
+                                          padding: EdgeInsets.fromLTRB(
+                                            bodyHorizontalPadding,
+                                            bodyTopPadding,
+                                            bodyHorizontalPadding,
+                                            bodyBottomPadding,
+                                          ),
+                                          child: Column(
+                                            children: <Widget>[
+                                              Expanded(
+                                                child: LayoutBuilder(
+                                                  builder:
+                                                      (context, constraints) {
+                                                    return SingleChildScrollView(
+                                                      padding:
+                                                          EdgeInsets.fromLTRB(
+                                                        showPreviewChrome
+                                                            ? 10
+                                                            : 0,
+                                                        0,
+                                                        showPreviewChrome
+                                                            ? 10
+                                                            : 0,
+                                                        18,
+                                                      ),
+                                                      child: ConstrainedBox(
+                                                        constraints:
+                                                            BoxConstraints(
+                                                          minHeight: constraints
+                                                              .maxHeight,
+                                                        ),
+                                                        child: Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: <Widget>[
+                                                            Padding(
+                                                              padding:
+                                                                  EdgeInsets
+                                                                      .fromLTRB(
+                                                                headerHorizontalPadding,
+                                                                18,
+                                                                headerHorizontalPadding,
+                                                                12,
+                                                              ),
+                                                              child: Column(
+                                                                crossAxisAlignment:
+                                                                    CrossAxisAlignment
+                                                                        .start,
                                                                 children: <Widget>[
-                                                                  Expanded(
-                                                                    child:
-                                                                        Align(
-                                                                      alignment:
-                                                                          Alignment
-                                                                              .centerLeft,
-                                                                      child: onBack !=
-                                                                              null
-                                                                          ? TextButton(
-                                                                              onPressed: onBack,
-                                                                              style: TextButton.styleFrom(
-                                                                                backgroundColor: Colors.white.withOpacity(0.62),
-                                                                                foregroundColor: AppTokens.textSoft,
-                                                                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                                                                shape: RoundedRectangleBorder(
-                                                                                  borderRadius: BorderRadius.circular(999),
-                                                                                  side: const BorderSide(color: AppTokens.line),
+                                                                  Row(
+                                                                    children: <Widget>[
+                                                                      Expanded(
+                                                                        child:
+                                                                            Align(
+                                                                          alignment:
+                                                                              Alignment.centerLeft,
+                                                                          child: onBack != null
+                                                                              ? TextButton(
+                                                                                  onPressed: onBack,
+                                                                                  style: TextButton.styleFrom(
+                                                                                    backgroundColor: Colors.white.withOpacity(0.62),
+                                                                                    foregroundColor: AppTokens.textSoft,
+                                                                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                                                                    shape: RoundedRectangleBorder(
+                                                                                      borderRadius: BorderRadius.circular(999),
+                                                                                      side: const BorderSide(color: AppTokens.line),
+                                                                                    ),
+                                                                                  ),
+                                                                                  child: const Text(
+                                                                                    'Назад',
+                                                                                  ),
+                                                                                )
+                                                                              : Container(
+                                                                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                                                                  decoration: BoxDecoration(
+                                                                                    color: accentSoft,
+                                                                                    borderRadius: BorderRadius.circular(999),
+                                                                                  ),
+                                                                                  child: Text(
+                                                                                    'watch guard',
+                                                                                    style: TextStyle(
+                                                                                      color: accent,
+                                                                                      fontSize: 12,
+                                                                                      fontWeight: FontWeight.w800,
+                                                                                      letterSpacing: 1.0,
+                                                                                    ),
+                                                                                  ),
                                                                                 ),
-                                                                              ),
-                                                                              child: const Text(
-                                                                                'Назад',
-                                                                              ),
-                                                                            )
-                                                                          : Container(
-                                                                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                                                              decoration: BoxDecoration(
-                                                                                color: accentSoft,
-                                                                                borderRadius: BorderRadius.circular(999),
-                                                                              ),
-                                                                              child: Text(
-                                                                                'watch guard',
-                                                                                style: TextStyle(
-                                                                                  color: accent,
-                                                                                  fontSize: 12,
-                                                                                  fontWeight: FontWeight.w800,
-                                                                                  letterSpacing: 1.0,
-                                                                                ),
-                                                                              ),
-                                                                            ),
-                                                                    ),
+                                                                        ),
+                                                                      ),
+                                                                      const SizedBox(
+                                                                          width:
+                                                                              AppTokens.space12),
+                                                                      Container(
+                                                                        padding: const EdgeInsets
+                                                                            .symmetric(
+                                                                            horizontal:
+                                                                                14,
+                                                                            vertical:
+                                                                                10),
+                                                                        decoration:
+                                                                            BoxDecoration(
+                                                                          color: Colors
+                                                                              .white
+                                                                              .withOpacity(0.62),
+                                                                          borderRadius:
+                                                                              BorderRadius.circular(999),
+                                                                          border:
+                                                                              Border.all(color: AppTokens.line),
+                                                                        ),
+                                                                        child:
+                                                                            Text(
+                                                                          step,
+                                                                          style:
+                                                                              const TextStyle(
+                                                                            color:
+                                                                                AppTokens.textSoft,
+                                                                            fontSize:
+                                                                                12,
+                                                                            fontWeight:
+                                                                                FontWeight.w800,
+                                                                            letterSpacing:
+                                                                                1.0,
+                                                                          ),
+                                                                        ),
+                                                                      ),
+                                                                    ],
                                                                   ),
                                                                   const SizedBox(
-                                                                      width: AppTokens
-                                                                          .space12),
-                                                                  Container(
-                                                                    padding: const EdgeInsets
-                                                                        .symmetric(
-                                                                        horizontal:
-                                                                            14,
-                                                                        vertical:
-                                                                            10),
-                                                                    decoration:
-                                                                        BoxDecoration(
-                                                                      color: Colors
-                                                                          .white
-                                                                          .withOpacity(
-                                                                              0.62),
-                                                                      borderRadius:
-                                                                          BorderRadius.circular(
-                                                                              999),
-                                                                      border: Border.all(
+                                                                      height: AppTokens
+                                                                          .space14),
+                                                                  Wrap(
+                                                                    spacing:
+                                                                        AppTokens
+                                                                            .space8,
+                                                                    runSpacing:
+                                                                        AppTokens
+                                                                            .space8,
+                                                                    crossAxisAlignment:
+                                                                        WrapCrossAlignment
+                                                                            .center,
+                                                                    children: <Widget>[
+                                                                      Text(
+                                                                        kicker,
+                                                                        style:
+                                                                            TextStyle(
                                                                           color:
-                                                                              AppTokens.line),
-                                                                    ),
-                                                                    child: Text(
-                                                                      step,
-                                                                      style:
-                                                                          const TextStyle(
-                                                                        color: AppTokens
-                                                                            .textSoft,
-                                                                        fontSize:
-                                                                            12,
-                                                                        fontWeight:
-                                                                            FontWeight.w800,
-                                                                        letterSpacing:
-                                                                            1.0,
+                                                                              accent,
+                                                                          fontSize:
+                                                                              11,
+                                                                          fontWeight:
+                                                                              FontWeight.w900,
+                                                                          letterSpacing:
+                                                                              1.2,
+                                                                        ),
                                                                       ),
-                                                                    ),
+                                                                      _DataModeChip(
+                                                                        mode:
+                                                                            resolveDataMode(
+                                                                          controller,
+                                                                        ),
+                                                                      ),
+                                                                    ],
                                                                   ),
-                                                                ],
-                                                              ),
-                                                              const SizedBox(
-                                                                  height: AppTokens
-                                                                      .space14),
-                                                              Wrap(
-                                                                spacing:
-                                                                    AppTokens
-                                                                        .space8,
-                                                                runSpacing:
-                                                                    AppTokens
-                                                                        .space8,
-                                                                crossAxisAlignment:
-                                                                    WrapCrossAlignment
-                                                                        .center,
-                                                                children: <Widget>[
+                                                                  const SizedBox(
+                                                                      height: AppTokens
+                                                                          .space8),
                                                                   Text(
-                                                                    kicker,
-                                                                    style:
-                                                                        TextStyle(
-                                                                      color:
-                                                                          accent,
-                                                                      fontSize:
-                                                                          11,
-                                                                      fontWeight:
-                                                                          FontWeight
-                                                                              .w900,
-                                                                      letterSpacing:
-                                                                          1.2,
-                                                                    ),
+                                                                    title,
+                                                                    style: Theme.of(
+                                                                            context)
+                                                                        .textTheme
+                                                                        .displaySmall,
                                                                   ),
-                                                                  _DataModeChip(
-                                                                    mode:
-                                                                        resolveDataMode(
-                                                                      controller,
-                                                                    ),
+                                                                  const SizedBox(
+                                                                      height: AppTokens
+                                                                          .space8),
+                                                                  Text(
+                                                                    subtitle,
+                                                                    style: Theme.of(
+                                                                            context)
+                                                                        .textTheme
+                                                                        .bodyLarge
+                                                                        ?.copyWith(
+                                                                          color:
+                                                                              AppTokens.textSoft,
+                                                                        ),
                                                                   ),
                                                                 ],
                                                               ),
-                                                              const SizedBox(
-                                                                  height: AppTokens
-                                                                      .space8),
-                                                              Text(
-                                                                title,
-                                                                style: Theme.of(
-                                                                        context)
-                                                                    .textTheme
-                                                                    .displaySmall,
-                                                              ),
-                                                              const SizedBox(
-                                                                  height: AppTokens
-                                                                      .space8),
-                                                              Text(
-                                                                subtitle,
-                                                                style: Theme.of(
-                                                                        context)
-                                                                    .textTheme
-                                                                    .bodyLarge
-                                                                    ?.copyWith(
-                                                                      color: AppTokens
-                                                                          .textSoft,
-                                                                    ),
-                                                              ),
-                                                            ],
-                                                          ),
+                                                            ),
+                                                            buildBody(context,
+                                                                controller),
+                                                          ],
                                                         ),
-                                                        if (controller.flash !=
-                                                            null) ...<Widget>[
-                                                          _FlashBanner(
-                                                              message:
-                                                                  controller
-                                                                      .flash!),
-                                                          const SizedBox(
-                                                              height: AppTokens
-                                                                  .space12),
-                                                        ],
-                                                        buildBody(context,
-                                                            controller),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                );
-                                              },
-                                            ),
+                                                      ),
+                                                    );
+                                                  },
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                        ],
+                                        ),
+                                      ),
+                                      _BottomNav(
+                                        currentRoute: currentRoute,
+                                        onNavigate: onNavigate,
+                                      ),
+                                    ],
+                                  ),
+                                  if (controller.flash != null)
+                                    Positioned(
+                                      left: showPreviewChrome ? 22 : 18,
+                                      right: showPreviewChrome ? 22 : 18,
+                                      bottom: showPreviewChrome ? 88 : 82,
+                                      child: IgnorePointer(
+                                        child: _FlashToast(
+                                          message: controller.flash!,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  _BottomNav(
-                                    currentRoute: currentRoute,
-                                    onNavigate: onNavigate,
-                                  ),
                                 ],
                               ),
                             ),
@@ -437,12 +448,27 @@ class _BottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const items = <_NavItem>[
-      _NavItem(AppRoutes.home, 'Старт'),
-      _NavItem(AppRoutes.devicesLab, 'Устройства',
-          aliases: <String>[AppRoutes.connect]),
-      _NavItem(AppRoutes.monitor, 'Монитор'),
-      _NavItem(AppRoutes.profile, 'Профиль',
-          aliases: <String>[AppRoutes.settings]),
+      _NavItem(
+        AppRoutes.profile,
+        'Профиль',
+        aliases: <String>[
+          AppRoutes.home,
+          AppRoutes.settings,
+          AppRoutes.wards,
+          AppRoutes.medicalCard,
+        ],
+      ),
+      _NavItem(AppRoutes.data, 'Данные'),
+      _NavItem(
+        AppRoutes.watch,
+        'Часы',
+        aliases: <String>[AppRoutes.devicesLab, AppRoutes.connect],
+      ),
+      _NavItem(
+        AppRoutes.gps,
+        'GPS',
+        aliases: <String>[AppRoutes.monitor],
+      ),
     ];
 
     return Material(
@@ -521,8 +547,8 @@ class _NavItem {
   }
 }
 
-class _FlashBanner extends StatelessWidget {
-  const _FlashBanner({required this.message});
+class _FlashToast extends StatelessWidget {
+  const _FlashToast({required this.message});
 
   final FlashMessage message;
 
@@ -545,6 +571,13 @@ class _FlashBanner extends StatelessWidget {
         color: background,
         borderRadius: BorderRadius.circular(AppTokens.radiusLg),
         border: Border.all(color: AppTokens.line),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x241B242B),
+            blurRadius: 24,
+            offset: Offset(0, 10),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

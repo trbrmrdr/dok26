@@ -119,7 +119,8 @@ extension AppControllerRuntime on AppController {
       ),
     );
     if (prefsState.settings.notifyNewData) {
-      await _platformBridgeService.showLocalNotification(
+      await NotificationsLayer.showLocalNotification(
+        _notificationsLayerContext,
         title: 'Watch Guard',
         body:
             'Сформирован локальный SOS пакет: pulse ${ward.lastPulse}, battery ${ward.batteryPct}%.',
@@ -195,7 +196,7 @@ extension AppControllerRuntime on AppController {
   }
 
   Future<void> clearLocalStoredData() async {
-    await _localDatabase.clearAll();
+    await StorageLayer.clearAll(_storageContext);
     _recentVitalRecords = const <DeviceVitalRecord>[];
     _recentLocationRecords = const <DeviceLocationRecord>[];
     _recentDeviceStateRecords = const <DeviceStateRecord>[];
@@ -237,30 +238,10 @@ extension AppControllerRuntime on AppController {
   }
 
   Future<void> refreshSystemPermissionStateImpl({bool notify = true}) async {
-    final runtime = await _platformBridgeService.inspectRuntime();
-    final locationAccess = await _locationCaptureService.inspectAccess();
-
-    _platformRuntime = runtime;
-    _locationAccess = locationAccess;
-
-    final nextPermissionGrants = <String, bool>{
-      ..._deviceLab.defaultPermissionGrants,
-      ...deviceRuntime.permissionGrants,
-      'android.bluetooth': runtime.bluetoothPermissionGranted,
-      'android.body_sensors': runtime.bodySensorsPermissionGranted,
-      'android.notifications': runtime.notificationPermissionGranted,
-      'android.location': locationAccess.permissionGranted,
-      'android.background_location': locationAccess.backgroundGranted,
-    };
-
-    _deviceRuntime = deviceRuntime.copyWith(
-      permissionGrants: nextPermissionGrants,
+    await PermissionsLayer.refreshSystemPermissionState(
+      _permissionsLayerContext,
+      notify: notify,
     );
-
-    if (notify) {
-      _notify();
-    }
-    await persistStateImpl();
   }
 
   Future<void> onAppLifecycleChangedImpl(AppLifecycleState state) async {
@@ -278,74 +259,18 @@ extension AppControllerRuntime on AppController {
   }
 
   Future<void> restoreAfterBootIfNeeded() async {
-    final signal = await _platformBridgeService.consumeBootRecoverySignal();
-    if (!signal.pending) {
-      return;
+    final outcome = await BootLayer.restoreAfterBoot(_bootLayerContext);
+    _platformRuntime = outcome.runtimeSnapshot;
+    if (outcome.flash != null) {
+      setFlash(outcome.flash);
     }
-
-    final bootLabel = signal.hasTimestamp
-        ? formatTimestampLabelImpl(signal.bootAtIso)
-        : 'только что';
-
-    if (prefsState.settings.notifyAppRestartedDev) {
-      await _notifyEventIfAllowed(
-        key: 'boot_recovery',
-        marker: signal.bootAtIso,
-        title: 'Watch Guard',
-        body:
-            'Телефон перезагрузился. Приложение восстановило локальный runtime и проверяет GPS/runtime policy.',
-        notificationId: 8802,
-      );
-    }
-
-    await refreshActiveDeviceRuntimeState();
-    await ensureBackgroundRuntimeImpl(reason: 'boot_recovery');
-
-    if (headlessRuntimeOwnsCollection) {
-      await refreshLocalDatabaseStateImpl();
-      setFlash(
-        FlashMessage(
-          tone: FlashTone.success,
-          text:
-              'После ребута headless runtime уже активен и сам продолжает GPS/BLE сбор, boot: $bootLabel.',
-        ),
-      );
-      return;
-    }
-
-    final access = await _locationCaptureService.inspectAccess();
-    if (!access.serviceEnabled || !access.permissionGranted) {
-      setFlash(
-        const FlashMessage(
-          tone: FlashTone.info,
-          text:
-              'После ребута runtime восстановлен, но GPS пока не активен: проверь геолокацию и системные сервисы.',
-        ),
-      );
-      return;
-    }
-
-    await _gpsPolicyService.triggerNow(
-      settings: prefsState.settings,
-      onTick: runGpsPolicyTickImpl,
-    );
-    await tryAutoRefreshAfterResume(force: true);
-    setFlash(
-      FlashMessage(
-        tone: FlashTone.success,
-        text:
-            'После ребута локальный runtime восстановлен. GPS policy снова запущен, boot: $bootLabel.',
-      ),
-    );
   }
 
   Future<void> ensureBackgroundRuntimeImpl({
     required String reason,
   }) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return;
-    }
-    _platformRuntime = await _platformBridgeService.startBackgroundRuntime(
+    _platformRuntime = await BootLayer.ensureBackgroundRuntime(
+      _bootLayerContext,
       reason: reason,
     );
   }
@@ -373,152 +298,29 @@ extension AppControllerRuntime on AppController {
   }
 
   bool _isRefreshStale(String? isoString) {
-    if (isoString == null || isoString.isEmpty) {
-      return true;
-    }
-    final parsed = DateTime.tryParse(isoString)?.toUtc();
-    if (parsed == null) {
-      return true;
-    }
-    final diff = DateTime.now().toUtc().difference(parsed);
-    return diff.inMinutes >= max(1, prefsState.settings.latestSyncMinutes);
+    return TimeHelper.isIsoOlderThanMinutes(
+      isoString,
+      max(1, prefsState.settings.latestSyncMinutes),
+    );
   }
 
   Future<void> handlePermissionActionImpl(String permissionId) async {
-    await AppPrefsStore.markPermissionRequested(permissionId);
-
-    if (permissionId == 'android.location' ||
-        permissionId == 'android.background_location') {
-      final accessBefore = await _locationCaptureService.inspectAccess();
-      _locationAccess = accessBefore;
-
-      if (!accessBefore.serviceEnabled) {
-        await refreshSystemPermissionStateImpl(notify: false);
-        commitStateImpl(
-          'Служба геолокации выключена. Включи GPS в системных настройках и повтори действие.',
-          tone: FlashTone.info,
-        );
-        restartGpsPolicyLoopImpl();
-        return;
-      }
-
-      final isBackgroundPermission =
-          permissionId == 'android.background_location';
-      final alreadyGranted = isBackgroundPermission
-          ? accessBefore.backgroundGranted
-          : accessBefore.permissionGranted;
-
-      if (alreadyGranted) {
-        await refreshSystemPermissionStateImpl(notify: false);
-        commitStateImpl('Состояние геолокации проверено.');
-        restartGpsPolicyLoopImpl();
-        return;
-      }
-
-      if (accessBefore.deniedForever) {
-        await refreshSystemPermissionStateImpl(notify: false);
-        commitStateImpl(
-          'Android больше не показывает этот доступ автоматически. Открой настройки приложения и включи геолокацию вручную.',
-          tone: FlashTone.info,
-        );
-        restartGpsPolicyLoopImpl();
-        return;
-      }
-
-      await Geolocator.requestPermission();
-      await refreshSystemPermissionStateImpl(notify: false);
-      final grantedNow = isBackgroundPermission
-          ? _locationAccess.backgroundGranted
-          : _locationAccess.permissionGranted;
-      commitStateImpl(
-        grantedNow
-            ? isBackgroundPermission
-                ? 'Фоновая геолокация обновлена.'
-                : 'Доступ к геолокации обновлён.'
-            : _locationAccess.deniedForever
-                ? 'Android перевёл геолокацию в ручной режим. Дальше доступ нужно включать через настройки приложения.'
-                : isBackgroundPermission
-                    ? 'Фоновая геолокация пока не выдана. Повтори запрос или включи её вручную в настройках приложения.'
-                    : 'Геолокация пока не выдана. Повтори запрос или включи её вручную в настройках приложения.',
-        tone: grantedNow ? FlashTone.success : FlashTone.info,
-      );
-      restartGpsPolicyLoopImpl();
-      return;
-    }
-
-    if (permissionId == 'android.bluetooth' ||
-        permissionId == 'android.body_sensors' ||
-        permissionId == 'android.notifications') {
-      if (!isPermissionGranted(permissionId)) {
-        _platformRuntime =
-            await _platformBridgeService.requestRuntimePermission(permissionId);
-      } else {
-        _platformRuntime = await _platformBridgeService.inspectRuntime();
-      }
-
-      await refreshSystemPermissionStateImpl(notify: false);
-      final granted = isPermissionGranted(permissionId);
-      commitStateImpl(
-        granted
-            ? 'Системный доступ обновлён.'
-            : 'Системный доступ не выдан. Если Android больше не показывает диалог, открой настройки приложения и включи его вручную.',
-        tone: granted ? FlashTone.success : FlashTone.info,
-      );
-      return;
-    }
-
-    await refreshSystemPermissionStateImpl(notify: false);
-    commitStateImpl(
-      'Для "$permissionId" автоматический runtime-bridge ещё не подключён. Сейчас доступ можно только проверить вручную.',
-      tone: FlashTone.info,
+    await PermissionsLayer.handlePermissionAction(
+      _permissionsLayerContext,
+      permissionId,
     );
   }
 
   Future<void> openAppSettingsImpl() async {
-    final opened = await _platformBridgeService.openAppSettings();
-    if (!opened) {
-      commitStateImpl(
-        'Не удалось открыть системные настройки приложения.',
-        tone: FlashTone.danger,
-      );
-      return;
-    }
-    setFlash(
-      const FlashMessage(
-        tone: FlashTone.info,
-        text: 'Системные настройки приложения открыты.',
-      ),
-    );
+    await PermissionsLayer.openAppSettings(_permissionsLayerContext);
   }
 
   Future<void> openLocationSettingsImpl() async {
-    final opened = await _platformBridgeService.openLocationSettings();
-    if (!opened) {
-      commitStateImpl(
-        'Не удалось открыть системные настройки геолокации.',
-        tone: FlashTone.danger,
-      );
-      return;
-    }
-    setFlash(
-      const FlashMessage(
-        tone: FlashTone.info,
-        text: 'Системные настройки геолокации открыты.',
-      ),
-    );
+    await PermissionsLayer.openLocationSettings(_permissionsLayerContext);
   }
 
   Future<void> captureCurrentLocationImpl() async {
-    final permissionRequestedBefore =
-        await AppPrefsStore.hasRequestedPermission('android.location');
-    if (!permissionRequestedBefore) {
-      await AppPrefsStore.markPermissionRequested('android.location');
-    }
-
-    final result = await captureAndPersistLocationImpl(
-      requestPermissionIfNeeded: !permissionRequestedBefore,
-      fromPolicyLoop: false,
-    );
+    final result = await GpsLayer.captureCurrentLocation(_gpsLayerContext);
     if (!result.isSuccess) {
       commitStateImpl(
         result.message,
@@ -530,125 +332,29 @@ extension AppControllerRuntime on AppController {
       return;
     }
 
-    commitStateImpl(result.message);
+    commitStateImpl('GPS обновлён. ${result.message}');
   }
 
   Future<void> sendNotificationPreview(String type) async {
-    final payload = switch (type) {
-      'new_data' => (
-          title: 'Watch Guard',
-          body:
-              'Проверка уведомления: новые локальные данные сохранены в SQLite.',
-          id: 8804,
-        ),
-      'upload_success' => (
-          title: 'Watch Guard',
-          body:
-              'Проверка уведомления: пакет данных успешно отправлен. Реально сработает после серверного этапа.',
-          id: 8805,
-        ),
-      _ => (
-          title: 'Watch Guard',
-          body:
-              'Проверка уведомления: нужен ручной sync, открой companion app и повтори refresh.',
-          id: 8803,
-        ),
-    };
-    final shown = await _platformBridgeService.showLocalNotification(
-      title: payload.title,
-      body: payload.body,
-      notificationId: payload.id,
-    );
+    final result =
+        await NotificationsLayer.sendPreview(_notificationsLayerContext, type);
     _commit(
-      shown
+      result.shown
           ? 'Уведомление отправлено.'
           : 'Не удалось показать уведомление. Проверь системный доступ к уведомлениям.',
-      tone: shown ? FlashTone.success : FlashTone.info,
+      tone: result.shown ? FlashTone.success : FlashTone.info,
     );
   }
 
-  void restartGpsPolicyLoopImpl() {
-    if (kIsWeb || headlessRuntimeOwnsCollection) {
-      _gpsPolicyService.stop();
-      return;
-    }
+  void restartGpsPolicyLoopImpl() => GpsLayer.restartPolicyLoop(_gpsLayerContext);
 
-    _gpsPolicyService.restart(
-      settings: prefsState.settings,
-      onTick: runGpsPolicyTickImpl,
-    );
-  }
-
-  Future<GpsPolicyOutcome> runGpsPolicyTickImpl() async {
-    final access = await _locationCaptureService.inspectAccess();
-    await refreshSystemPermissionStateImpl(notify: false);
-
-    if (!access.serviceEnabled || !access.permissionGranted) {
-      return GpsPolicyOutcome(
-        nextDelay: standardGpsDelayImpl(),
-      );
-    }
-
-    final result = await captureAndPersistLocationImpl(
-      requestPermissionIfNeeded: false,
-      fromPolicyLoop: true,
-      silentOnSuccess: true,
-    );
-    return GpsPolicyOutcome(
-      nextDelay: result.isSuccess && !result.meetsAccuracyTarget
-          ? poorAccuracyGpsDelayImpl()
-          : standardGpsDelayImpl(),
-    );
-  }
-
-  Duration standardGpsDelayImpl() =>
-      Duration(minutes: max(1, prefsState.settings.gpsIntervalMinutes));
-
-  Duration poorAccuracyGpsDelayImpl() => Duration(
-        minutes: max(1, prefsState.settings.gpsRetryPoorAccuracyMinutes),
-      );
+  Future<GpsPolicyOutcome> runGpsPolicyTickImpl() =>
+      GpsLayer.runPolicyTick(_gpsLayerContext);
 
   List<String> requiredPermissionIdsForCurrentFlowImpl() {
-    final platform = currentPlatform;
-    final adapterId = deviceRuntime.selectedAdapterId;
-    if (platform == DebugPlatform.ios) {
-      return switch (adapterId) {
-        'health_layer' => <String>[
-            'ios.notifications',
-            'ios.healthkit',
-            'ios.background_refresh',
-          ],
-        'vendor_sdk' => <String>[
-            'ios.notifications',
-            'ios.bluetooth',
-            'ios.background_refresh',
-          ],
-        _ => <String>[
-            'ios.notifications',
-            'ios.bluetooth',
-          ],
-      };
-    }
-
-    return switch (adapterId) {
-      'health_layer' => <String>[
-          'android.notifications',
-          'android.body_sensors',
-          'android.background_location',
-        ],
-      'vendor_sdk' => <String>[
-          'android.notifications',
-          'android.bluetooth',
-          'android.location',
-          'android.background_location',
-        ],
-      _ => <String>[
-          'android.notifications',
-          'android.bluetooth',
-          'android.location',
-          'android.background_location',
-        ],
-    };
+    return PermissionsLayer.requiredPermissionIdsForCurrentFlow(
+      _permissionsLayerContext,
+    );
   }
 
   String _fallbackFreshnessTarget() {
@@ -691,94 +397,6 @@ extension AppControllerRuntime on AppController {
     ];
   }
 
-  Future<LocationCaptureResult> captureAndPersistLocationImpl({
-    required bool requestPermissionIfNeeded,
-    required bool fromPolicyLoop,
-    bool silentOnSuccess = false,
-  }) async {
-    final active = activeDevice;
-    final result = await _locationCaptureService.captureCurrentPosition(
-      prefsState.settings,
-      requestPermissionIfNeeded: requestPermissionIfNeeded,
-    );
-
-    syncLocationPermissionGrantsImpl(
-      granted: result.permissionGranted,
-      backgroundGranted: result.backgroundGranted,
-    );
-    _platformRuntime = await _platformBridgeService.inspectRuntime();
-
-    if (!result.isSuccess || result.point == null) {
-      if (!fromPolicyLoop &&
-          prefsState.settings.notifyManualSyncNeeded &&
-          !silentOnSuccess) {
-        await _notifyEventIfAllowed(
-          key: 'manual_sync_needed',
-          marker: result.status.name,
-          title: 'Watch Guard',
-          body: result.message,
-          notificationId: 8803,
-          minMinutes: 15,
-        );
-      }
-      _notify();
-      await persistStateImpl();
-      return result;
-    }
-
-    final point = result.point!;
-    final lastLocation = latestLocationRecord;
-    final shouldSkipInsert = result.meetsAccuracyTarget &&
-        lastLocation != null &&
-        distanceFromLastLocationMetersImpl(point, lastLocation) <
-            prefsState.settings.gpsMinDistanceM;
-
-    if (!shouldSkipInsert) {
-      final record = DeviceLocationRecord(
-        id: 'loc-${DateTime.now().microsecondsSinceEpoch}',
-        wardId: currentWardStorageId,
-        deviceId: active?.deviceId ?? 'phone-only',
-        sourceAdapterId: active?.adapterId ?? 'gps_only',
-        measuredAtIso: point.measuredAtIso,
-        receivedAtIso: DateTime.now().toUtc().toIso8601String(),
-        latitude: point.latitude,
-        longitude: point.longitude,
-        accuracyM: point.accuracyM,
-        provider: point.provider,
-        uploadState: 'queued',
-      );
-      await _localDatabase.insertLocation(record);
-      await refreshLocalDatabaseStateImpl();
-    }
-
-    replaceWardImpl(
-      selectedWard.copyWith(
-        locationLabel: point.coordinateLabel,
-        locationAge: 'только что',
-        note: shouldSkipInsert
-            ? 'GPS-точка почти не изменилась. Лишняя запись в локальную базу не добавлена.'
-            : result.message,
-      ),
-    );
-
-    if (!fromPolicyLoop &&
-        prefsState.settings.notifyNewData &&
-        !silentOnSuccess) {
-      await _notifyEventIfAllowed(
-        key: 'gps_new_data',
-        marker: point.measuredAtIso,
-        title: 'Watch Guard',
-        body: result.message,
-        notificationId: 8804,
-        minMinutes: 2,
-      );
-    }
-
-    _notify();
-    await persistStateImpl();
-    return result;
-  }
-
   double distanceFromLastLocationMetersImpl(
     CapturedLocationPoint point,
     DeviceLocationRecord lastLocation,
@@ -791,53 +409,22 @@ extension AppControllerRuntime on AppController {
     );
   }
 
-  String formatTimestampLabelImpl(String? isoString) {
-    if (isoString == null || isoString.isEmpty) {
-      return 'ещё не было';
-    }
-    final parsed = DateTime.tryParse(isoString);
-    if (parsed == null) {
-      return 'неизвестно';
-    }
-
-    final local = parsed.toLocal();
-    final diff = DateTime.now().difference(local);
-    if (diff.inSeconds < 45) {
-      return 'только что';
-    }
-    if (diff.inMinutes < 60) {
-      return '${diff.inMinutes} мин назад';
-    }
-    if (diff.inHours < 24) {
-      return '${diff.inHours} ч назад';
-    }
-
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${two(local.day)}.${two(local.month)} ${two(local.hour)}:${two(local.minute)}';
-  }
+  String formatTimestampLabelImpl(String? isoString) =>
+      TimeHelper.formatTimestampLabel(isoString);
 
   Future<void> refreshLocalDatabaseStateImpl() async {
     final wardId = currentWardStorageId;
     final deviceId = activeDevice?.deviceId;
-    _localDatabaseSummary = await _localDatabase.loadSummary(
-      wardId: wardId,
-      deviceId: deviceId,
-    );
-    _recentVitalRecords = await _localDatabase.loadRecentVitals(
+    final nextLocalState = await StorageLayer.loadLocalState(
+      _storageContext,
       wardId: wardId,
       deviceId: deviceId,
       limit: 24,
     );
-    _recentLocationRecords = await _localDatabase.loadRecentLocations(
-      wardId: wardId,
-      deviceId: deviceId,
-      limit: 24,
-    );
-    _recentDeviceStateRecords = await _localDatabase.loadRecentDeviceStates(
-      wardId: wardId,
-      deviceId: deviceId,
-      limit: 24,
-    );
+    _localDatabaseSummary = nextLocalState.summary;
+    _recentVitalRecords = nextLocalState.recentVitalRecords;
+    _recentLocationRecords = nextLocalState.recentLocationRecords;
+    _recentDeviceStateRecords = nextLocalState.recentDeviceStateRecords;
     rebuildSelectedWardFromLocalSummaryImpl();
   }
 
@@ -918,7 +505,8 @@ extension AppControllerRuntime on AppController {
     String? sourceAdapterId,
   }) async {
     final nowIso = DateTime.now().toUtc().toIso8601String();
-    await _localDatabase.insertDeviceState(
+    await StorageLayer.insertDeviceState(
+      _storageContext,
       DeviceStateRecord(
         id: 'device-${DateTime.now().microsecondsSinceEpoch}',
         wardId: currentWardStorageId,
@@ -1006,36 +594,11 @@ extension AppControllerRuntime on AppController {
   }
 
   Future<void> persistStateImpl() async {
-    await Future.wait(<Future<void>>[
-      AppPrefsStore.savePrefsState(_prefsState),
-      AppPrefsStore.saveDeviceRuntime(_deviceRuntime),
-      AppPrefsStore.saveUiSummary(_uiSummary),
-    ]);
+    await StorageLayer.persistUiState(
+      prefsState: _prefsState,
+      deviceRuntime: _deviceRuntime,
+      uiSummary: _uiSummary,
+    );
   }
 
-  Future<void> _notifyEventIfAllowed({
-    required String key,
-    required String title,
-    required String body,
-    required int notificationId,
-    String? marker,
-    int minMinutes = 0,
-  }) async {
-    final canNotify = await AppPrefsStore.shouldNotifyEvent(
-      key,
-      marker: marker,
-      minMinutes: minMinutes,
-    );
-    if (!canNotify) {
-      return;
-    }
-    final shown = await _platformBridgeService.showLocalNotification(
-      title: title,
-      body: body,
-      notificationId: notificationId,
-    );
-    if (shown) {
-      await AppPrefsStore.markEventNotified(key, marker: marker);
-    }
-  }
 }

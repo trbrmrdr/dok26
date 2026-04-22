@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../helpers/time_helper.dart';
 import '../models/app_permission.dart';
 import '../models/discovered_device.dart';
 import '../models/device_debug.dart';
@@ -13,11 +14,16 @@ import '../models/forms.dart';
 import '../models/local_records.dart';
 import '../models/platform_bridge_models.dart';
 import '../models/ward.dart';
+import '../layers/boot_layer.dart';
+import '../layers/gps_layer.dart';
+import '../layers/notifications_layer.dart';
+import '../layers/permissions_layer.dart';
+import '../layers/profile_layer.dart';
+import '../layers/storage_layer.dart';
+import '../layers/watch_layer.dart';
 import '../services/device_lab_service.dart';
 import '../services/device_scan_service.dart';
 import '../services/gps_policy_service.dart';
-import '../services/local_cache_service.dart';
-import '../services/local_database_backend.dart';
 import '../services/location_capture_service.dart';
 import '../services/platform_bridge_service.dart';
 import '../sync/connector_adapter.dart';
@@ -30,7 +36,7 @@ class AppController extends ChangeNotifier {
     required DeviceLabService deviceLab,
     required DeviceScanService deviceScanService,
     required PlatformBridgeService platformBridgeService,
-    required LocalDatabaseBackend localDatabase,
+    required StorageLayerContext storageContext,
     required LocationCaptureService locationCaptureService,
     required GpsPolicyService gpsPolicyService,
     required AppPrefsState prefsState,
@@ -40,7 +46,7 @@ class AppController extends ChangeNotifier {
     required List<DeviceVitalRecord> recentVitalRecords,
     required List<DeviceLocationRecord> recentLocationRecords,
     required List<DeviceStateRecord> recentDeviceStateRecords,
-  })  : _localDatabase = localDatabase,
+  })  : _storageContext = storageContext,
         _locationCaptureService = locationCaptureService,
         _platformBridgeService = platformBridgeService,
         _deviceLab = deviceLab,
@@ -54,7 +60,7 @@ class AppController extends ChangeNotifier {
         _recentLocationRecords = recentLocationRecords,
         _recentDeviceStateRecords = recentDeviceStateRecords;
 
-  final LocalDatabaseBackend _localDatabase;
+  final StorageLayerContext _storageContext;
   final LocationCaptureService _locationCaptureService;
   final PlatformBridgeService _platformBridgeService;
   final DeviceLabService _deviceLab;
@@ -88,36 +94,32 @@ class AppController extends ChangeNotifier {
     const platformBridgeService = PlatformBridgeService();
     const locationCaptureService = LocationCaptureService();
     final gpsPolicyService = GpsPolicyService();
-    final localDatabase = await createLocalDatabaseBackend();
-    final prefsState = await AppPrefsStore.loadPrefsState();
-    final loadedRuntime = await AppPrefsStore.loadDeviceRuntime();
-    final uiSummary = await AppPrefsStore.loadUiSummary();
+    final storageBootstrap = await StorageLayer.bootstrap();
+    final prefsState = storageBootstrap.uiState.prefsState;
+    final loadedRuntime = storageBootstrap.uiState.deviceRuntime;
+    final uiSummary = storageBootstrap.uiState.uiSummary;
     final deviceRuntime = loadedRuntime.copyWith(
       permissionGrants: <String, bool>{
         ...deviceLab.defaultPermissionGrants,
         ...loadedRuntime.permissionGrants,
       },
     );
-    final localDatabaseSummary = await localDatabase.loadSummary();
-    final recentVitalRecords = await localDatabase.loadRecentVitals();
-    final recentLocationRecords = await localDatabase.loadRecentLocations();
-    final recentDeviceStateRecords =
-        await localDatabase.loadRecentDeviceStates();
 
     final controller = AppController._(
       deviceLab: deviceLab,
       deviceScanService: deviceScanService,
       platformBridgeService: platformBridgeService,
-      localDatabase: localDatabase,
+      storageContext: storageBootstrap.context,
       locationCaptureService: locationCaptureService,
       gpsPolicyService: gpsPolicyService,
       prefsState: prefsState,
       deviceRuntime: deviceRuntime,
       uiSummary: uiSummary,
-      localDatabaseSummary: localDatabaseSummary,
-      recentVitalRecords: recentVitalRecords,
-      recentLocationRecords: recentLocationRecords,
-      recentDeviceStateRecords: recentDeviceStateRecords,
+      localDatabaseSummary: storageBootstrap.localState.summary,
+      recentVitalRecords: storageBootstrap.localState.recentVitalRecords,
+      recentLocationRecords: storageBootstrap.localState.recentLocationRecords,
+      recentDeviceStateRecords:
+          storageBootstrap.localState.recentDeviceStateRecords,
     );
 
     await controller._initializeLocalRuntime();
@@ -281,6 +283,16 @@ class AppController extends ChangeNotifier {
 
   String get nextGpsCheckLabel =>
       _nextDueLabel(latestLocationRecord?.measuredAtIso, _gpsDueMinutes);
+  String get gpsRetryStateLabel {
+    final latest = latestLocationRecord;
+    if (latest == null) {
+      return 'ещё нет точки, ждём первый capture';
+    }
+    if (latest.accuracyM > settings.gpsAccuracyTargetM) {
+      return 'poor accuracy retry активен: повтор через ${max(1, settings.gpsRetryPoorAccuracyMinutes)} мин';
+    }
+    return 'retry idle, работаем по обычному интервалу ${max(1, settings.gpsIntervalMinutes)} мин';
+  }
   String get nextRuntimeSyncLabel => _nextDueLabel(
         latestDeviceStateRecord?.recordedAtIso ?? activeDevice?.lastSyncAtIso,
         max(1, settings.latestSyncMinutes),
@@ -347,6 +359,37 @@ class AppController extends ChangeNotifier {
   String get cacheStatus =>
       'SharedPreferences: настройки, onboarding, active ids и короткие UI-флаги. SQLite: локальные vitals, GPS и device trail.';
 
+  bool get hasHealthConnectAvailable => _platformRuntime.healthConnectAvailable;
+
+  String get healthConnectStatusLabel =>
+      hasHealthConnectAvailable ? 'доступен' : 'не найден';
+
+  String get healthConnectStatusMessage {
+    if (!_platformRuntime.isAndroid) {
+      return 'Проверка Health Connect актуальна только для Android.';
+    }
+
+    final device = activeDevice;
+    final identity =
+        '${device?.watchModel ?? ''} ${device?.bluetoothName ?? ''} ${device?.companionApp ?? ''}'
+            .toLowerCase();
+    final xiaomiFlow = identity.contains('redmi') ||
+        identity.contains('xiaomi') ||
+        identity.contains('mi watch') ||
+        identity.contains('mi fit') ||
+        identity.contains('mi fitness');
+
+    if (hasHealthConnectAvailable) {
+      return xiaomiFlow
+          ? 'Health Connect найден. Это правильный системный путь для Android, но bridge чтения из него в нашем приложении ещё не подключён.'
+          : 'Health Connect найден в системе. Для Android health-layer это правильный канал на будущее.';
+    }
+
+    return xiaomiFlow
+        ? 'Health Connect не найден. Для Xiaomi / Redmi / Mi Fitness на Android без него данные будут собираться плохо или не придут вовсе.'
+        : 'Health Connect не найден в системе. Для части Android health-сценариев сбор будет ограничен.';
+  }
+
   List<int> locationAccuracySeriesForSelectedWard({int fallbackLimit = 12}) {
     final wardId = currentWardStorageId;
     final deviceId = activeDevice?.deviceId ?? '';
@@ -411,16 +454,7 @@ class AppController extends ChangeNotifier {
       activeDevice?.lastSyncAtIso;
 
   bool _isIsoOlderThan(String? isoString, int minutes) {
-    if (isoString == null || isoString.isEmpty) {
-      return true;
-    }
-    final parsed = DateTime.tryParse(isoString)?.toUtc();
-    if (parsed == null) {
-      return true;
-    }
-    final threshold = minutes <= 0 ? 1 : minutes;
-    return DateTime.now().toUtc().difference(parsed) >=
-        Duration(minutes: threshold);
+    return TimeHelper.isIsoOlderThanMinutes(isoString, minutes);
   }
 
   int get _gpsDueMinutes {
@@ -435,189 +469,149 @@ class AppController extends ChangeNotifier {
   }
 
   String _nextDueLabel(String? isoString, int minutes) {
-    if (isoString == null || isoString.isEmpty) {
-      return 'ожидаем первый запуск';
-    }
-    final parsed = DateTime.tryParse(isoString)?.toUtc();
-    if (parsed == null) {
-      return 'неизвестно';
-    }
-    final dueAt = parsed.add(Duration(minutes: minutes));
-    final diff = dueAt.difference(DateTime.now().toUtc());
-    if (diff.inSeconds <= 0) {
-      return 'доступно сейчас';
-    }
-    if (diff.inMinutes < 1) {
-      return 'меньше минуты';
-    }
-    if (diff.inHours < 1) {
-      return 'через ${diff.inMinutes} мин';
-    }
-    return 'через ${diff.inHours} ч';
+    return TimeHelper.formatNextDueLabel(isoString, minutes);
   }
 
-  String _formatRuntimeLabel(String? isoString) {
-    if (isoString == null || isoString.isEmpty) {
-      return 'ещё не было';
-    }
-    final parsed = DateTime.tryParse(isoString);
-    if (parsed == null) {
-      return 'неизвестно';
-    }
-    final local = parsed.toLocal();
-    final diff = DateTime.now().difference(local);
-    if (diff.inSeconds < 45) {
-      return 'только что';
-    }
-    if (diff.inMinutes < 60) {
-      return '${diff.inMinutes} мин назад';
-    }
-    if (diff.inHours < 24) {
-      return '${diff.inHours} ч назад';
-    }
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${two(local.day)}.${two(local.month)} ${two(local.hour)}:${two(local.minute)}';
-  }
+  String _formatRuntimeLabel(String? isoString) =>
+      TimeHelper.formatTimestampLabel(isoString);
 
   String formatTimestampLabel(String? isoString) =>
       _formatRuntimeLabel(isoString);
 
   bool isPermissionGranted(String permissionId) {
-    return deviceRuntime.permissionGrants[permissionId] ??
-        _deviceLab.defaultPermissionGrants[permissionId] ??
-        false;
+    return PermissionsLayer.isPermissionGranted(
+      _permissionsLayerContext,
+      permissionId,
+    );
   }
 
   AppPermissionState permissionStateForId(String permissionId) {
-    final definition = _deviceLab.permissionById(permissionId);
-
-    if (isPermissionGranted(permissionId)) {
-      if (permissionId == 'android.notifications' &&
-          !_platformRuntime.notificationsEnabled) {
-        return AppPermissionState(
-          definition: definition,
-          status: AppPermissionStatus.needsSettings,
-          statusLabel: 'выключено',
-          statusNote:
-              'Разрешение уже выдано, но уведомления отключены в системных настройках приложения.',
-          actionLabel: 'Открыть настройки',
-          actionIntent: AppPermissionActionIntent.openAppSettings,
-        );
-      }
-
-      return AppPermissionState(
-        definition: definition,
-        status: AppPermissionStatus.granted,
-        statusLabel: 'дано',
-        statusNote: 'Доступ уже выдан и сейчас учитывается в runtime.',
-        actionLabel: 'Проверить',
-        actionIntent: AppPermissionActionIntent.refresh,
-      );
-    }
-
-    switch (permissionId) {
-      case 'android.bluetooth':
-        if (!_platformRuntime.bluetoothEnabled) {
-          return AppPermissionState(
-            definition: definition,
-            status: AppPermissionStatus.serviceDisabled,
-            statusLabel: 'bluetooth off',
-            statusNote:
-                'Системный Bluetooth сейчас выключен. Сначала включи его, потом повтори запрос.',
-            actionLabel: 'Открыть Bluetooth',
-            actionIntent: AppPermissionActionIntent.openBluetoothSettings,
-          );
-        }
-        break;
-      case 'android.location':
-        if (!_locationAccess.serviceEnabled) {
-          return AppPermissionState(
-            definition: definition,
-            status: AppPermissionStatus.serviceDisabled,
-            statusLabel: 'gps off',
-            statusNote:
-                'Служба геолокации выключена на телефоне. Без неё нельзя собрать GPS и BLE discover будет ограничен.',
-            actionLabel: 'Включить геолокацию',
-            actionIntent: AppPermissionActionIntent.openLocationSettings,
-          );
-        }
-        if (_locationAccess.deniedForever) {
-          return AppPermissionState(
-            definition: definition,
-            status: AppPermissionStatus.needsSettings,
-            statusLabel: 'только через настройки',
-            statusNote:
-                'Android больше не даёт этот доступ из системного диалога. Его нужно вернуть вручную в настройках приложения.',
-            actionLabel: 'Открыть настройки',
-            actionIntent: AppPermissionActionIntent.openAppSettings,
-          );
-        }
-        break;
-      case 'android.background_location':
-        if (!_locationAccess.serviceEnabled) {
-          return AppPermissionState(
-            definition: definition,
-            status: AppPermissionStatus.serviceDisabled,
-            statusLabel: 'gps off',
-            statusNote:
-                'Служба геолокации выключена. Сначала включи её, иначе фоновые GPS-точки не пойдут.',
-            actionLabel: 'Включить геолокацию',
-            actionIntent: AppPermissionActionIntent.openLocationSettings,
-          );
-        }
-        if (!_locationAccess.permissionGranted) {
-          return AppPermissionState(
-            definition: definition,
-            status: AppPermissionStatus.blocked,
-            statusLabel: 'нужна базовая геопозиция',
-            statusNote:
-                'Сначала нужно выдать обычный доступ к геолокации, и только потом запрашивать фоновую геолокацию.',
-            actionLabel: 'Выдать геопозицию',
-            actionIntent: AppPermissionActionIntent.request,
-          );
-        }
-        if (_locationAccess.deniedForever) {
-          return AppPermissionState(
-            definition: definition,
-            status: AppPermissionStatus.needsSettings,
-            statusLabel: 'только через настройки',
-            statusNote:
-                'Фоновая геолокация больше не поднимется из обычного диалога. Её нужно включить в системных настройках.',
-            actionLabel: 'Открыть настройки',
-            actionIntent: AppPermissionActionIntent.openAppSettings,
-          );
-        }
-        break;
-      default:
-        break;
-    }
-
-    return AppPermissionState(
-      definition: definition,
-      status: AppPermissionStatus.requestable,
-      statusLabel: 'не дано',
-      statusNote: definition.missingText,
-      actionLabel: 'Запросить',
-      actionIntent: AppPermissionActionIntent.request,
+    return PermissionsLayer.permissionStateForId(
+      _permissionsLayerContext,
+      permissionId,
     );
   }
 
   List<AppPermissionState> permissionsForWatch(DebugWatchDevice watch) {
-    return watch.requiredPermissionIds
-        .map(
-          permissionStateForId,
-        )
-        .toList();
+    return PermissionsLayer.permissionsForWatch(_permissionsLayerContext, watch);
   }
 
   List<AppPermissionState> get currentFlowPermissions {
-    return _requiredPermissionIdsForCurrentFlow()
-        .map(permissionStateForId)
-        .toList(growable: false);
+    return PermissionsLayer.currentFlowPermissions(_permissionsLayerContext);
   }
 
   List<AppPermissionState> get blockingPermissions =>
-      currentFlowPermissions.where((item) => item.isBlocking).toList();
+      PermissionsLayer.blockingPermissions(_permissionsLayerContext);
+
+  PermissionsLayerContext get _permissionsLayerContext =>
+      PermissionsLayerContext(
+        deviceLab: _deviceLab,
+        platformBridgeService: _platformBridgeService,
+        locationCaptureService: _locationCaptureService,
+        readCurrentPlatform: () => currentPlatform,
+        readSelectedAdapterId: () => deviceRuntime.selectedAdapterId,
+        readPlatformRuntime: () => _platformRuntime,
+        writePlatformRuntime: (runtime) {
+          _platformRuntime = runtime;
+        },
+        readLocationAccess: () => _locationAccess,
+        writeLocationAccess: (access) {
+          _locationAccess = access;
+        },
+        readPermissionGrants: () => deviceRuntime.permissionGrants,
+        writePermissionGrants: (grants) {
+          _deviceRuntime = deviceRuntime.copyWith(permissionGrants: grants);
+        },
+        notify: _notify,
+        persistState: AppControllerRuntime(this).persistStateImpl,
+        commit: _commit,
+        setFlash: setFlash,
+        restartGpsPolicyLoop: _restartGpsPolicyLoop,
+      );
+
+  WatchLayerContext get _watchLayerContext => WatchLayerContext(
+        deviceLab: _deviceLab,
+        deviceScanService: _deviceScanService,
+        platformBridgeService: _platformBridgeService,
+        storageContext: _storageContext,
+        readPrefsState: () => _prefsState,
+        readCurrentPlatform: () => currentPlatform,
+        readHealthConnectAvailable: () => _platformRuntime.healthConnectAvailable,
+        readConnectedDevices: () => connectedDevices,
+        readActiveDevice: () => activeDevice,
+        readSelectedWard: () => selectedWard,
+        readCurrentWardStorageId: () => currentWardStorageId,
+        readIsSyncingWard: () => _isSyncingWard,
+        readLatestVitalRecord: () => latestVitalRecord,
+        readRecentVitalRecords: () => _recentVitalRecords,
+        readPulseSeries: () => pulseSeriesForSelectedWard(),
+        applyConnectedDevice: _applyConnectedDevice,
+        persistDeviceStateRecord: _persistDeviceStateRecord,
+        refreshLocalDatabaseState: _refreshLocalDatabaseState,
+        notificationsContext: _notificationsLayerContext,
+        commit: _commit,
+        setFlash: setFlash,
+        replaceWard: _replaceWard,
+        setWardSyncState: _setWardSyncState,
+      );
+
+  GpsLayerContext get _gpsLayerContext => GpsLayerContext(
+        locationCaptureService: _locationCaptureService,
+        platformBridgeService: _platformBridgeService,
+        gpsPolicyService: _gpsPolicyService,
+        storageContext: _storageContext,
+        readPrefsState: () => _prefsState,
+        readSelectedWard: () => selectedWard,
+        readActiveDevice: () => activeDevice,
+        readCurrentWardStorageId: () => currentWardStorageId,
+        readHeadlessRuntimeOwnsCollection: () => headlessRuntimeOwnsCollection,
+        readLatestLocationRecord: () => latestLocationRecord,
+        distanceFromLastLocationMeters:
+            AppControllerRuntime(this).distanceFromLastLocationMetersImpl,
+        syncLocationPermissionGrants:
+            AppControllerRuntime(this).syncLocationPermissionGrantsImpl,
+        refreshSystemPermissionState:
+            AppControllerRuntime(this).refreshSystemPermissionStateImpl,
+        refreshLocalDatabaseState: _refreshLocalDatabaseState,
+        replaceWard: _replaceWard,
+        notify: _notify,
+        persistState: AppControllerRuntime(this).persistStateImpl,
+        refreshPlatformRuntime: () async {
+          _platformRuntime = await _platformBridgeService.inspectRuntime();
+        },
+        notificationsContext: _notificationsLayerContext,
+      );
+
+  NotificationsLayerContext get _notificationsLayerContext =>
+      NotificationsLayerContext(
+        platformBridgeService: _platformBridgeService,
+      );
+
+  BootLayerContext get _bootLayerContext => BootLayerContext(
+        platformBridgeService: _platformBridgeService,
+        locationCaptureService: _locationCaptureService,
+        gpsPolicyService: _gpsPolicyService,
+        notificationsContext: _notificationsLayerContext,
+        readSettings: () => _prefsState.settings,
+        readHeadlessRuntimeOwnsCollection: () => headlessRuntimeOwnsCollection,
+        formatTimestampLabel: AppControllerRuntime(this).formatTimestampLabelImpl,
+        refreshActiveDeviceRuntimeState:
+            AppControllerDevices(this).refreshActiveDeviceRuntimeState,
+        refreshLocalDatabaseState:
+            AppControllerRuntime(this).refreshLocalDatabaseStateImpl,
+        tryAutoRefreshAfterResume:
+            AppControllerRuntime(this).tryAutoRefreshAfterResume,
+        runGpsPolicyTick: AppControllerRuntime(this).runGpsPolicyTickImpl,
+      );
+
+  ProfileLayerContext get _profileLayerContext => ProfileLayerContext(
+        readPrefsState: () => _prefsState,
+        writePrefsState: (nextState) {
+          _prefsState = nextState;
+        },
+        restartGpsPolicyLoop: _restartGpsPolicyLoop,
+        commit: _commit,
+      );
 
   Future<void> addTestDeviceForDebug() =>
       AppControllerDevices(this).addTestDeviceForDebug();
@@ -660,9 +654,9 @@ class AppController extends ChangeNotifier {
   Future<void> openLocationSettings() =>
       AppControllerRuntime(this).openLocationSettingsImpl();
   Future<bool> hasShownPermissionCenter() =>
-      AppPrefsStore.hasShownPermissionCenter();
+      StorageLayer.hasShownPermissionCenter();
   Future<void> markPermissionCenterShown() =>
-      AppPrefsStore.markPermissionCenterShown();
+      StorageLayer.markPermissionCenterShown();
   Future<void> sendNotificationPreview(String type) =>
       AppControllerRuntime(this).sendNotificationPreview(type);
 
@@ -686,19 +680,15 @@ class AppController extends ChangeNotifier {
   }
 
   void updateControlForm(ControlForm next) {
-    _prefsState = prefsState.copyWith(controlForm: next);
-    _commit('Профиль носителя обновлён.');
+    ProfileLayer.updateControlForm(_profileLayerContext, next);
   }
 
   void updateTrustForm(TrustForm next) {
-    _prefsState = prefsState.copyWith(trustForm: next);
-    _commit('Права доверенного лица обновлены.');
+    ProfileLayer.updateTrustForm(_profileLayerContext, next);
   }
 
   void updateSettings(AppSettings next) {
-    _prefsState = prefsState.copyWith(settings: next);
-    _restartGpsPolicyLoop();
-    _commit('Настройки приложения сохранены.');
+    ProfileLayer.updateSettings(_profileLayerContext, next);
   }
 
   List<int> pulseSeriesForSelectedWard({int fallbackLimit = 7}) {
@@ -731,9 +721,6 @@ class AppController extends ChangeNotifier {
 
   Future<void> _refreshLocalDatabaseState() =>
       AppControllerRuntime(this).refreshLocalDatabaseStateImpl();
-
-  List<String> _requiredPermissionIdsForCurrentFlow() =>
-      AppControllerRuntime(this).requiredPermissionIdsForCurrentFlowImpl();
 
   void _applyConnectedDevice(
     DeviceBinding binding, {
