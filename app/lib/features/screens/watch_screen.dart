@@ -56,15 +56,17 @@ class WatchScreen extends BaseScreen {
                 children: <Widget>[
                   layerTag(controller.collectorModeLabel),
                   layerTag(
-                    controller.platformRuntime.runtimeServiceActive
-                        ? 'service active'
-                        : 'service off',
-                    background: controller.platformRuntime.runtimeServiceActive
+                    controller.runtimeServiceCollectionLabel,
+                    background: controller.headlessRuntimeOwnsCollection
                         ? const Color(0x1446725F)
-                        : const Color(0x14A55346),
-                    foreground: controller.platformRuntime.runtimeServiceActive
+                        : controller.platformRuntime.runtimeServiceActive
+                            ? const Color(0x148A6A53)
+                            : const Color(0x14A55346),
+                    foreground: controller.headlessRuntimeOwnsCollection
                         ? AppTokens.success
-                        : AppTokens.critical,
+                        : controller.platformRuntime.runtimeServiceActive
+                            ? AppTokens.control
+                            : AppTokens.critical,
                   ),
                 ],
               ),
@@ -96,7 +98,8 @@ class WatchScreen extends BaseScreen {
                     ),
                 ],
               ),
-              if (controller.currentPlatform == DebugPlatform.android) ...<Widget>[
+              if (controller.currentPlatform ==
+                  DebugPlatform.android) ...<Widget>[
                 const SizedBox(height: AppTokens.space12),
                 layerGroup(<Widget>[
                   layerTile(
@@ -104,7 +107,56 @@ class WatchScreen extends BaseScreen {
                     subtitle: controller.healthConnectStatusMessage,
                     trailing: controller.healthConnectStatusLabel,
                   ),
+                  layerTile(
+                    title: 'Доступы Health Connect',
+                    subtitle: controller.healthConnectPermissionMessage,
+                    trailing: controller.healthConnectPermissionLabel,
+                  ),
+                  if (controller.latestHealthSourceLabel != null ||
+                      controller.latestStepsValue != null)
+                    layerTile(
+                      title: 'Последний Health Connect пакет',
+                      subtitle: <String>[
+                        if (controller.latestHealthSourceLabel != null)
+                          'Источник: ${controller.latestHealthSourceLabel}',
+                        if (controller.latestStepsValue != null)
+                          'Steps: ${controller.latestStepsValue}',
+                      ].join('\n'),
+                      trailing: controller.latestMeasuredLabel,
+                    ),
                 ]),
+                const SizedBox(height: AppTokens.space12),
+                Wrap(
+                  spacing: AppTokens.space10,
+                  runSpacing: AppTokens.space10,
+                  children: <Widget>[
+                    if (controller.canRequestHealthConnectPermissions)
+                      layerActionButton(
+                        label: 'Дать доступ',
+                        onPressed: () => controller.handlePermissionAction(
+                          'android.health_connect',
+                        ),
+                        expand: false,
+                      ),
+                    if (controller.healthConnectSettingsAvailable)
+                      layerActionButton(
+                        label: controller.healthConnectProviderUpdateRequired ||
+                                !controller.hasHealthConnectInstalled
+                            ? 'Установить / открыть Health Connect'
+                            : 'Открыть Health Connect',
+                        onPressed: controller.openHealthConnectSettings,
+                        tone: LayerButtonTone.outline,
+                        expand: false,
+                      ),
+                    if (controller.healthConnectManageAccessAvailable)
+                      layerActionButton(
+                        label: 'Manage access',
+                        onPressed: controller.openHealthConnectManageAccess,
+                        tone: LayerButtonTone.subtle,
+                        expand: false,
+                      ),
+                  ],
+                ),
               ],
             ],
           ),
@@ -321,8 +373,8 @@ class WatchScreen extends BaseScreen {
                               child: Container(
                                 width: 44,
                                 height: 5,
-                                margin:
-                                    const EdgeInsets.only(bottom: AppTokens.space16),
+                                margin: const EdgeInsets.only(
+                                    bottom: AppTokens.space16),
                                 decoration: BoxDecoration(
                                   color: AppTokens.lineStrong,
                                   borderRadius: BorderRadius.circular(999),
@@ -353,7 +405,8 @@ class WatchScreen extends BaseScreen {
                                         : 'Сканировать реальные устройства',
                                     onPressed: isScanning ? null : runScan,
                                   ),
-                                  if (missingPermissions.isNotEmpty) ...<Widget>[
+                                  if (missingPermissions
+                                      .isNotEmpty) ...<Widget>[
                                     const SizedBox(height: AppTokens.space12),
                                     Text(
                                       'Не хватает разрешений: ${missingPermissions.join(', ')}',
@@ -384,7 +437,8 @@ class WatchScreen extends BaseScreen {
                                                           .pairDiscoveredDevice(
                                                               device);
                                                     },
-                                                    tone: LayerButtonTone.subtle,
+                                                    tone:
+                                                        LayerButtonTone.subtle,
                                                     expand: false,
                                                   ),
                                                   layerActionButton(
@@ -393,7 +447,8 @@ class WatchScreen extends BaseScreen {
                                                       Navigator.of(sheetContext)
                                                           .pop();
                                                       await controller
-                                                          .addScannedDevice(device);
+                                                          .addScannedDevice(
+                                                              device);
                                                     },
                                                     tone:
                                                         LayerButtonTone.outline,
@@ -463,15 +518,19 @@ class _WatchExpansionTile extends StatelessWidget {
             : device.isConnected
                 ? const Color(0x1446725F)
                 : const Color(0x14A55346),
-        foreground:
-            isActive ? AppTokens.control : device.isConnected ? AppTokens.success : AppTokens.critical,
+        foreground: isActive
+            ? AppTokens.control
+            : device.isConnected
+                ? AppTokens.success
+                : AppTokens.critical,
       ),
       children: <Widget>[
         layerGroup(<Widget>[
           layerTile(
             title: 'Статус',
             subtitle: device.statusText,
-            trailing: device.batteryPct > 0 ? '${device.batteryPct}%' : 'battery ?',
+            trailing:
+                device.batteryPct > 0 ? '${device.batteryPct}%' : 'battery ?',
           ),
           layerTile(
             title: 'Последний sync',

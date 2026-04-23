@@ -14,10 +14,10 @@ extension AppControllerRuntime on AppController {
       knownWatchProfile?.freshnessChecks ?? _fallbackFreshnessChecks();
 
   Future<void> initializeLocalRuntime() async {
-    await ensureBackgroundRuntimeImpl(reason: 'bootstrap');
     await refreshSystemPermissionStateImpl(notify: false);
+    await ensureBackgroundRuntimeImpl(reason: 'bootstrap');
     await refreshLocalDatabaseStateImpl();
-    restartGpsPolicyLoopImpl();
+    restartCollectionLoopsImpl();
     await restoreAfterBootIfNeeded();
     await tryAutoRefreshAfterResume();
     await persistStateImpl();
@@ -198,6 +198,7 @@ extension AppControllerRuntime on AppController {
   Future<void> clearLocalStoredData() async {
     await StorageLayer.clearAll(_storageContext);
     _recentVitalRecords = const <DeviceVitalRecord>[];
+    _recentMetricRecords = const <DeviceMetricRecord>[];
     _recentLocationRecords = const <DeviceLocationRecord>[];
     _recentDeviceStateRecords = const <DeviceStateRecord>[];
     _localDatabaseSummary = LocalDatabaseSummary.empty();
@@ -237,24 +238,29 @@ extension AppControllerRuntime on AppController {
     commitStateImpl('Локальный preview обновлён.');
   }
 
-  Future<void> refreshSystemPermissionStateImpl({bool notify = true}) async {
+  Future<void> refreshSystemPermissionStateImpl({
+    bool notify = true,
+    bool resolveHealthConnectPermissions = false,
+  }) async {
     await PermissionsLayer.refreshSystemPermissionState(
       _permissionsLayerContext,
       notify: notify,
+      resolveHealthConnectPermissions: resolveHealthConnectPermissions,
     );
   }
 
   Future<void> onAppLifecycleChangedImpl(AppLifecycleState state) async {
     if (state == AppLifecycleState.resumed) {
-      await ensureBackgroundRuntimeImpl(reason: 'resume');
       await refreshSystemPermissionStateImpl();
-      restartGpsPolicyLoopImpl();
+      await ensureBackgroundRuntimeImpl(reason: 'resume');
+      restartCollectionLoopsImpl();
       await tryAutoRefreshAfterResume();
       return;
     }
 
     if (state == AppLifecycleState.detached) {
       _gpsPolicyService.stop();
+      _watchRefreshTimer?.cancel();
     }
   }
 
@@ -319,6 +325,16 @@ extension AppControllerRuntime on AppController {
     await PermissionsLayer.openLocationSettings(_permissionsLayerContext);
   }
 
+  Future<void> openHealthConnectSettingsImpl() async {
+    await PermissionsLayer.openHealthConnectSettings(_permissionsLayerContext);
+  }
+
+  Future<void> openHealthConnectManageAccessImpl() async {
+    await PermissionsLayer.openHealthConnectManageAccess(
+      _permissionsLayerContext,
+    );
+  }
+
   Future<void> captureCurrentLocationImpl() async {
     final result = await GpsLayer.captureCurrentLocation(_gpsLayerContext);
     if (!result.isSuccess) {
@@ -346,7 +362,45 @@ extension AppControllerRuntime on AppController {
     );
   }
 
-  void restartGpsPolicyLoopImpl() => GpsLayer.restartPolicyLoop(_gpsLayerContext);
+  void restartGpsPolicyLoopImpl() =>
+      GpsLayer.restartPolicyLoop(_gpsLayerContext);
+
+  void restartCollectionLoopsImpl() {
+    restartGpsPolicyLoopImpl();
+    restartWatchRefreshLoopImpl();
+  }
+
+  void restartWatchRefreshLoopImpl() {
+    _watchRefreshTimer?.cancel();
+    if (kIsWeb || headlessRuntimeOwnsCollection) {
+      return;
+    }
+
+    unawaited(_runForegroundWatchRefreshTick());
+    _watchRefreshTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => unawaited(_runForegroundWatchRefreshTick()),
+    );
+  }
+
+  Future<void> _runForegroundWatchRefreshTick() async {
+    if (headlessRuntimeOwnsCollection || isSyncingWard) {
+      return;
+    }
+
+    final current = activeDevice;
+    if (current == null || current.isTestDevice || !isBluetoothEnabled) {
+      return;
+    }
+
+    final latestIso =
+        latestDeviceStateRecord?.recordedAtIso ?? current.lastSyncAtIso;
+    if (!_isRefreshStale(latestIso)) {
+      return;
+    }
+
+    await refreshSelectedWard();
+  }
 
   Future<GpsPolicyOutcome> runGpsPolicyTickImpl() =>
       GpsLayer.runPolicyTick(_gpsLayerContext);
@@ -423,6 +477,7 @@ extension AppControllerRuntime on AppController {
     );
     _localDatabaseSummary = nextLocalState.summary;
     _recentVitalRecords = nextLocalState.recentVitalRecords;
+    _recentMetricRecords = nextLocalState.recentMetricRecords;
     _recentLocationRecords = nextLocalState.recentLocationRecords;
     _recentDeviceStateRecords = nextLocalState.recentDeviceStateRecords;
     rebuildSelectedWardFromLocalSummaryImpl();
@@ -446,6 +501,7 @@ extension AppControllerRuntime on AppController {
                 : 'Данные ещё не получены');
     final pulseHistory = _recentVitalRecords
         .take(12)
+        .where((item) => item.pulse > 0)
         .map((item) => item.pulse)
         .toList(growable: false)
         .reversed
@@ -459,10 +515,16 @@ extension AppControllerRuntime on AppController {
           ? 'Нет данных'
           : formatTimestampLabelImpl(latestLocation.measuredAtIso),
       online: latestDeviceState?.isConnected ?? binding?.isConnected ?? false,
-      lastPulse: latestVital?.pulse ?? previous.lastPulse,
-      spo2: latestVital?.spo2 ?? previous.spo2,
+      lastPulse: latestVital != null && latestVital.pulse > 0
+          ? latestVital.pulse
+          : previous.lastPulse,
+      spo2: latestVital != null && latestVital.spo2 > 0
+          ? latestVital.spo2
+          : previous.spo2,
       batteryPct: latestDeviceState?.batteryPct ??
-          latestVital?.batteryPct ??
+          ((latestVital != null && latestVital.batteryPct > 0)
+              ? latestVital.batteryPct
+              : null) ??
           binding?.batteryPct ??
           previous.batteryPct,
       syncAge: latestVital != null
@@ -600,5 +662,4 @@ extension AppControllerRuntime on AppController {
       uiSummary: _uiSummary,
     );
   }
-
 }

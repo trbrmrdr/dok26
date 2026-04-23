@@ -9,6 +9,8 @@ class DeviceVitalRecord {
     required this.pulse,
     required this.spo2,
     required this.batteryPct,
+    required this.sourcePackageName,
+    required this.sourceLabel,
     required this.uploadState,
   });
 
@@ -21,6 +23,8 @@ class DeviceVitalRecord {
   final int pulse;
   final int spo2;
   final int batteryPct;
+  final String sourcePackageName;
+  final String sourceLabel;
   final String uploadState;
 
   Map<String, Object?> toMap() => <String, Object?>{
@@ -33,6 +37,8 @@ class DeviceVitalRecord {
         'pulse': pulse,
         'spo2': spo2,
         'battery_pct': batteryPct,
+        'source_package_name': sourcePackageName,
+        'source_label': sourceLabel,
         'upload_state': uploadState,
       };
 
@@ -47,6 +53,82 @@ class DeviceVitalRecord {
       pulse: (map['pulse'] as num?)?.toInt() ?? 0,
       spo2: (map['spo2'] as num?)?.toInt() ?? 0,
       batteryPct: (map['battery_pct'] as num?)?.toInt() ?? 0,
+      sourcePackageName: map['source_package_name'] as String? ?? '',
+      sourceLabel: map['source_label'] as String? ?? '',
+      uploadState: map['upload_state'] as String? ?? 'queued',
+    );
+  }
+}
+
+class DeviceMetricRecord {
+  const DeviceMetricRecord({
+    required this.id,
+    required this.wardId,
+    required this.deviceId,
+    required this.sourceAdapterId,
+    required this.metricKey,
+    required this.unit,
+    required this.measuredAtIso,
+    required this.receivedAtIso,
+    required this.valueInt,
+    required this.valueDouble,
+    required this.windowStartIso,
+    required this.windowEndIso,
+    required this.sourcePackageName,
+    required this.sourceLabel,
+    required this.uploadState,
+  });
+
+  final String id;
+  final String wardId;
+  final String deviceId;
+  final String sourceAdapterId;
+  final String metricKey;
+  final String unit;
+  final String measuredAtIso;
+  final String receivedAtIso;
+  final int? valueInt;
+  final double? valueDouble;
+  final String? windowStartIso;
+  final String? windowEndIso;
+  final String sourcePackageName;
+  final String sourceLabel;
+  final String uploadState;
+
+  Map<String, Object?> toMap() => <String, Object?>{
+        'id': id,
+        'ward_id': wardId,
+        'device_id': deviceId,
+        'source_adapter_id': sourceAdapterId,
+        'metric_key': metricKey,
+        'unit': unit,
+        'measured_at_iso': measuredAtIso,
+        'received_at_iso': receivedAtIso,
+        'value_int': valueInt,
+        'value_double': valueDouble,
+        'window_start_iso': windowStartIso,
+        'window_end_iso': windowEndIso,
+        'source_package_name': sourcePackageName,
+        'source_label': sourceLabel,
+        'upload_state': uploadState,
+      };
+
+  factory DeviceMetricRecord.fromMap(Map<String, Object?> map) {
+    return DeviceMetricRecord(
+      id: map['id'] as String? ?? '',
+      wardId: map['ward_id'] as String? ?? '',
+      deviceId: map['device_id'] as String? ?? '',
+      sourceAdapterId: map['source_adapter_id'] as String? ?? '',
+      metricKey: map['metric_key'] as String? ?? '',
+      unit: map['unit'] as String? ?? '',
+      measuredAtIso: map['measured_at_iso'] as String? ?? '',
+      receivedAtIso: map['received_at_iso'] as String? ?? '',
+      valueInt: (map['value_int'] as num?)?.toInt(),
+      valueDouble: (map['value_double'] as num?)?.toDouble(),
+      windowStartIso: map['window_start_iso'] as String?,
+      windowEndIso: map['window_end_iso'] as String?,
+      sourcePackageName: map['source_package_name'] as String? ?? '',
+      sourceLabel: map['source_label'] as String? ?? '',
       uploadState: map['upload_state'] as String? ?? 'queued',
     );
   }
@@ -183,35 +265,44 @@ class DeviceStateRecord {
 class LocalDatabaseSummary {
   const LocalDatabaseSummary({
     required this.vitalCount,
+    required this.metricCount,
     required this.locationCount,
     required this.deviceStateCount,
     required this.pendingVitalCount,
+    required this.pendingMetricCount,
     required this.pendingLocationCount,
     required this.pendingDeviceStateCount,
     required this.lastVital,
+    required this.lastMetric,
     required this.lastLocation,
     required this.lastDeviceState,
   });
 
   final int vitalCount;
+  final int metricCount;
   final int locationCount;
   final int deviceStateCount;
   final int pendingVitalCount;
+  final int pendingMetricCount;
   final int pendingLocationCount;
   final int pendingDeviceStateCount;
   final DeviceVitalRecord? lastVital;
+  final DeviceMetricRecord? lastMetric;
   final DeviceLocationRecord? lastLocation;
   final DeviceStateRecord? lastDeviceState;
 
   factory LocalDatabaseSummary.empty() {
     return const LocalDatabaseSummary(
       vitalCount: 0,
+      metricCount: 0,
       locationCount: 0,
       deviceStateCount: 0,
       pendingVitalCount: 0,
+      pendingMetricCount: 0,
       pendingLocationCount: 0,
       pendingDeviceStateCount: 0,
       lastVital: null,
+      lastMetric: null,
       lastLocation: null,
       lastDeviceState: null,
     );

@@ -151,8 +151,8 @@ class RuntimeDataCore {
         rollingBattery = sample.batteryPct ?? rollingBattery;
         final hasVitals = rollingPulse > 0 || rollingSpo2 > 0;
         final hasBattery = rollingBattery > 0;
-        final hasPayload = hasVitals ||
-            (options.allowBatteryOnlySampleRows && hasBattery);
+        final hasPayload =
+            hasVitals || (options.allowBatteryOnlySampleRows && hasBattery);
         if (options.skipRowsWithoutData && !hasPayload) {
           continue;
         }
@@ -171,6 +171,8 @@ class RuntimeDataCore {
             pulse: rollingPulse,
             spo2: rollingSpo2,
             batteryPct: rollingBattery,
+            sourcePackageName: sample.sourcePackageName ?? '',
+            sourceLabel: sample.sourceLabel ?? '',
             uploadState: 'queued',
           ),
         );
@@ -202,9 +204,48 @@ class RuntimeDataCore {
         pulse: pulse,
         spo2: spo2,
         batteryPct: battery,
+        sourcePackageName: result.sourcePackageName ?? '',
+        sourceLabel: result.sourceLabel ?? '',
         uploadState: 'queued',
       ),
     );
     return 1;
+  }
+
+  static Future<int> persistSupplementalMetrics({
+    required StorageLayerContext storageContext,
+    required String wardId,
+    required String deviceId,
+    required String sourceAdapterId,
+    required DeviceMetricsResult result,
+    required String idPrefix,
+    required String nowIso,
+  }) async {
+    var insertedRows = 0;
+    if (result.steps != null && result.steps! > 0) {
+      await StorageLayer.insertMetric(
+        storageContext,
+        DeviceMetricRecord(
+          id: '$idPrefix-steps-${TimeHelper.utcNow().microsecondsSinceEpoch}',
+          wardId: wardId,
+          deviceId: deviceId,
+          sourceAdapterId: sourceAdapterId,
+          metricKey: 'steps',
+          unit: 'steps',
+          measuredAtIso:
+              result.sampledAtIso.isEmpty ? nowIso : result.sampledAtIso,
+          receivedAtIso: nowIso,
+          valueInt: result.steps,
+          valueDouble: null,
+          windowStartIso: null,
+          windowEndIso: null,
+          sourcePackageName: result.sourcePackageName ?? '',
+          sourceLabel: result.sourceLabel ?? '',
+          uploadState: 'queued',
+        ),
+      );
+      insertedRows += 1;
+    }
+    return insertedRows;
   }
 }

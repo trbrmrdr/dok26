@@ -311,6 +311,11 @@ class DeviceMetricsResult {
     required this.batteryPct,
     required this.heartRate,
     required this.spo2,
+    required this.steps,
+    required this.activeCaloriesKcal,
+    required this.totalCaloriesKcal,
+    required this.sourcePackageName,
+    required this.sourceLabel,
     required this.hasBatteryService,
     required this.hasHeartRateService,
     required this.hasPulseOxService,
@@ -326,6 +331,11 @@ class DeviceMetricsResult {
   final int? batteryPct;
   final int? heartRate;
   final int? spo2;
+  final int? steps;
+  final int? activeCaloriesKcal;
+  final int? totalCaloriesKcal;
+  final String? sourcePackageName;
+  final String? sourceLabel;
   final bool hasBatteryService;
   final bool hasHeartRateService;
   final bool hasPulseOxService;
@@ -334,7 +344,12 @@ class DeviceMetricsResult {
       status == DeviceMetricsStatus.ok || status == DeviceMetricsStatus.partial;
 
   bool get hasAnyMetrics =>
-      batteryPct != null || heartRate != null || spo2 != null;
+      batteryPct != null ||
+      heartRate != null ||
+      spo2 != null ||
+      steps != null ||
+      activeCaloriesKcal != null ||
+      totalCaloriesKcal != null;
 
   factory DeviceMetricsResult.fromMap(Map<String, dynamic> map) {
     final rawStatus = map['status'] as String? ?? 'error';
@@ -373,6 +388,11 @@ class DeviceMetricsResult {
       batteryPct: (map['batteryPct'] as num?)?.toInt(),
       heartRate: (map['heartRate'] as num?)?.toInt(),
       spo2: (map['spo2'] as num?)?.toInt(),
+      steps: (map['steps'] as num?)?.toInt(),
+      activeCaloriesKcal: (map['activeCaloriesKcal'] as num?)?.toInt(),
+      totalCaloriesKcal: (map['totalCaloriesKcal'] as num?)?.toInt(),
+      sourcePackageName: map['sourcePackageName'] as String?,
+      sourceLabel: map['sourceLabel'] as String?,
       hasBatteryService: map['hasBatteryService'] == true,
       hasHeartRateService: map['hasHeartRateService'] == true,
       hasPulseOxService: map['hasPulseOxService'] == true,
@@ -391,6 +411,11 @@ class DeviceMetricsResult {
       batteryPct: null,
       heartRate: null,
       spo2: null,
+      steps: null,
+      activeCaloriesKcal: null,
+      totalCaloriesKcal: null,
+      sourcePackageName: null,
+      sourceLabel: null,
       hasBatteryService: false,
       hasHeartRateService: false,
       hasPulseOxService: false,
@@ -405,6 +430,11 @@ class BleMetricSample {
     required this.heartRate,
     required this.spo2,
     required this.batteryPct,
+    required this.steps,
+    required this.activeCaloriesKcal,
+    required this.totalCaloriesKcal,
+    required this.sourcePackageName,
+    required this.sourceLabel,
   });
 
   final String sampledAtIso;
@@ -412,9 +442,19 @@ class BleMetricSample {
   final int? heartRate;
   final int? spo2;
   final int? batteryPct;
+  final int? steps;
+  final int? activeCaloriesKcal;
+  final int? totalCaloriesKcal;
+  final String? sourcePackageName;
+  final String? sourceLabel;
 
   bool get hasAnyMetric =>
-      heartRate != null || spo2 != null || batteryPct != null;
+      heartRate != null ||
+      spo2 != null ||
+      batteryPct != null ||
+      steps != null ||
+      activeCaloriesKcal != null ||
+      totalCaloriesKcal != null;
 
   factory BleMetricSample.fromMap(Map<String, dynamic> map) {
     return BleMetricSample(
@@ -423,6 +463,11 @@ class BleMetricSample {
       heartRate: (map['heartRate'] as num?)?.toInt(),
       spo2: (map['spo2'] as num?)?.toInt(),
       batteryPct: (map['batteryPct'] as num?)?.toInt(),
+      steps: (map['steps'] as num?)?.toInt(),
+      activeCaloriesKcal: (map['activeCaloriesKcal'] as num?)?.toInt(),
+      totalCaloriesKcal: (map['totalCaloriesKcal'] as num?)?.toInt(),
+      sourcePackageName: map['sourcePackageName'] as String?,
+      sourceLabel: map['sourceLabel'] as String?,
     );
   }
 }

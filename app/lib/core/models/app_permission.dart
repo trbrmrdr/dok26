@@ -12,6 +12,8 @@ enum AppPermissionActionIntent {
   openAppSettings,
   openLocationSettings,
   openBluetoothSettings,
+  openHealthConnectSettings,
+  openHealthConnectManageAccess,
 }
 
 class AppPermissionDefinition {

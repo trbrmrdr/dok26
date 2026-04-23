@@ -28,9 +28,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.health.connect.client.PermissionController
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -40,11 +42,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.TimeZone
 import kotlin.math.roundToInt
+import kotlinx.coroutines.runBlocking
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "watch_guard_flutter/device_scan"
         private const val REQUEST_BLE_PERMISSIONS = 24018
+        private const val REQUEST_HEALTH_CONNECT_PERMISSIONS = 24019
         private const val STANDARD_BATTERY_SERVICE_UUID = "0000180f-0000-1000-8000-00805f9b34fb"
         private const val STANDARD_BATTERY_LEVEL_UUID = "00002a19-0000-1000-8000-00805f9b34fb"
         private const val STANDARD_HEART_RATE_SERVICE_UUID = "0000180d-0000-1000-8000-00805f9b34fb"
@@ -173,6 +177,7 @@ class MainActivity : FlutterActivity() {
     private var activeMetricsAddress: String? = null
     private var metricsTimeoutMs: Long = 12000L
     private var activeSystemMetricsResult: MethodChannel.Result? = null
+    private var pendingHealthConnectPermissionResult: MethodChannel.Result? = null
     private var systemMetricsTimeoutMs: Long = 6000L
     private var activeGatt: BluetoothGatt? = null
     private var activeGattCallback: BluetoothGattCallback? = null
@@ -191,6 +196,10 @@ class MainActivity : FlutterActivity() {
     private val discovered = LinkedHashMap<String, Map<String, Any?>>()
     private var bondReceiverRegistered = false
     private var activeMetricsState: BleMetricsSessionState? = null
+    private val healthConnectPermissionContract =
+        PermissionController.createRequestPermissionResultContract(
+            HealthConnectBridge.providerPackageName,
+        )
 
     private val bondReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -236,8 +245,11 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun getRenderMode(): RenderMode = RenderMode.texture
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        RuntimePrefs.healthConnectSnapshot(this)
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -267,7 +279,14 @@ class MainActivity : FlutterActivity() {
             }
 
             "inspectRuntime" -> {
-                result.success(runtimeSnapshot())
+                resolveRuntimeSnapshotAsync(
+                    result,
+                    resolveHealthConnectPermissions = true,
+                )
+            }
+
+            "inspectRuntimeLightweight" -> {
+                result.success(lightweightRuntimeSnapshot())
             }
 
             "consumeBootRecoverySignal" -> {
@@ -277,7 +296,7 @@ class MainActivity : FlutterActivity() {
             "startBackgroundRuntime" -> {
                 val reason = call.argument<String>("reason").orEmpty().ifBlank { "flutter" }
                 RuntimeForegroundService.start(this, reason)
-                result.success(runtimeSnapshot())
+                result.success(lightweightRuntimeSnapshot())
             }
 
             "stopBackgroundRuntime" -> {
@@ -288,15 +307,17 @@ class MainActivity : FlutterActivity() {
             "requestRuntimePermission" -> {
                 val permissionId = call.argument<String>("permissionId")
                 if (permissionId.isNullOrBlank()) {
-                    result.success(runtimeSnapshot())
+                    result.success(lightweightRuntimeSnapshot())
                     return
                 }
 
                 when (permissionId) {
                     "android.bluetooth" -> requestBlePermissionsOnly(result)
+                    "android.activity" -> requestActivityRecognitionPermission(result)
                     "android.body_sensors" -> requestBodySensorsPermission(result)
+                    "android.health_connect" -> requestHealthConnectPermission(result)
                     "android.notifications" -> requestNotificationPermission(result)
-                    else -> result.success(runtimeSnapshot())
+                    else -> result.success(lightweightRuntimeSnapshot())
                 }
             }
 
@@ -312,6 +333,14 @@ class MainActivity : FlutterActivity() {
             "openLocationSettings" -> {
                 startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 result.success(true)
+            }
+
+            "openHealthConnectSettings" -> {
+                result.success(HealthConnectBridge.openSettings(this))
+            }
+
+            "openHealthConnectManageAccess" -> {
+                result.success(HealthConnectBridge.openManageAccess(this))
             }
 
             "showLocalNotification" -> {
@@ -456,6 +485,122 @@ class MainActivity : FlutterActivity() {
             missingPermissions.toTypedArray(),
             REQUEST_BLE_PERMISSIONS,
         )
+    }
+
+    private fun requestActivityRecognitionPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            result.success(runtimeSnapshot())
+            return
+        }
+
+        if (missingActivityRecognitionPermissions().isEmpty()) {
+            result.success(runtimeSnapshot())
+            return
+        }
+
+        pendingPermissionResult = result
+        pendingPermissionAction = "request_only:android.activity"
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.ACTIVITY_RECOGNITION),
+            REQUEST_BLE_PERMISSIONS,
+        )
+    }
+
+    private fun requestHealthConnectPermission(result: MethodChannel.Result) {
+        val healthConnectStatus =
+            HealthConnectBridge.runtimeStatus(
+                this,
+                resolveGrantedPermissions = false,
+            )
+        if (!healthConnectStatus.available) {
+            if (healthConnectStatus.settingsAvailable) {
+                HealthConnectBridge.openSettings(this)
+            }
+            result.success(lightweightRuntimeSnapshot())
+            return
+        }
+        if (healthConnectStatus.permissionsGranted) {
+            resolveRuntimeSnapshotAsync(
+                result,
+                resolveHealthConnectPermissions = true,
+            )
+            return
+        }
+        if (pendingHealthConnectPermissionResult != null) {
+            result.error(
+                "health_connect_permissions_in_progress",
+                "Запрос разрешений Health Connect уже открыт. Дождитесь завершения текущего диалога.",
+                null,
+            )
+            return
+        }
+        pendingHealthConnectPermissionResult = result
+        runCatching {
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                healthConnectPermissionContract.createIntent(
+                    this,
+                    HealthConnectBridge.requiredReadPermissions,
+                ),
+                REQUEST_HEALTH_CONNECT_PERMISSIONS,
+            )
+        }.onFailure {
+            pendingHealthConnectPermissionResult = null
+            result.error(
+                "health_connect_permissions_launch_failed",
+                "Не удалось открыть системный экран Health Connect: ${it.message ?: it}",
+                null,
+            )
+        }
+    }
+
+    private fun completeHealthConnectPermissionRequest() {
+        val result = pendingHealthConnectPermissionResult ?: return
+        pendingHealthConnectPermissionResult = null
+        resolveRuntimeSnapshotAsync(
+            result,
+            resolveHealthConnectPermissions = true,
+        )
+    }
+
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_HEALTH_CONNECT_PERMISSIONS) {
+            return
+        }
+        mainHandler.postDelayed(
+            {
+                completeHealthConnectPermissionRequest()
+            },
+            250L,
+        )
+    }
+
+    private fun resolveRuntimeSnapshotAsync(
+        result: MethodChannel.Result,
+        resolveHealthConnectPermissions: Boolean,
+    ) {
+        if (!resolveHealthConnectPermissions) {
+            result.success(lightweightRuntimeSnapshot())
+            return
+        }
+
+        Thread {
+            val snapshot =
+                runCatching {
+                    runtimeSnapshot(resolveHealthConnectPermissions = true)
+                }.getOrElse {
+                    lightweightRuntimeSnapshot()
+                }
+            mainHandler.post {
+                result.success(snapshot)
+            }
+        }.start()
     }
 
     private fun startPairRequest(
@@ -654,9 +799,7 @@ class MainActivity : FlutterActivity() {
         timeoutMs: Long,
         result: MethodChannel.Result,
     ) {
-        if (activeSystemMetricsResult != null ||
-            pendingPermissionAction == "system_metrics"
-        ) {
+        if (activeSystemMetricsResult != null) {
             result.error(
                 "system_metrics_in_progress",
                 "Системный L1 collector уже собирает metrics. Дождитесь завершения текущего запроса.",
@@ -664,20 +807,6 @@ class MainActivity : FlutterActivity() {
             )
             return
         }
-
-        val missingPermissions = missingBodySensorPermissions()
-        if (missingPermissions.isNotEmpty()) {
-            pendingPermissionResult = result
-            pendingPermissionAction = "system_metrics"
-            systemMetricsTimeoutMs = timeoutMs
-            ActivityCompat.requestPermissions(
-                this,
-                missingPermissions.toTypedArray(),
-                REQUEST_BLE_PERMISSIONS,
-            )
-            return
-        }
-
         beginSystemMetricsCollection(timeoutMs, result)
     }
 
@@ -685,78 +814,26 @@ class MainActivity : FlutterActivity() {
         timeoutMs: Long,
         result: MethodChannel.Result,
     ) {
-        val sensorManager =
-            getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-                ?: run {
-                    result.success(
-                        metricsResponse(
-                            status = "error",
-                            message = "SensorManager недоступен на этом устройстве.",
-                        ),
-                    )
-                    return
-                }
-
-        val sensor = sensorManager.getDefaultSensor(Sensor.TYPE_HEART_RATE)
-            ?: run {
-                result.success(
-                    metricsResponse(
-                        status = "unsupported",
-                        message = "На телефоне нет системного датчика пульса. L1 collector недоступен.",
-                    ),
-                )
-                return
-            }
-
         activeSystemMetricsResult = result
-        activeSensorManager = sensorManager
-        val sampledAtIso = utcNowIso()
-        val listener =
-            object : SensorEventListener {
-                override fun onSensorChanged(event: SensorEvent) {
-                    val heartRate = event.values.firstOrNull()?.roundToInt() ?: 0
-                    if (heartRate <= 0) {
-                        return
-                    }
-                    finishSystemMetricsCollection(
-                        status = "ok",
-                        message = "Системный L1 collector получил pulse $heartRate bpm.",
-                        sampledAtIso = utcNowIso(),
-                        heartRate = heartRate,
+        Thread {
+            val response =
+                runCatching {
+                    runBlocking {
+                        HealthConnectBridge.collectMetrics(this@MainActivity)
+                    }.toChannelMap()
+                }.getOrElse { error ->
+                    metricsResponse(
+                        status = "error",
+                        message =
+                            "Health Connect collector завершился с ошибкой: ${error.message ?: error}",
                     )
                 }
-
-                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            mainHandler.post {
+                val activeResult = activeSystemMetricsResult ?: return@post
+                activeSystemMetricsResult = null
+                activeResult.success(response)
             }
-
-        activeSystemSensorListener = listener
-        val registered = sensorManager.registerListener(
-            listener,
-            sensor,
-            SensorManager.SENSOR_DELAY_NORMAL,
-        )
-        if (!registered) {
-            cleanupSystemMetricsListener()
-            result.success(
-                metricsResponse(
-                    status = "failed",
-                    message = "Android не смог подписаться на системный датчик пульса.",
-                ),
-            )
-            return
-        }
-
-        systemMetricsTimeoutRunnable?.let(mainHandler::removeCallbacks)
-        systemMetricsTimeoutRunnable =
-            Runnable {
-                finishSystemMetricsCollection(
-                    status = "timeout",
-                    message = "Системный L1 collector не получил sample от датчика пульса за отведённое время.",
-                    sampledAtIso = sampledAtIso,
-                    heartRate = null,
-                )
-            }
-        mainHandler.postDelayed(systemMetricsTimeoutRunnable!!, timeoutMs)
+        }.start()
     }
 
     private fun finishSystemMetricsCollection(
@@ -1912,28 +1989,56 @@ class MainActivity : FlutterActivity() {
         activePairAddress = null
     }
 
-    private fun runtimeSnapshot(): Map<String, Any?> {
+    private fun runtimeSnapshot(
+        resolveHealthConnectPermissions: Boolean = false,
+    ): Map<String, Any?> {
         val bluetoothManager =
             getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = bluetoothManager?.adapter
         val missingBlePermissions = missingBlePermissions()
+        val missingActivityRecognitionPermissions = missingActivityRecognitionPermissions()
         val missingBodySensorPermissions = missingBodySensorPermissions()
-        val healthConnectInstalled = isPackageInstalled("com.google.android.apps.healthdata")
-        val healthConnectSettingsAvailable =
-            canResolveIntent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS") ||
-                canResolveIntent("android.health.connect.action.HEALTH_HOME_SETTINGS")
+        val healthConnectStatus =
+            HealthConnectBridge.runtimeStatus(
+                this,
+                resolveGrantedPermissions = resolveHealthConnectPermissions,
+            )
         return mapOf(
             "platform" to "android",
             "bluetoothEnabled" to (adapter?.isEnabled == true),
             "bluetoothPermissionGranted" to missingBlePermissions.isEmpty(),
+            "activityRecognitionPermissionGranted" to
+                missingActivityRecognitionPermissions.isEmpty(),
             "bodySensorsPermissionGranted" to missingBodySensorPermissions.isEmpty(),
-            "healthConnectInstalled" to healthConnectInstalled,
-            "healthConnectSettingsAvailable" to healthConnectSettingsAvailable,
-            "healthConnectAvailable" to (healthConnectInstalled || healthConnectSettingsAvailable),
+            "healthConnectInstalled" to healthConnectStatus.installed,
+            "healthConnectSettingsAvailable" to healthConnectStatus.settingsAvailable,
+            "healthConnectManageAccessAvailable" to
+                healthConnectStatus.manageAccessAvailable,
+            "healthConnectPermissionsGranted" to
+                healthConnectStatus.permissionsGranted,
+            "healthConnectProviderUpdateRequired" to
+                healthConnectStatus.providerUpdateRequired,
+            "missingHealthConnectPermissions" to
+                healthConnectStatus.missingPermissions,
+            "healthConnectAvailable" to healthConnectStatus.available,
             "notificationsEnabled" to AndroidNotificationHelper.notificationsEnabled(this),
             "notificationPermissionGranted" to AndroidNotificationHelper.notificationPermissionGranted(this),
             "missingBlePermissions" to missingBlePermissions,
         ) + RuntimePrefs.runtimeServiceSnapshot(this)
+    }
+
+    private fun lightweightRuntimeSnapshot(): Map<String, Any?> {
+        return runtimeSnapshot(resolveHealthConnectPermissions = false)
+    }
+
+    private fun missingActivityRecognitionPermissions(): List<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return emptyList()
+        }
+        return listOf(Manifest.permission.ACTIVITY_RECOGNITION).filter { permission ->
+            ContextCompat.checkSelfPermission(this, permission) !=
+                PackageManager.PERMISSION_GRANTED
+        }
     }
 
     private fun isPackageInstalled(packageName: String): Boolean {

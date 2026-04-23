@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -31,6 +32,12 @@ import '../sync/connector_adapter.dart';
 part 'app_controller_devices.dart';
 part 'app_controller_runtime.dart';
 
+void _bootLog(String message) {
+  developer.log(message, name: 'WatchGuardBoot');
+  // ignore: avoid_print
+  print('WG_BOOT $message');
+}
+
 class AppController extends ChangeNotifier {
   AppController._({
     required DeviceLabService deviceLab,
@@ -44,6 +51,7 @@ class AppController extends ChangeNotifier {
     required UiSummaryState uiSummary,
     required LocalDatabaseSummary localDatabaseSummary,
     required List<DeviceVitalRecord> recentVitalRecords,
+    required List<DeviceMetricRecord> recentMetricRecords,
     required List<DeviceLocationRecord> recentLocationRecords,
     required List<DeviceStateRecord> recentDeviceStateRecords,
   })  : _storageContext = storageContext,
@@ -57,6 +65,7 @@ class AppController extends ChangeNotifier {
         _uiSummary = uiSummary,
         _localDatabaseSummary = localDatabaseSummary,
         _recentVitalRecords = recentVitalRecords,
+        _recentMetricRecords = recentMetricRecords,
         _recentLocationRecords = recentLocationRecords,
         _recentDeviceStateRecords = recentDeviceStateRecords;
 
@@ -72,6 +81,7 @@ class AppController extends ChangeNotifier {
   UiSummaryState _uiSummary;
   LocalDatabaseSummary _localDatabaseSummary;
   List<DeviceVitalRecord> _recentVitalRecords;
+  List<DeviceMetricRecord> _recentMetricRecords;
   List<DeviceLocationRecord> _recentLocationRecords;
   List<DeviceStateRecord> _recentDeviceStateRecords;
   LocationAccessSnapshot _locationAccess = const LocationAccessSnapshot(
@@ -84,17 +94,21 @@ class AppController extends ChangeNotifier {
       PlatformRuntimeSnapshot.fallback(platform: 'uninitialized');
   FlashMessage? _flash;
   Timer? _flashTimer;
+  Timer? _watchRefreshTimer;
+  Future<void>? _runtimeInitializationFuture;
   bool _isSyncingWard = false;
   double _wardSyncProgress = 0;
   String _wardSyncStatus = 'Ожидание синхронизации.';
 
   static Future<AppController> bootstrap() async {
+    _bootLog('controller.bootstrap: start');
     const deviceLab = DeviceLabService();
     const deviceScanService = DeviceScanService();
     const platformBridgeService = PlatformBridgeService();
     const locationCaptureService = LocationCaptureService();
     final gpsPolicyService = GpsPolicyService();
     final storageBootstrap = await StorageLayer.bootstrap();
+    _bootLog('controller.bootstrap: storage bootstrap complete');
     final prefsState = storageBootstrap.uiState.prefsState;
     final loadedRuntime = storageBootstrap.uiState.deviceRuntime;
     final uiSummary = storageBootstrap.uiState.uiSummary;
@@ -117,12 +131,12 @@ class AppController extends ChangeNotifier {
       uiSummary: uiSummary,
       localDatabaseSummary: storageBootstrap.localState.summary,
       recentVitalRecords: storageBootstrap.localState.recentVitalRecords,
+      recentMetricRecords: storageBootstrap.localState.recentMetricRecords,
       recentLocationRecords: storageBootstrap.localState.recentLocationRecords,
       recentDeviceStateRecords:
           storageBootstrap.localState.recentDeviceStateRecords,
     );
-
-    await controller._initializeLocalRuntime();
+    _bootLog('controller.bootstrap: controller constructed');
     return controller;
   }
 
@@ -140,6 +154,7 @@ class AppController extends ChangeNotifier {
   FlashMessage? get flash => _flash;
   LocalDatabaseSummary get localDatabaseSummary => _localDatabaseSummary;
   List<DeviceVitalRecord> get recentVitalRecords => _recentVitalRecords;
+  List<DeviceMetricRecord> get recentMetricRecords => _recentMetricRecords;
   List<DeviceLocationRecord> get recentLocationRecords =>
       _recentLocationRecords;
   List<DeviceStateRecord> get recentDeviceStateRecords =>
@@ -148,6 +163,8 @@ class AppController extends ChangeNotifier {
       _recentVitalRecords.isEmpty ? null : _recentVitalRecords.first;
   DeviceLocationRecord? get latestLocationRecord =>
       _recentLocationRecords.isEmpty ? null : _recentLocationRecords.first;
+  DeviceMetricRecord? get latestMetricRecord =>
+      _recentMetricRecords.isEmpty ? null : _recentMetricRecords.first;
   DeviceStateRecord? get latestDeviceStateRecord =>
       _recentDeviceStateRecords.isEmpty
           ? null
@@ -205,10 +222,23 @@ class AppController extends ChangeNotifier {
         selectedWardId: _uiSummary.selectedWardId,
         activeDeviceId: activeDevice?.deviceId,
       );
+  bool get hasFreshRuntimeHeartbeat =>
+      _platformRuntime.runtimeServiceActive &&
+      !TimeHelper.isIsoOlderThanMinutes(
+        _platformRuntime.runtimeServiceHeartbeatAtIso,
+        2,
+      );
   bool get headlessRuntimeOwnsCollection =>
-      !kIsWeb &&
-      _platformRuntime.isAndroid &&
-      _platformRuntime.runtimeServiceActive;
+      !kIsWeb && _platformRuntime.isAndroid && hasFreshRuntimeHeartbeat;
+  String get runtimeServiceCollectionLabel {
+    if (!platformRuntime.runtimeServiceActive) {
+      return 'service off';
+    }
+    if (!hasFreshRuntimeHeartbeat) {
+      return 'service stale';
+    }
+    return 'service active';
+  }
 
   bool hasRuntimeDataFor(DeviceBinding? device) {
     if (device == null) {
@@ -224,6 +254,9 @@ class AppController extends ChangeNotifier {
     final hasLocalVitals = _recentVitalRecords.any(
       (item) => item.wardId == wardId && item.deviceId == deviceId,
     );
+    final hasLocalMetrics = _recentMetricRecords.any(
+      (item) => item.wardId == wardId && item.deviceId == deviceId,
+    );
     final hasLocalLocations = _recentLocationRecords.any(
       (item) => item.wardId == wardId && item.deviceId == deviceId,
     );
@@ -231,6 +264,7 @@ class AppController extends ChangeNotifier {
       (item) => item.wardId == wardId && item.deviceId == deviceId,
     );
     return hasLocalVitals ||
+        hasLocalMetrics ||
         hasLocalLocations ||
         hasLocalDeviceState ||
         (device.lastSyncAtIso?.trim().isNotEmpty ?? false);
@@ -246,6 +280,7 @@ class AppController extends ChangeNotifier {
   String get wardSyncStatus => _wardSyncStatus;
   bool get canAddTestDevice => kDebugMode && isDemoModeEnabled;
   bool get hasPersistedVitals => _localDatabaseSummary.vitalCount > 0;
+  bool get hasPersistedMetrics => _localDatabaseSummary.metricCount > 0;
   bool get hasPersistedLocations => _localDatabaseSummary.locationCount > 0;
   bool get isViewerOnlyMode => kIsWeb;
   bool get isBluetoothEnabled => _platformRuntime.bluetoothEnabled;
@@ -253,12 +288,15 @@ class AppController extends ChangeNotifier {
   bool get hasBlockingPermissions => blockingPermissions.isNotEmpty;
   bool get isDemoModeEnabled => prefsState.settings.allowDemoData;
   bool get hasRealVitals => latestVitalRecord != null;
+  bool get hasRealMetrics => latestMetricRecord != null;
   bool get hasRealLocations => latestLocationRecord != null;
   bool get hasRealDeviceState => latestDeviceStateRecord != null;
-  String get latestMeasuredLabel =>
-      _formatRuntimeLabel(latestVitalRecord?.measuredAtIso);
-  String get latestReceivedLabel =>
-      _formatRuntimeLabel(latestVitalRecord?.receivedAtIso);
+  String get latestMeasuredLabel => _formatRuntimeLabel(
+        latestVitalRecord?.measuredAtIso ?? latestMetricRecord?.measuredAtIso,
+      );
+  String get latestReceivedLabel => _formatRuntimeLabel(
+        latestVitalRecord?.receivedAtIso ?? latestMetricRecord?.receivedAtIso,
+      );
   String get latestSyncedLabel => _formatRuntimeLabel(
       latestDeviceStateRecord?.recordedAtIso ?? activeDevice?.lastSyncAtIso);
   String get latestLocationMeasuredLabel =>
@@ -293,16 +331,18 @@ class AppController extends ChangeNotifier {
     }
     return 'retry idle, работаем по обычному интервалу ${max(1, settings.gpsIntervalMinutes)} мин';
   }
+
   String get nextRuntimeSyncLabel => _nextDueLabel(
         latestDeviceStateRecord?.recordedAtIso ?? activeDevice?.lastSyncAtIso,
         max(1, settings.latestSyncMinutes),
       );
   String get localQueueStatusLabel =>
-      'vitals ${localDatabaseSummary.pendingVitalCount} · GPS ${localDatabaseSummary.pendingLocationCount} · device ${localDatabaseSummary.pendingDeviceStateCount}';
+      'vitals ${localDatabaseSummary.pendingVitalCount} · metrics ${localDatabaseSummary.pendingMetricCount} · GPS ${localDatabaseSummary.pendingLocationCount} · device ${localDatabaseSummary.pendingDeviceStateCount}';
   bool get isSelectedDataStale =>
       _isIsoOlderThan(_freshnessReferenceIso, settings.latestSyncMinutes);
   bool get needsManualSync =>
-      activeDevice != null && (!hasRealVitals || isSelectedDataStale);
+      activeDevice != null &&
+      ((!hasRealVitals && !hasRealMetrics) || isSelectedDataStale);
   String get activeDeviceConnectionLabel {
     final device = activeDevice;
     if (device == null) {
@@ -325,6 +365,9 @@ class AppController extends ChangeNotifier {
       return 'Нет подключённого устройства';
     }
     if (!hasRealVitals && !hasRealLocations) {
+      if (hasRealMetrics) {
+        return 'Последние метрики часов уже пришли';
+      }
       return 'Живые данные ещё не получены';
     }
     return 'Данные нужно освежить';
@@ -336,6 +379,9 @@ class AppController extends ChangeNotifier {
       return 'Сначала добавь реальные часы и выполни первый sync.';
     }
     if (!hasRealVitals && !hasRealLocations) {
+      if (hasRealMetrics) {
+        return 'Health Connect уже дал metric-пакет, но pulse/SpO2 или GPS ещё не обновились. При необходимости открой companion app и повтори sync.';
+      }
       final app = device.companionApp.trim();
       return app.isEmpty
           ? 'Устройство уже добавлено, но первый локальный пакет ещё не пришёл. Проверь Bluetooth и запусти ручной sync.'
@@ -357,12 +403,66 @@ class AppController extends ChangeNotifier {
   }
 
   String get cacheStatus =>
-      'SharedPreferences: настройки, onboarding, active ids и короткие UI-флаги. SQLite: локальные vitals, GPS и device trail.';
+      'SharedPreferences: настройки, onboarding, active ids и короткие UI-флаги. SQLite: локальные vitals, metric samples, GPS и device trail.';
 
   bool get hasHealthConnectAvailable => _platformRuntime.healthConnectAvailable;
+  bool get hasHealthConnectInstalled => _platformRuntime.healthConnectInstalled;
+  bool get healthConnectSettingsAvailable =>
+      _platformRuntime.healthConnectSettingsAvailable;
+  bool get healthConnectManageAccessAvailable =>
+      _platformRuntime.healthConnectManageAccessAvailable;
+  bool get healthConnectPermissionsGranted =>
+      _platformRuntime.healthConnectPermissionsGranted;
+  bool get healthConnectProviderUpdateRequired =>
+      _platformRuntime.healthConnectProviderUpdateRequired;
+  List<String> get missingHealthConnectPermissions =>
+      _platformRuntime.missingHealthConnectPermissions;
+  bool get canRequestHealthConnectPermissions =>
+      _platformRuntime.isAndroid &&
+      hasHealthConnectAvailable &&
+      !healthConnectPermissionsGranted;
 
-  String get healthConnectStatusLabel =>
-      hasHealthConnectAvailable ? 'доступен' : 'не найден';
+  String get healthConnectMissingPermissionsLabel =>
+      missingHealthConnectPermissions
+          .map(_formatHealthConnectPermission)
+          .join(', ');
+
+  String get healthConnectStatusLabel {
+    if (!_platformRuntime.isAndroid) {
+      return 'n/a';
+    }
+    if (healthConnectProviderUpdateRequired) {
+      return 'update required';
+    }
+    if (!hasHealthConnectInstalled) {
+      return 'not installed';
+    }
+    if (!hasHealthConnectAvailable) {
+      return 'unavailable';
+    }
+    if (!healthConnectPermissionsGranted) {
+      return 'no access';
+    }
+    return hasHealthConnectPacket ? 'reading data' : 'ready';
+  }
+
+  String get healthConnectPermissionLabel {
+    if (!_platformRuntime.isAndroid) {
+      return 'n/a';
+    }
+    if (healthConnectProviderUpdateRequired) {
+      return 'provider update';
+    }
+    if (!hasHealthConnectInstalled) {
+      return 'not installed';
+    }
+    if (!hasHealthConnectAvailable) {
+      return 'runtime off';
+    }
+    return healthConnectPermissionsGranted
+        ? 'all read-permissions granted'
+        : '${missingHealthConnectPermissions.length} missing';
+  }
 
   String get healthConnectStatusMessage {
     if (!_platformRuntime.isAndroid) {
@@ -379,16 +479,100 @@ class AppController extends ChangeNotifier {
         identity.contains('mi fit') ||
         identity.contains('mi fitness');
 
-    if (hasHealthConnectAvailable) {
+    if (healthConnectProviderUpdateRequired) {
+      return 'Health Connect требует установки или обновления provider. Открой Health Connect, заверши onboarding и затем повтори выдачу read-доступов.';
+    }
+
+    if (!hasHealthConnectInstalled) {
       return xiaomiFlow
-          ? 'Health Connect найден. Это правильный системный путь для Android, но bridge чтения из него в нашем приложении ещё не подключён.'
-          : 'Health Connect найден в системе. Для Android health-layer это правильный канал на будущее.';
+          ? 'Health Connect не установлен. Для Xiaomi / Redmi / Mi Fitness это основной системный канал, через который companion app должен отдавать данные.'
+          : 'Health Connect не установлен в системе. Для Android health-layer без него данные не будут доступны.';
+    }
+
+    if (!hasHealthConnectAvailable) {
+      return 'Health Connect найден в системе, но текущий runtime ещё недоступен для чтения из приложения. Проверь provider и onboarding.';
+    }
+
+    if (!healthConnectPermissionsGranted) {
+      final missing = healthConnectMissingPermissionsLabel;
+      return missing.isEmpty
+          ? 'Health Connect доступен, но read-доступы нашему приложению ещё не выданы.'
+          : 'Health Connect доступен, но нашему приложению ещё не выданы права на: $missing.';
+    }
+
+    if (hasHealthConnectPacket) {
+      final source = latestHealthSourceLabel;
+      return source == null
+          ? 'Health Connect подключён и уже отдал первый пакет данных.'
+          : 'Health Connect подключён и уже отдал пакет данных из источника: $source.';
     }
 
     return xiaomiFlow
-        ? 'Health Connect не найден. Для Xiaomi / Redmi / Mi Fitness на Android без него данные будут собираться плохо или не придут вовсе.'
-        : 'Health Connect не найден в системе. Для части Android health-сценариев сбор будет ограничен.';
+        ? 'Health Connect подключён и read-доступы выданы. Теперь нужен реальный sync из Mi Fitness в Health Connect, после чего здесь появится первый пакет.'
+        : 'Health Connect подключён и read-доступы выданы. Ждём первый пакет записей из системного health layer.';
   }
+
+  String get healthConnectPermissionMessage {
+    if (!_platformRuntime.isAndroid) {
+      return 'Проверка прав Health Connect актуальна только для Android.';
+    }
+
+    if (healthConnectProviderUpdateRequired) {
+      return 'Сначала нужно установить или обновить provider Health Connect.';
+    }
+
+    if (!hasHealthConnectInstalled) {
+      return 'Сначала нужно установить Health Connect, затем выдать нашему приложению read-доступы.';
+    }
+
+    if (!hasHealthConnectAvailable) {
+      return 'Health Connect ещё не готов к выдаче прав на этом устройстве.';
+    }
+
+    if (healthConnectPermissionsGranted) {
+      return 'Выданы read-доступы к heart rate, SpO2, steps и calories.';
+    }
+
+    final missing = healthConnectMissingPermissionsLabel;
+    return missing.isEmpty
+        ? 'Read-доступы ещё не выданы.'
+        : 'Не выданы права: $missing.';
+  }
+
+  int? get latestStepsValue {
+    final record = latestMetricRecord;
+    if (record == null || record.metricKey != 'steps') {
+      return null;
+    }
+    return record.valueInt;
+  }
+
+  String? get latestHealthSourceLabel {
+    final metricRecord = latestMetricRecord;
+    if (metricRecord != null) {
+      final metricLabel = metricRecord.sourceLabel.trim();
+      if (metricLabel.isNotEmpty) {
+        return metricLabel;
+      }
+      final metricPackageName = metricRecord.sourcePackageName.trim();
+      if (metricPackageName.isNotEmpty) {
+        return metricPackageName;
+      }
+    }
+    final vitalRecord = latestVitalRecord;
+    if (vitalRecord == null) {
+      return null;
+    }
+    final vitalLabel = vitalRecord.sourceLabel.trim();
+    if (vitalLabel.isNotEmpty) {
+      return vitalLabel;
+    }
+    final vitalPackageName = vitalRecord.sourcePackageName.trim();
+    return vitalPackageName.isEmpty ? null : vitalPackageName;
+  }
+
+  bool get hasHealthConnectPacket =>
+      latestHealthSourceLabel != null || latestStepsValue != null;
 
   List<int> locationAccuracySeriesForSelectedWard({int fallbackLimit = 12}) {
     final wardId = currentWardStorageId;
@@ -412,12 +596,20 @@ class AppController extends ChangeNotifier {
       ..._recentVitalRecords.take(8).map(
             (item) => RuntimeTimelineEntry(
               kind: RuntimeTimelineKind.vital,
-              title: 'Pulse ${item.pulse} bpm · SpO2 ${item.spo2}%',
-              subtitle: item.sourceAdapterId,
+              title: formatVitalHeadline(item),
+              subtitle: formatVitalDetail(item),
               measuredAtIso: item.measuredAtIso,
               receivedAtIso: item.receivedAtIso,
-              qualityLabel:
-                  item.batteryPct > 0 ? 'battery ${item.batteryPct}%' : null,
+              qualityLabel: _vitalQualityLabel(item),
+            ),
+          ),
+      ..._recentMetricRecords.take(8).map(
+            (item) => RuntimeTimelineEntry(
+              kind: RuntimeTimelineKind.metric,
+              title: formatMetricHeadline(item),
+              subtitle: formatMetricDetail(item),
+              measuredAtIso: item.measuredAtIso,
+              receivedAtIso: item.receivedAtIso,
             ),
           ),
       ..._recentLocationRecords.take(8).map(
@@ -449,6 +641,7 @@ class AppController extends ChangeNotifier {
 
   String? get _freshnessReferenceIso =>
       latestVitalRecord?.measuredAtIso ??
+      latestMetricRecord?.measuredAtIso ??
       latestDeviceStateRecord?.recordedAtIso ??
       latestLocationRecord?.measuredAtIso ??
       activeDevice?.lastSyncAtIso;
@@ -493,7 +686,8 @@ class AppController extends ChangeNotifier {
   }
 
   List<AppPermissionState> permissionsForWatch(DebugWatchDevice watch) {
-    return PermissionsLayer.permissionsForWatch(_permissionsLayerContext, watch);
+    return PermissionsLayer.permissionsForWatch(
+        _permissionsLayerContext, watch);
   }
 
   List<AppPermissionState> get currentFlowPermissions {
@@ -536,7 +730,8 @@ class AppController extends ChangeNotifier {
         storageContext: _storageContext,
         readPrefsState: () => _prefsState,
         readCurrentPlatform: () => currentPlatform,
-        readHealthConnectAvailable: () => _platformRuntime.healthConnectAvailable,
+        readHealthConnectAvailable: () =>
+            _platformRuntime.healthConnectAvailable,
         readConnectedDevices: () => connectedDevices,
         readActiveDevice: () => activeDevice,
         readSelectedWard: () => selectedWard,
@@ -594,7 +789,8 @@ class AppController extends ChangeNotifier {
         notificationsContext: _notificationsLayerContext,
         readSettings: () => _prefsState.settings,
         readHeadlessRuntimeOwnsCollection: () => headlessRuntimeOwnsCollection,
-        formatTimestampLabel: AppControllerRuntime(this).formatTimestampLabelImpl,
+        formatTimestampLabel:
+            AppControllerRuntime(this).formatTimestampLabelImpl,
         refreshActiveDeviceRuntimeState:
             AppControllerDevices(this).refreshActiveDeviceRuntimeState,
         refreshLocalDatabaseState:
@@ -609,7 +805,7 @@ class AppController extends ChangeNotifier {
         writePrefsState: (nextState) {
           _prefsState = nextState;
         },
-        restartGpsPolicyLoop: _restartGpsPolicyLoop,
+        restartCollectionLoops: _restartCollectionLoops,
         commit: _commit,
       );
 
@@ -640,12 +836,18 @@ class AppController extends ChangeNotifier {
   Future<void> refreshSelectedWard() =>
       AppControllerDevices(this).refreshSelectedWard();
 
-  Future<void> _initializeLocalRuntime() =>
-      AppControllerRuntime(this).initializeLocalRuntime();
+  Future<void> startRuntimeInitialization() {
+    return _runtimeInitializationFuture ??=
+        AppControllerRuntime(this).initializeLocalRuntime();
+  }
 
-  Future<void> refreshSystemPermissionState({bool notify = true}) =>
+  Future<void> refreshSystemPermissionState({
+    bool notify = true,
+    bool resolveHealthConnectPermissions = false,
+  }) =>
       AppControllerRuntime(this).refreshSystemPermissionStateImpl(
         notify: notify,
+        resolveHealthConnectPermissions: resolveHealthConnectPermissions,
       );
   Future<void> handlePermissionAction(String permissionId) =>
       AppControllerRuntime(this).handlePermissionActionImpl(permissionId);
@@ -653,6 +855,10 @@ class AppController extends ChangeNotifier {
       AppControllerRuntime(this).openAppSettingsImpl();
   Future<void> openLocationSettings() =>
       AppControllerRuntime(this).openLocationSettingsImpl();
+  Future<void> openHealthConnectSettings() =>
+      AppControllerRuntime(this).openHealthConnectSettingsImpl();
+  Future<void> openHealthConnectManageAccess() =>
+      AppControllerRuntime(this).openHealthConnectManageAccessImpl();
   Future<bool> hasShownPermissionCenter() =>
       StorageLayer.hasShownPermissionCenter();
   Future<void> markPermissionCenterShown() =>
@@ -698,7 +904,8 @@ class AppController extends ChangeNotifier {
         .where(
           (item) =>
               item.wardId == wardId &&
-              (deviceId.isEmpty || item.deviceId == deviceId),
+              (deviceId.isEmpty || item.deviceId == deviceId) &&
+              item.pulse > 0,
         )
         .map((item) => item.pulse)
         .take(12)
@@ -716,8 +923,88 @@ class AppController extends ChangeNotifier {
     return points;
   }
 
+  String formatVitalHeadline(DeviceVitalRecord record) {
+    final metrics = <String>[];
+    if (record.pulse > 0) {
+      metrics.add('Pulse ${record.pulse} bpm');
+    }
+    if (record.spo2 > 0) {
+      metrics.add('SpO2 ${record.spo2}%');
+    }
+    return metrics.isEmpty ? 'Health sample без метрик' : metrics.join(' · ');
+  }
+
+  String formatVitalDetail(DeviceVitalRecord record) {
+    final parts = <String>[
+      formatTimestampLabel(record.measuredAtIso),
+    ];
+    if (record.batteryPct > 0) {
+      parts.add('battery ${record.batteryPct}%');
+    }
+    final source = record.sourceLabel.trim().isNotEmpty
+        ? record.sourceLabel.trim()
+        : record.sourcePackageName.trim();
+    if (source.isNotEmpty) {
+      parts.add(source);
+    }
+    parts.add(record.sourceAdapterId);
+    return parts.join(' · ');
+  }
+
+  String? _vitalQualityLabel(DeviceVitalRecord record) {
+    return null;
+  }
+
+  String formatMetricHeadline(DeviceMetricRecord record) {
+    final value =
+        record.valueInt?.toString() ?? record.valueDouble?.toStringAsFixed(2);
+    final suffix = record.unit.isEmpty ? '' : ' ${record.unit}';
+    return '${record.metricKey} ${value ?? '?'}$suffix';
+  }
+
+  String formatMetricDetail(DeviceMetricRecord record) {
+    final parts = <String>[
+      formatTimestampLabel(record.measuredAtIso),
+    ];
+    if (record.windowStartIso?.isNotEmpty == true &&
+        record.windowEndIso?.isNotEmpty == true) {
+      parts.add(
+        'окно ${formatTimestampLabel(record.windowStartIso)} → ${formatTimestampLabel(record.windowEndIso)}',
+      );
+    }
+    final source = record.sourceLabel.trim().isNotEmpty
+        ? record.sourceLabel.trim()
+        : record.sourcePackageName.trim();
+    if (source.isNotEmpty) {
+      parts.add(source);
+    }
+    parts.add(record.sourceAdapterId);
+    return parts.join(' · ');
+  }
+
+  String _formatHealthConnectPermission(String permissionId) {
+    if (permissionId.endsWith('READ_HEART_RATE')) {
+      return 'heart rate';
+    }
+    if (permissionId.endsWith('READ_OXYGEN_SATURATION')) {
+      return 'SpO2';
+    }
+    if (permissionId.endsWith('READ_STEPS')) {
+      return 'steps';
+    }
+    if (permissionId.endsWith('READ_ACTIVE_CALORIES_BURNED')) {
+      return 'active calories';
+    }
+    if (permissionId.endsWith('READ_TOTAL_CALORIES_BURNED')) {
+      return 'total calories';
+    }
+    return permissionId;
+  }
+
   void _restartGpsPolicyLoop() =>
       AppControllerRuntime(this).restartGpsPolicyLoopImpl();
+  void _restartCollectionLoops() =>
+      AppControllerRuntime(this).restartCollectionLoopsImpl();
 
   Future<void> _refreshLocalDatabaseState() =>
       AppControllerRuntime(this).refreshLocalDatabaseStateImpl();
@@ -751,12 +1038,13 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _flashTimer?.cancel();
+    _watchRefreshTimer?.cancel();
     _gpsPolicyService.stop();
     super.dispose();
   }
 }
 
-enum RuntimeTimelineKind { vital, location, device }
+enum RuntimeTimelineKind { vital, metric, location, device }
 
 class RuntimeTimelineEntry {
   const RuntimeTimelineEntry({

@@ -53,47 +53,67 @@ class PermissionsLayer {
   static bool isPermissionGranted(
     PermissionsLayerContext context,
     String permissionId,
-  ) => _PermissionsLayerRuntime(context).isPermissionGranted(permissionId);
+  ) =>
+      _PermissionsLayerRuntime(context).isPermissionGranted(permissionId);
 
   static AppPermissionState permissionStateForId(
     PermissionsLayerContext context,
     String permissionId,
-  ) => _PermissionsLayerRuntime(context).permissionStateForId(permissionId);
+  ) =>
+      _PermissionsLayerRuntime(context).permissionStateForId(permissionId);
 
   static List<AppPermissionState> permissionsForWatch(
     PermissionsLayerContext context,
     DebugWatchDevice watch,
-  ) => _PermissionsLayerRuntime(context).permissionsForWatch(watch);
+  ) =>
+      _PermissionsLayerRuntime(context).permissionsForWatch(watch);
 
   static List<String> requiredPermissionIdsForCurrentFlow(
     PermissionsLayerContext context,
-  ) => _PermissionsLayerRuntime(context).requiredPermissionIdsForCurrentFlow();
+  ) =>
+      _PermissionsLayerRuntime(context).requiredPermissionIdsForCurrentFlow();
 
   static List<AppPermissionState> currentFlowPermissions(
     PermissionsLayerContext context,
-  ) => _PermissionsLayerRuntime(context).currentFlowPermissions();
+  ) =>
+      _PermissionsLayerRuntime(context).currentFlowPermissions();
 
   static List<AppPermissionState> blockingPermissions(
     PermissionsLayerContext context,
-  ) => _PermissionsLayerRuntime(context).blockingPermissions();
+  ) =>
+      _PermissionsLayerRuntime(context).blockingPermissions();
 
   static Future<void> refreshSystemPermissionState(
     PermissionsLayerContext context, {
     bool notify = true,
-  }) => _PermissionsLayerRuntime(context).refreshSystemPermissionState(
+    bool resolveHealthConnectPermissions = false,
+  }) =>
+      _PermissionsLayerRuntime(context).refreshSystemPermissionState(
         notify: notify,
+        resolveHealthConnectPermissions: resolveHealthConnectPermissions,
       );
 
   static Future<void> handlePermissionAction(
     PermissionsLayerContext context,
     String permissionId,
-  ) => _PermissionsLayerRuntime(context).handlePermissionAction(permissionId);
+  ) =>
+      _PermissionsLayerRuntime(context).handlePermissionAction(permissionId);
 
   static Future<void> openAppSettings(PermissionsLayerContext context) =>
       _PermissionsLayerRuntime(context).openAppSettings();
 
   static Future<void> openLocationSettings(PermissionsLayerContext context) =>
       _PermissionsLayerRuntime(context).openLocationSettings();
+
+  static Future<void> openHealthConnectSettings(
+    PermissionsLayerContext context,
+  ) =>
+      _PermissionsLayerRuntime(context).openHealthConnectSettings();
+
+  static Future<void> openHealthConnectManageAccess(
+    PermissionsLayerContext context,
+  ) =>
+      _PermissionsLayerRuntime(context).openHealthConnectManageAccess();
 }
 
 class _PermissionsLayerRuntime {
@@ -112,8 +132,50 @@ class _PermissionsLayerRuntime {
 
   AppPermissionState permissionStateForId(String permissionId) {
     final definition = context.deviceLab.permissionById(permissionId);
+    final healthConnectMissingLabels = _healthConnectMissingLabels();
+
+    if (permissionId == 'android.health_connect' &&
+        !isPermissionGranted(permissionId)) {
+      if (_platformRuntime.healthConnectProviderUpdateRequired) {
+        return AppPermissionState(
+          definition: definition,
+          status: AppPermissionStatus.needsSettings,
+          statusLabel: 'нужно обновить',
+          statusNote:
+              'Health Connect требует установки или обновления provider/onboarding перед выдачей read-доступов.',
+          actionLabel: 'Открыть Health Connect',
+          actionIntent: AppPermissionActionIntent.openHealthConnectSettings,
+        );
+      }
+
+      if (!_platformRuntime.healthConnectInstalled ||
+          !_platformRuntime.healthConnectAvailable) {
+        return AppPermissionState(
+          definition: definition,
+          status: AppPermissionStatus.needsSettings,
+          statusLabel: 'не готов',
+          statusNote:
+              'На устройстве ещё нет готового Health Connect runtime. Сначала открой его, установи или заверши onboarding.',
+          actionLabel: 'Открыть Health Connect',
+          actionIntent: AppPermissionActionIntent.openHealthConnectSettings,
+        );
+      }
+    }
 
     if (isPermissionGranted(permissionId)) {
+      if (permissionId == 'android.health_connect' &&
+          !_platformRuntime.healthConnectAvailable) {
+        return AppPermissionState(
+          definition: definition,
+          status: AppPermissionStatus.needsSettings,
+          statusLabel: 'runtime off',
+          statusNote:
+              'Права были выданы раньше, но текущий Health Connect runtime сейчас недоступен. Проверь provider или системный onboarding.',
+          actionLabel: 'Открыть Health Connect',
+          actionIntent: AppPermissionActionIntent.openHealthConnectSettings,
+        );
+      }
+
       if (permissionId == 'android.notifications' &&
           !_platformRuntime.notificationsEnabled) {
         return AppPermissionState(
@@ -131,9 +193,19 @@ class _PermissionsLayerRuntime {
         definition: definition,
         status: AppPermissionStatus.granted,
         statusLabel: 'дано',
-        statusNote: 'Доступ уже выдан и сейчас учитывается в runtime.',
-        actionLabel: 'Проверить',
-        actionIntent: AppPermissionActionIntent.refresh,
+        statusNote: permissionId == 'android.health_connect'
+            ? 'Read-доступы к Health Connect уже выданы: ${healthConnectMissingLabels.isEmpty ? 'heart rate / SpO2 / steps / calories' : healthConnectMissingLabels}.'
+            : 'Доступ уже выдан и сейчас учитывается в runtime.',
+        actionLabel: permissionId == 'android.health_connect'
+            ? (_platformRuntime.healthConnectManageAccessAvailable
+                ? 'Manage access'
+                : 'Открыть Health Connect')
+            : 'Проверить',
+        actionIntent: permissionId == 'android.health_connect'
+            ? (_platformRuntime.healthConnectManageAccessAvailable
+                ? AppPermissionActionIntent.openHealthConnectManageAccess
+                : AppPermissionActionIntent.openHealthConnectSettings)
+            : AppPermissionActionIntent.refresh,
       );
     }
 
@@ -210,6 +282,17 @@ class _PermissionsLayerRuntime {
           );
         }
         break;
+      case 'android.health_connect':
+        return AppPermissionState(
+          definition: definition,
+          status: AppPermissionStatus.requestable,
+          statusLabel: 'нет read-доступа',
+          statusNote: healthConnectMissingLabels.isEmpty
+              ? definition.missingText
+              : 'Не выданы права: $healthConnectMissingLabels.',
+          actionLabel: 'Дать доступ',
+          actionIntent: AppPermissionActionIntent.request,
+        );
       default:
         break;
     }
@@ -254,6 +337,7 @@ class _PermissionsLayerRuntime {
     return switch (adapterId) {
       'health_layer' => <String>[
           'android.notifications',
+          'android.health_connect',
           'android.background_location',
         ],
       'vendor_sdk' => <String>[
@@ -272,7 +356,7 @@ class _PermissionsLayerRuntime {
   }
 
   List<AppPermissionState> currentFlowPermissions() {
-    return requiredPermissionIdsForCurrentFlow()
+    return _permissionIdsForPermissionController()
         .map(permissionStateForId)
         .toList(growable: false);
   }
@@ -281,18 +365,25 @@ class _PermissionsLayerRuntime {
     return currentFlowPermissions().where((item) => item.isBlocking).toList();
   }
 
-  Future<void> refreshSystemPermissionState({bool notify = true}) async {
-    final runtime = await context.platformBridgeService.inspectRuntime();
+  Future<void> refreshSystemPermissionState({
+    bool notify = true,
+    bool resolveHealthConnectPermissions = false,
+  }) async {
+    final runtime = await context.platformBridgeService.inspectRuntime(
+      resolveHealthConnectPermissions: resolveHealthConnectPermissions,
+    );
     final locationAccess = await context.locationCaptureService.inspectAccess();
 
     context.writePlatformRuntime(runtime);
     context.writeLocationAccess(locationAccess);
 
-    final nextPermissionGrants = <String, bool>{
+      final nextPermissionGrants = <String, bool>{
       ...context.deviceLab.defaultPermissionGrants,
       ...context.readPermissionGrants(),
       'android.bluetooth': runtime.bluetoothPermissionGranted,
+      'android.activity': runtime.activityRecognitionPermissionGranted,
       'android.body_sensors': runtime.bodySensorsPermissionGranted,
+      'android.health_connect': runtime.healthConnectPermissionsGranted,
       'android.notifications': runtime.notificationPermissionGranted,
       'android.location': locationAccess.permissionGranted,
       'android.background_location': locationAccess.backgroundGranted,
@@ -369,8 +460,12 @@ class _PermissionsLayerRuntime {
     }
 
     if (permissionId == 'android.bluetooth' ||
+        permissionId == 'android.activity' ||
         permissionId == 'android.body_sensors' ||
+        permissionId == 'android.health_connect' ||
         permissionId == 'android.notifications') {
+      final resolveHealthConnectPermissions =
+          permissionId == 'android.health_connect';
       if (!isPermissionGranted(permissionId)) {
         context.writePlatformRuntime(
           await context.platformBridgeService.requestRuntimePermission(
@@ -379,16 +474,25 @@ class _PermissionsLayerRuntime {
         );
       } else {
         context.writePlatformRuntime(
-          await context.platformBridgeService.inspectRuntime(),
+          await context.platformBridgeService.inspectRuntime(
+            resolveHealthConnectPermissions: resolveHealthConnectPermissions,
+          ),
         );
       }
 
-      await refreshSystemPermissionState(notify: false);
+      await refreshSystemPermissionState(
+        notify: false,
+        resolveHealthConnectPermissions: resolveHealthConnectPermissions,
+      );
       final granted = isPermissionGranted(permissionId);
       context.commit(
         granted
-            ? 'Системный доступ обновлён.'
-            : 'Системный доступ не выдан. Если Android больше не показывает диалог, открой настройки приложения и включи его вручную.',
+            ? permissionId == 'android.health_connect'
+                ? 'Доступ к Health Connect обновлён.'
+                : 'Системный доступ обновлён.'
+            : permissionId == 'android.health_connect'
+                ? 'Read-доступ к Health Connect пока не выдан. Если системный диалог не помог, открой Health Connect и проверь Manage access.'
+                : 'Системный доступ не выдан. Если Android больше не показывает диалог, открой настройки приложения и включи его вручную.',
         tone: granted ? FlashTone.success : FlashTone.info,
       );
       return;
@@ -433,5 +537,84 @@ class _PermissionsLayerRuntime {
         text: 'Системные настройки геолокации открыты.',
       ),
     );
+  }
+
+  Future<void> openHealthConnectSettings() async {
+    final opened =
+        await context.platformBridgeService.openHealthConnectSettings();
+    if (!opened) {
+      context.commit(
+        'Не удалось открыть экран Health Connect.',
+        tone: FlashTone.danger,
+      );
+      return;
+    }
+    context.setFlash(
+      const FlashMessage(
+        tone: FlashTone.info,
+        text: 'Экран Health Connect открыт.',
+      ),
+    );
+  }
+
+  Future<void> openHealthConnectManageAccess() async {
+    final opened =
+        await context.platformBridgeService.openHealthConnectManageAccess();
+    if (!opened) {
+      context.commit(
+        'Не удалось открыть Manage access для Health Connect.',
+        tone: FlashTone.danger,
+      );
+      return;
+    }
+    context.setFlash(
+      const FlashMessage(
+        tone: FlashTone.info,
+        text: 'Manage access для Health Connect открыт.',
+      ),
+    );
+  }
+
+  List<String> _permissionIdsForPermissionController() {
+    final flowIds = requiredPermissionIdsForCurrentFlow();
+    final platformPrefix =
+        context.readCurrentPlatform() == DebugPlatform.ios ? 'ios.' : 'android.';
+    final platformIds = context.deviceLab.permissions
+        .where((item) => item.id.startsWith(platformPrefix))
+        .map((item) => item.id)
+        .toList(growable: false);
+
+    return <String>[
+      ...flowIds,
+      ...platformIds.where((item) => !flowIds.contains(item)),
+    ];
+  }
+
+  String _healthConnectMissingLabels() {
+    if (_platformRuntime.missingHealthConnectPermissions.isEmpty) {
+      return '';
+    }
+    return _platformRuntime.missingHealthConnectPermissions
+        .map(_formatHealthConnectPermission)
+        .join(', ');
+  }
+
+  String _formatHealthConnectPermission(String permissionId) {
+    if (permissionId.endsWith('READ_HEART_RATE')) {
+      return 'heart rate';
+    }
+    if (permissionId.endsWith('READ_OXYGEN_SATURATION')) {
+      return 'SpO2';
+    }
+    if (permissionId.endsWith('READ_STEPS')) {
+      return 'steps';
+    }
+    if (permissionId.endsWith('READ_ACTIVE_CALORIES_BURNED')) {
+      return 'active calories';
+    }
+    if (permissionId.endsWith('READ_TOTAL_CALORIES_BURNED')) {
+      return 'total calories';
+    }
+    return permissionId;
   }
 }

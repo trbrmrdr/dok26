@@ -231,7 +231,7 @@ class ProfileScreen extends BaseScreen {
                 layerTile(
                   title: 'Платформа',
                   subtitle:
-                      '${controller.currentPlatformLabel} · service ${controller.platformRuntime.runtimeServiceActive ? 'active' : 'inactive'}',
+                      '${controller.currentPlatformLabel} · ${controller.runtimeServiceCollectionLabel}',
                   trailing: '${controller.blockingPermissions.length} блокирующих',
                 ),
                 ...permissions.map(

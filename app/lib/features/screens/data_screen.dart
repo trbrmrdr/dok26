@@ -47,6 +47,11 @@ class DataScreen extends BaseScreen {
               trailing: '${summary.vitalCount}',
             ),
             layerTile(
+              title: 'Metric rows',
+              subtitle: 'Расширяемые metric-записи: steps и будущие типы.',
+              trailing: '${summary.metricCount}',
+            ),
+            layerTile(
               title: 'Location rows',
               subtitle: 'Всего GPS-точек в локальной базе.',
               trailing: '${summary.locationCount}',
@@ -103,7 +108,13 @@ class DataScreen extends BaseScreen {
               title: 'Последний vital',
               value: controller.latestVitalRecord == null
                   ? 'ещё не получен'
-                  : 'Pulse ${controller.latestVitalRecord!.pulse} bpm · SpO2 ${controller.latestVitalRecord!.spo2}% · ${controller.formatTimestampLabel(controller.latestVitalRecord!.measuredAtIso)}',
+                  : '${controller.formatVitalHeadline(controller.latestVitalRecord!)} · ${controller.formatVitalDetail(controller.latestVitalRecord!)}',
+            ),
+            _recordTile(
+              title: 'Последний metric',
+              value: controller.latestMetricRecord == null
+                  ? 'ещё не получен'
+                  : '${controller.formatMetricHeadline(controller.latestMetricRecord!)} · ${controller.formatMetricDetail(controller.latestMetricRecord!)}',
             ),
             _recordTile(
               title: 'Последний GPS',
@@ -155,9 +166,18 @@ class DataScreen extends BaseScreen {
                 records: controller.recentVitalRecords,
                 emptyLabel: 'Vitals ещё не записывались.',
                 itemBuilder: (record) => layerTile(
-                  title: 'Pulse ${record.pulse} bpm · SpO2 ${record.spo2}%',
-                  subtitle:
-                      '${controller.formatTimestampLabel(record.measuredAtIso)} · battery ${record.batteryPct}% · ${record.sourceAdapterId}',
+                  title: controller.formatVitalHeadline(record),
+                  subtitle: controller.formatVitalDetail(record),
+                ),
+              ),
+              const Divider(color: AppTokens.line),
+              _RecordsExpansion<DeviceMetricRecord>(
+                title: 'Metrics',
+                records: controller.recentMetricRecords,
+                emptyLabel: 'Metrics ещё не записывались.',
+                itemBuilder: (record) => layerTile(
+                  title: controller.formatMetricHeadline(record),
+                  subtitle: controller.formatMetricDetail(record),
                 ),
               ),
               const Divider(color: AppTokens.line),

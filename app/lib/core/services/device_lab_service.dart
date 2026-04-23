@@ -74,6 +74,15 @@ class DeviceLabService {
               'Не дано: phone body sensor debug не будет доступен. На обычный сбор данных часов это не влияет.',
         ),
         AppPermissionDefinition(
+          id: 'android.health_connect',
+          title: 'Health Connect',
+          required: true,
+          summary:
+              'Нужен для Android L1-пути: чтения heart rate, SpO2, steps и calories из системного health layer, куда синхронизируются Mi Fitness и другие companion app.',
+          missingText:
+              'Не дано: Android health-layer не сможет читать данные из Health Connect.',
+        ),
+        AppPermissionDefinition(
           id: 'android.activity',
           title: 'Activity Recognition',
           required: false,
@@ -151,6 +160,7 @@ class DeviceLabService {
         'android.bluetooth': false,
         'android.location': false,
         'android.body_sensors': false,
+        'android.health_connect': false,
         'android.activity': false,
         'android.background_location': false,
         'ios.notifications': false,

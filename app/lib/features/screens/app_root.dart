@@ -27,6 +27,8 @@ class _AppRootState extends State<AppRoot> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // ignore: avoid_print
+    print('WG_BOOT app_root: didChangeDependencies');
     if (_bootstrappedPermissionCenter) {
       return;
     }
@@ -96,6 +98,8 @@ class _AppRootState extends State<AppRoot> {
 
   @override
   Widget build(BuildContext context) {
+    // ignore: avoid_print
+    print('WG_BOOT app_root: build route=$_currentRoute');
     final controller = AppScope.of(context);
     final showReminder = _permissionCenterStateLoaded &&
         _permissionCenterShownOnce &&
@@ -165,16 +169,10 @@ class _AppRootState extends State<AppRoot> {
 
   String _normalizeRoute(String route) {
     return switch (route) {
-      AppRoutes.profile ||
-      AppRoutes.home ||
-      AppRoutes.settings ||
-      AppRoutes.wards ||
-      AppRoutes.medicalCard =>
-        AppRoutes.profile,
+      AppRoutes.profile => AppRoutes.profile,
       AppRoutes.data => AppRoutes.data,
-      AppRoutes.watch || AppRoutes.devicesLab || AppRoutes.connect =>
-        AppRoutes.watch,
-      AppRoutes.gps || AppRoutes.monitor => AppRoutes.gps,
+      AppRoutes.watch => AppRoutes.watch,
+      AppRoutes.gps => AppRoutes.gps,
       _ => AppRoutes.profile,
     };
   }

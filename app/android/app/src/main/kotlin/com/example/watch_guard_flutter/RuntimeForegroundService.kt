@@ -36,6 +36,7 @@ import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.roundToInt
+import kotlinx.coroutines.runBlocking
 
 class RuntimeForegroundService : Service() {
     companion object {
@@ -230,6 +231,7 @@ class RuntimeForegroundService : Service() {
             @Suppress("DEPRECATION")
             startForeground(NOTIFICATION_ID, notification)
         }
+        RuntimePrefs.healthConnectSnapshot(this)
         RuntimePrefs.markRuntimeServiceStarted(this, reason)
         handler.removeCallbacks(heartbeatRunnable)
         handler.post(heartbeatRunnable)
@@ -278,7 +280,11 @@ class RuntimeForegroundService : Service() {
         result: MethodChannel.Result,
     ) {
         when (call.method) {
-            "inspectRuntime" -> result.success(runtimeSnapshot())
+            "inspectRuntime" ->
+                result.success(
+                    runtimeSnapshot(resolveHealthConnectPermissions = true),
+                )
+            "inspectRuntimeLightweight" -> result.success(lightweightRuntimeSnapshot())
             "showLocalNotification" -> {
                 val title = call.argument<String>("title").orEmpty()
                 val body = call.argument<String>("body").orEmpty()
@@ -320,7 +326,7 @@ class RuntimeForegroundService : Service() {
                 )
             }
 
-            "startBackgroundRuntime" -> result.success(runtimeSnapshot())
+            "startBackgroundRuntime" -> result.success(lightweightRuntimeSnapshot())
             "stopBackgroundRuntime" -> {
                 stopSelf()
                 result.success(true)
@@ -405,19 +411,6 @@ class RuntimeForegroundService : Service() {
             )
             return
         }
-
-        val missingPermissions = missingBodySensorPermissions()
-        if (missingPermissions.isNotEmpty()) {
-            result.success(
-                metricsResponse(
-                    status = "permissions_required",
-                    message = "Body sensors не выданы. Headless L1 collector не может продолжить сбор.",
-                    missingPermissions = missingPermissions,
-                ),
-            )
-            return
-        }
-
         beginSystemMetricsCollection(timeoutMs, result)
     }
 
@@ -425,78 +418,26 @@ class RuntimeForegroundService : Service() {
         timeoutMs: Long,
         result: MethodChannel.Result,
     ) {
-        val sensorManager =
-            getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-                ?: run {
-                    result.success(
-                        metricsResponse(
-                            status = "error",
-                            message = "SensorManager недоступен на этом устройстве.",
-                        ),
-                    )
-                    return
-                }
-
-        val sensor = sensorManager.getDefaultSensor(Sensor.TYPE_HEART_RATE)
-            ?: run {
-                result.success(
-                    metricsResponse(
-                        status = "unsupported",
-                        message = "На телефоне нет системного датчика пульса. Headless L1 collector недоступен.",
-                    ),
-                )
-                return
-            }
-
         activeSystemMetricsResult = result
-        activeSensorManager = sensorManager
-        val sampledAtIso = utcNowIso()
-        val listener =
-            object : SensorEventListener {
-                override fun onSensorChanged(event: SensorEvent) {
-                    val heartRate = event.values.firstOrNull()?.roundToInt() ?: 0
-                    if (heartRate <= 0) {
-                        return
-                    }
-                    finishSystemMetricsCollection(
-                        status = "ok",
-                        message = "Системный L1 collector получил pulse $heartRate bpm.",
-                        sampledAtIso = utcNowIso(),
-                        heartRate = heartRate,
+        Thread {
+            val response =
+                runCatching {
+                    runBlocking {
+                        HealthConnectBridge.collectMetrics(this@RuntimeForegroundService)
+                    }.toChannelMap()
+                }.getOrElse { error ->
+                    metricsResponse(
+                        status = "error",
+                        message =
+                            "Headless Health Connect collector завершился с ошибкой: ${error.message ?: error}",
                     )
                 }
-
-                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            mainHandler.post {
+                val activeResult = activeSystemMetricsResult ?: return@post
+                activeSystemMetricsResult = null
+                activeResult.success(response)
             }
-
-        activeSystemSensorListener = listener
-        val registered = sensorManager.registerListener(
-            listener,
-            sensor,
-            SensorManager.SENSOR_DELAY_NORMAL,
-        )
-        if (!registered) {
-            cleanupSystemMetricsListener()
-            result.success(
-                metricsResponse(
-                    status = "failed",
-                    message = "Android не смог подписаться на системный датчик пульса.",
-                ),
-            )
-            return
-        }
-
-        systemMetricsTimeoutRunnable?.let(mainHandler::removeCallbacks)
-        systemMetricsTimeoutRunnable =
-            Runnable {
-                finishSystemMetricsCollection(
-                    status = "timeout",
-                    message = "Системный L1 collector не получил sample от датчика пульса за отведённое время.",
-                    sampledAtIso = sampledAtIso,
-                    heartRate = null,
-                )
-            }
-        mainHandler.postDelayed(systemMetricsTimeoutRunnable!!, timeoutMs)
+        }.start()
     }
 
     private fun finishSystemMetricsCollection(
@@ -1064,22 +1005,57 @@ class RuntimeForegroundService : Service() {
         )
     }
 
-    private fun runtimeSnapshot(): Map<String, Any?> {
+    private fun runtimeSnapshot(
+        resolveHealthConnectPermissions: Boolean = false,
+    ): Map<String, Any?> {
         val bluetoothManager =
             getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = bluetoothManager?.adapter
         val missingBlePermissions = missingBlePermissions()
+        val missingActivityRecognitionPermissions = missingActivityRecognitionPermissions()
         val missingBodySensorPermissions = missingBodySensorPermissions()
+        val healthConnectStatus =
+            HealthConnectBridge.runtimeStatus(
+                this,
+                resolveGrantedPermissions = resolveHealthConnectPermissions,
+            )
         return mapOf(
             "platform" to "android",
             "bluetoothEnabled" to (adapter?.isEnabled == true),
             "bluetoothPermissionGranted" to missingBlePermissions.isEmpty(),
+            "activityRecognitionPermissionGranted" to
+                missingActivityRecognitionPermissions.isEmpty(),
             "bodySensorsPermissionGranted" to missingBodySensorPermissions.isEmpty(),
+            "healthConnectInstalled" to healthConnectStatus.installed,
+            "healthConnectSettingsAvailable" to healthConnectStatus.settingsAvailable,
+            "healthConnectManageAccessAvailable" to
+                healthConnectStatus.manageAccessAvailable,
+            "healthConnectPermissionsGranted" to
+                healthConnectStatus.permissionsGranted,
+            "healthConnectProviderUpdateRequired" to
+                healthConnectStatus.providerUpdateRequired,
+            "missingHealthConnectPermissions" to
+                healthConnectStatus.missingPermissions,
+            "healthConnectAvailable" to healthConnectStatus.available,
             "notificationsEnabled" to AndroidNotificationHelper.notificationsEnabled(this),
             "notificationPermissionGranted" to
                 AndroidNotificationHelper.notificationPermissionGranted(this),
             "missingBlePermissions" to missingBlePermissions,
         ) + RuntimePrefs.runtimeServiceSnapshot(this)
+    }
+
+    private fun lightweightRuntimeSnapshot(): Map<String, Any?> {
+        return runtimeSnapshot(resolveHealthConnectPermissions = false)
+    }
+
+    private fun missingActivityRecognitionPermissions(): List<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return emptyList()
+        }
+        return listOf(Manifest.permission.ACTIVITY_RECOGNITION).filter { permission ->
+            ContextCompat.checkSelfPermission(this, permission) !=
+                PackageManager.PERMISSION_GRANTED
+        }
     }
 
     private fun missingBodySensorPermissions(): List<String> {

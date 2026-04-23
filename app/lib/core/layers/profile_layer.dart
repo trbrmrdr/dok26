@@ -5,13 +5,13 @@ class ProfileLayerContext {
   const ProfileLayerContext({
     required this.readPrefsState,
     required this.writePrefsState,
-    required this.restartGpsPolicyLoop,
+    required this.restartCollectionLoops,
     required this.commit,
   });
 
   final AppPrefsState Function() readPrefsState;
   final void Function(AppPrefsState nextState) writePrefsState;
-  final void Function() restartGpsPolicyLoop;
+  final void Function() restartCollectionLoops;
   final void Function(String message, {FlashTone tone}) commit;
 }
 
@@ -45,7 +45,7 @@ class ProfileLayer {
     context.writePrefsState(
       context.readPrefsState().copyWith(settings: next),
     );
-    context.restartGpsPolicyLoop();
+    context.restartCollectionLoops();
     context.commit('Настройки приложения сохранены.');
   }
 }

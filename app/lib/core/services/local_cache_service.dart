@@ -1,9 +1,16 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/forms.dart';
 import '../models/ward.dart';
+
+void _bootLog(String message) {
+  developer.log(message, name: 'WatchGuardBoot');
+  // ignore: avoid_print
+  print('WG_BOOT $message');
+}
 
 class AppPrefsStore {
   static const String _prefsStateKey = 'watch_guard.prefs_state.v2';
@@ -18,7 +25,9 @@ class AppPrefsStore {
   static const String _legacySnapshotKey = 'watch_guard.snapshot.v1';
 
   static Future<AppPrefsState> loadPrefsState() async {
+    _bootLog('prefs: loadPrefsState getInstance start');
     final prefs = await SharedPreferences.getInstance();
+    _bootLog('prefs: loadPrefsState getInstance complete');
     final raw = prefs.getString(_prefsStateKey);
     if (raw != null && raw.isNotEmpty) {
       return AppPrefsState.fromJson(_decode(raw));
@@ -36,7 +45,9 @@ class AppPrefsStore {
   }
 
   static Future<DeviceRuntimeState> loadDeviceRuntime() async {
+    _bootLog('prefs: loadDeviceRuntime getInstance start');
     final prefs = await SharedPreferences.getInstance();
+    _bootLog('prefs: loadDeviceRuntime getInstance complete');
     final raw = prefs.getString(_deviceRuntimeKey);
     if (raw != null && raw.isNotEmpty) {
       return DeviceRuntimeState.fromJson(_decode(raw));
@@ -54,7 +65,9 @@ class AppPrefsStore {
   }
 
   static Future<UiSummaryState> loadUiSummary() async {
+    _bootLog('prefs: loadUiSummary getInstance start');
     final prefs = await SharedPreferences.getInstance();
+    _bootLog('prefs: loadUiSummary getInstance complete');
     final raw = prefs.getString(_uiSummaryKey);
     if (raw != null && raw.isNotEmpty) {
       final loaded = UiSummaryState.fromJson(_decode(raw));

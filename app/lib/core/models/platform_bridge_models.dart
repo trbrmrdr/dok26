@@ -3,10 +3,15 @@ class PlatformRuntimeSnapshot {
     required this.platform,
     required this.bluetoothEnabled,
     required this.bluetoothPermissionGranted,
+    required this.activityRecognitionPermissionGranted,
     required this.bodySensorsPermissionGranted,
     required this.healthConnectAvailable,
     required this.healthConnectInstalled,
     required this.healthConnectSettingsAvailable,
+    required this.healthConnectManageAccessAvailable,
+    required this.healthConnectPermissionsGranted,
+    required this.healthConnectProviderUpdateRequired,
+    required this.missingHealthConnectPermissions,
     required this.notificationsEnabled,
     required this.notificationPermissionGranted,
     required this.missingBlePermissions,
@@ -19,10 +24,15 @@ class PlatformRuntimeSnapshot {
   final String platform;
   final bool bluetoothEnabled;
   final bool bluetoothPermissionGranted;
+  final bool activityRecognitionPermissionGranted;
   final bool bodySensorsPermissionGranted;
   final bool healthConnectAvailable;
   final bool healthConnectInstalled;
   final bool healthConnectSettingsAvailable;
+  final bool healthConnectManageAccessAvailable;
+  final bool healthConnectPermissionsGranted;
+  final bool healthConnectProviderUpdateRequired;
+  final List<String> missingHealthConnectPermissions;
   final bool notificationsEnabled;
   final bool notificationPermissionGranted;
   final List<String> missingBlePermissions;
@@ -40,10 +50,15 @@ class PlatformRuntimeSnapshot {
       platform: platform,
       bluetoothEnabled: false,
       bluetoothPermissionGranted: false,
+      activityRecognitionPermissionGranted: false,
       bodySensorsPermissionGranted: false,
       healthConnectAvailable: false,
       healthConnectInstalled: false,
       healthConnectSettingsAvailable: false,
+      healthConnectManageAccessAvailable: false,
+      healthConnectPermissionsGranted: false,
+      healthConnectProviderUpdateRequired: false,
+      missingHealthConnectPermissions: const <String>[],
       notificationsEnabled: false,
       notificationPermissionGranted: false,
       missingBlePermissions: const <String>[],
@@ -59,18 +74,29 @@ class PlatformRuntimeSnapshot {
       platform: map['platform'] as String? ?? 'unsupported',
       bluetoothEnabled: map['bluetoothEnabled'] == true,
       bluetoothPermissionGranted: map['bluetoothPermissionGranted'] == true,
+      activityRecognitionPermissionGranted:
+          map['activityRecognitionPermissionGranted'] == true,
       bodySensorsPermissionGranted: map['bodySensorsPermissionGranted'] == true,
       healthConnectAvailable: map['healthConnectAvailable'] == true,
       healthConnectInstalled: map['healthConnectInstalled'] == true,
       healthConnectSettingsAvailable:
           map['healthConnectSettingsAvailable'] == true,
+      healthConnectManageAccessAvailable:
+          map['healthConnectManageAccessAvailable'] == true,
+      healthConnectPermissionsGranted:
+          map['healthConnectPermissionsGranted'] == true,
+      healthConnectProviderUpdateRequired:
+          map['healthConnectProviderUpdateRequired'] == true,
+      missingHealthConnectPermissions:
+          ((map['missingHealthConnectPermissions'] as List<dynamic>? ??
+                  <dynamic>[])
+              .map((item) => item.toString())).toList(growable: false),
       notificationsEnabled: map['notificationsEnabled'] == true,
       notificationPermissionGranted:
           map['notificationPermissionGranted'] == true,
       missingBlePermissions:
           ((map['missingBlePermissions'] as List<dynamic>? ?? <dynamic>[])
-                  .map((item) => item.toString()))
-              .toList(growable: false),
+              .map((item) => item.toString())).toList(growable: false),
       runtimeServiceActive: map['runtimeServiceActive'] == true,
       runtimeServiceStartedAtIso: map['runtimeServiceStartedAtIso'] as String?,
       runtimeServiceHeartbeatAtIso:

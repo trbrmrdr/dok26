@@ -38,7 +38,7 @@
 - [x] `WatchLayer`
 - [x] `GpsLayer`
 - [x] `BootLayer`
-- [ ] `ProfileLayer`
+- [x] `ProfileLayer`
 - [x] `TimeHelper`
 - [ ] Общее data-core для foreground/background
 
@@ -60,8 +60,12 @@
 - хранить только длинные и реально нужные данные
 - базовые таблицы на текущем этапе:
   - `vital_samples`
+  - `metric_samples`
   - `location_samples`
   - `device_state_samples`
+- [x] Добавить отдельное расширяемое хранение для `steps` и других metric samples из `Health Connect` / vendor companion flows
+- [x] Не пытаться складывать `steps / calories` в старую модель `vital_samples`, где сейчас есть только `pulse / spo2 / battery`
+- [x] `Calories` можно читать в runtime, но не дублировать в storage, если они вычислимы и не нужны как отдельная длинная история
 
 ## 5. PermissionsLayer
 
@@ -99,6 +103,8 @@
 - [x] Вынести sync-now логику в слой часов
 - [x] Вынести watch debug/helper методы в слой часов
 - [x] Убрать device/runtime-логику из `AppController`
+- [x] Убрать phone body sensor из обычного watch-sync пути
+- [x] Оставить phone body sensor только как debug-path, а не как production-источник метрик часов
 
 ## 9. BootLayer
 
@@ -110,10 +116,10 @@
 
 ## 10. ProfileLayer
 
-- [ ] Выделить `ProfileLayer` как отдельный статический facade
-- [ ] Вынести profile form и user settings в слой профиля
-- [ ] Вынести release-настройки профиля из старого `ProfileScreen`
-- [ ] Подготовить единый экран `Профиль`
+- [x] Выделить `ProfileLayer` как отдельный статический facade
+- [x] Вынести profile form и user settings в слой профиля
+- [x] Вынести release-настройки профиля из старого `ProfileScreen`
+- [x] Подготовить единый экран `Профиль`
 
 ## 11. TimeHelper
 
@@ -125,11 +131,13 @@
 
 ## 12. Общее data-core
 
-- [ ] Выделить общее ядро данных для foreground/background
+- [x] Выделить общее ядро данных для foreground/background
 - [ ] Убрать дублирование между UI runtime и headless runtime
 - [ ] Перевести GPS путь на общее ядро
-- [ ] Перевести Watch sync путь на общее ядро
+- [x] Перевести Watch sync путь на общее ядро
 - [ ] Перевести storage writes/read path на общее ядро
+- [x] Добавить защиту от stale `headless` runtime heartbeat, чтобы UI не отключал свой сбор при мёртвом service
+- [x] Добавить foreground polling часов, когда `headless` runtime не владеет сбором
 
 ## 13. AppController
 
@@ -215,6 +223,11 @@
 - [x] Показать проблемы подключения
 - [x] Показать связь/логи часов в виде понятного debug-блока
 - [x] Показать debug UI по `L1/L2/L3`
+- [ ] Добавить понятный Android flow для `Health Connect`:
+  - показать, найден ли он в системе
+  - показать, выданы ли права нашему приложению
+  - показать, что `Mi Fitness` должен выгружать данные именно туда
+  - показать, когда наш bridge реально прочитал `steps / calories / pulse / SpO2`
 
 ## 18. Экран GPS
 
@@ -226,7 +239,7 @@
 - [x] Показать последнее получение
 - [x] Показать policy state
 - [x] Показать состояние системы GPS и когда именно точка была получена
-- [ ] Показать retry state
+- [x] Показать retry state
 - [x] Добавить force capture
 - [x] Добавить debug UI по GPS-слою
 
@@ -241,6 +254,7 @@
 - [x] Разделить release UI и debug UI:
   - `Профиль` готовим как release-friendly экран
   - `Данные`, `Часы`, `GPS` оставляем как debug-first экраны текущего этапа
+- [x] Сделать in-app нижний popup над bottom bar для системных обновлений часов и GPS
 
 ## 20. Технические проверки
 
@@ -250,7 +264,29 @@
 - [ ] Проверить, что `AppController` больше не является монолитом
 - [ ] Проверить, что каждый слой имеет понятный статический API
 
-## 21. Текущий статус
+## 21. Android Health Connect / Mi Fitness
+
+- [x] Подтверждено, что `Mi Fitness` на Android официально заявляет sync в `Google Health Connect`
+- [x] Подтверждено, что текущий Android `health layer` в проекте не читает `Health Connect`
+- [x] Подтверждено, что текущий Android `health layer` сейчас читает только phone body sensor path
+- [x] Подтверждено, что для `Mi Fitness` в проекте описан только iOS `Apple Health / HealthKit` сценарий
+- [x] Добавить реальный Android `Health Connect bridge`
+- [x] Добавить runtime permission flow для `android.health_connect`
+- [x] Добавить прямой переход в `Health Connect` manage access / settings
+- [x] Добавить чтение `HeartRateRecord`
+- [x] Добавить чтение `OxygenSaturationRecord`
+- [x] Добавить чтение `StepsRecord`
+- [x] Добавить чтение `TotalCaloriesBurnedRecord` и/или `ActiveCaloriesBurnedRecord`
+- [x] Добавить source attribution: откуда пришли данные, например `Mi Fitness`
+- [x] Расширить debug UI так, чтобы было видно:
+  - данные есть в `Health Connect` или нет
+  - права выданы или нет
+  - наш bridge прочитал записи или нет
+  - проблема в companion app, в `Health Connect` или в нашем коде
+- [x] Не строить production-архитектуру на root-доступе и чтении приватной базы `Mi Fitness`
+- [x] Root использовать только как локальный debug-инструмент для исследования vendor app, а не как основной путь продукта
+
+## 22. Текущий статус
 
 - Архитектурные решения зафиксированы
 - Старые app-`md` удалены
@@ -261,16 +297,31 @@
 - `NotificationsLayer` вынесен в отдельный статический слой
 - `StorageLayer` вынесен в отдельный статический слой
 - `BootLayer` вынесен в отдельный статический слой
+- `ProfileLayer` вынесен в отдельный статический слой
 - `TimeHelper` подключён к stale-check / format / next-run
+- Общий `RuntimeDataCore` вынесен для shared collector path между foreground и headless runtime
+- Обычный watch-sync больше не использует phone heart-rate sensor
+- Phone body sensor оставлен только как debug-path
+- Нижний in-app popup над bottom bar показывает обновление часов и GPS
+- `headless` runtime теперь считается активным только при свежем heartbeat
+- Если `headless` runtime stale/off, UI снова сам крутит GPS policy и polling часов
+- Android `Health Connect bridge` подключён в foreground и headless runtime path
+- `PermissionsLayer` и `WatchScreen` умеют запрашивать `android.health_connect` и открывать `Health Connect / Manage access`
+- `Health Connect` runtime теперь читает `heart rate / SpO2 / steps / calories` и передаёт source attribution
+- Для `Health Connect` поднят `minSdk 26`
 - После этапа `NotificationsLayer` `flutter analyze` зелёный
 - После этапа `StorageLayer` `flutter analyze` зелёный
 - После этапа `BootLayer` `flutter analyze` зелёный
 - После этапа `TimeHelper` `flutter analyze` зелёный
+- После этапа `ProfileLayer` `flutter analyze` зелёный
+- После этапа `GPS retry state` `flutter analyze` зелёный
+- После этапа `Health Connect bridge` `flutter analyze` зелёный
+- После этапа `Health Connect bridge` `:app:assembleDebug` зелёный
 - `AppController` начал превращаться в transitional orchestration
 - Новый `tab bar` и 4 основные экрана уже собраны
 - Есть рабочий debug UI для `Данные / Часы / GPS`
 
-## 22. Рабочий лог
+## 23. Рабочий лог
 
 ### 2026-04-22
 
@@ -286,3 +337,20 @@
 - [x] Собран новый 4-tab UI для `Профиль / Данные / Часы / GPS`
 - [x] После этапа UI проект проходит `flutter analyze`
 - [ ] Следующий шаг: вынести `NotificationsLayer` или `StorageLayer`
+- [x] Подтверждено, что `Mi Fitness` на Android синхронизирует данные в `Health Connect`, а не напрямую в наше приложение
+- [x] Подтверждено, что текущий Android `L1` в проекте — это phone heart-rate sensor, а не `Health Connect`
+- [x] Подтверждено, что в текущей модели `SQLite` нет отдельного хранения для `steps / calories`
+- [x] Убран phone heart-rate sensor из обычного Android watch-sync пути
+- [x] In-app flash перенесён вниз и теперь работает как popup над bottom bar
+- [x] Добавлена stale-heartbeat защита для `headless` runtime
+- [x] Добавлен foreground auto-refresh часов при неактивном/stale `headless` runtime
+- [x] Добавлен реальный Android `Health Connect bridge` в `MainActivity` и `RuntimeForegroundService`
+- [x] Добавлен Flutter runtime/permission flow для `android.health_connect`
+- [x] `WatchScreen` теперь показывает status, missing permissions, source и action-кнопки `дать доступ / открыть Health Connect / manage access`
+- [x] `Health Connect` bridge читает `HeartRateRecord`, `OxygenSaturationRecord`, `StepsRecord`, `ActiveCaloriesBurnedRecord`, `TotalCaloriesBurnedRecord`
+- [x] `metric_samples` используются для расширяемых метрик, `calories` не дублируются в локальном storage
+- [x] После этапа `Health Connect` проект проходит `flutter analyze`
+- [x] Удалены legacy screen-файлы `home/connect/devices_lab/monitor/medical_card/settings/wards`
+- [x] `AppRoutes`, `AppRoot` и нижняя навигация очищены от старых route alias под прежний UI
+- [x] После этапа `Health Connect` Android проект проходит `./gradlew :app:assembleDebug`
+- [ ] Следующий шаг: проверить на реальном Android + `Mi Fitness`, что данные действительно приходят в `Health Connect` и видны в нашем UI

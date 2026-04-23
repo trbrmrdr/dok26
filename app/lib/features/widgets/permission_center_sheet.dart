@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/design/app_tokens.dart';
@@ -17,6 +19,8 @@ Future<void> openPermissionCenter({
 
   await showModalBottomSheet<void>(
     context: context,
+    isDismissible: !firstRun,
+    enableDrag: !firstRun,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
@@ -86,7 +90,7 @@ class PermissionReminderCard extends StatelessWidget {
             ),
             const SizedBox(height: AppTokens.space8),
             const Text(
-              'Приложение остаётся доступным, но без этих прав GPS, BLE и локальный сбор данных будут неполными.',
+              'Без этих обязательных доступов приложение не сможет нормально работать: не поднимутся GPS, BLE, уведомления и системный health-layer.',
               style: TextStyle(
                 color: AppTokens.textSoft,
                 height: 1.45,
@@ -121,6 +125,18 @@ class _PermissionCenterSheet extends StatefulWidget {
 class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
   String? _busyPermissionId;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(
+        widget.controller.refreshSystemPermissionState(
+          resolveHealthConnectPermissions: true,
+        ),
+      );
+    });
+  }
+
   Future<void> _runAction(AppPermissionState permission) async {
     if (_busyPermissionId != null) {
       return;
@@ -137,7 +153,9 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
               .handlePermissionAction(permission.definition.id);
           break;
         case AppPermissionActionIntent.refresh:
-          await widget.controller.refreshSystemPermissionState();
+          await widget.controller.refreshSystemPermissionState(
+            resolveHealthConnectPermissions: true,
+          );
           break;
         case AppPermissionActionIntent.openAppSettings:
           await widget.controller.openAppSettings();
@@ -148,6 +166,12 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
         case AppPermissionActionIntent.openBluetoothSettings:
           await widget.controller.openBluetoothSettings();
           break;
+        case AppPermissionActionIntent.openHealthConnectSettings:
+          await widget.controller.openHealthConnectSettings();
+          break;
+        case AppPermissionActionIntent.openHealthConnectManageAccess:
+          await widget.controller.openHealthConnectManageAccess();
+          break;
       }
     } finally {
       if (mounted) {
@@ -155,6 +179,39 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
           _busyPermissionId = null;
         });
       }
+    }
+  }
+
+  Future<void> _handleContinue(List<AppPermissionState> blocking) async {
+    if (blocking.isEmpty) {
+      await Navigator.of(context).maybePop();
+      return;
+    }
+
+    final shouldClose =
+            await showDialog<bool>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: const Text('Нужны обязательные доступы'),
+                content: Text(
+                  'Без этих разрешений приложение не сможет корректно работать:\n\n${blocking.map((item) => '- ${item.definition.title}').join('\n')}',
+                ),
+                actions: <Widget>[
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: const Text('Вернуться'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                    child: const Text('Закрыть всё равно'),
+                  ),
+                ],
+              ),
+            ) ??
+        false;
+
+    if (shouldClose && mounted) {
+      await Navigator.of(context).maybePop();
     }
   }
 
@@ -208,8 +265,8 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
                           const SizedBox(height: AppTokens.space12),
                           Text(
                             widget.firstRun
-                                ? 'Здесь перечислены все системные доступы для GPS, BLE и локального сбора данных часов. Это отдельный слой поверх приложения, он не мешает пользоваться остальными экранами.'
-                                : 'Не все обязательные доступы выданы. Ниже видно, что уже разрешено, что ещё не включено и когда нужно идти в системные настройки.',
+                                ? 'Сначала приложение уже открылось, и только теперь мы безопасно проверяем системные права. Ниже перечислены все Android-доступы, без которых приложение не сможет корректно работать.'
+                                : 'Здесь показаны все системные доступы. Если обязательные права не выданы, приложение не сможет нормально работать, пока ты не включишь их в системных окнах или настройках.',
                             style:
                                 Theme.of(context).textTheme.bodyLarge?.copyWith(
                                       color: AppTokens.textSoft,
@@ -247,9 +304,11 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
                           const SizedBox(height: AppTokens.space8),
                           actionButton(
                             context: context,
-                            label: 'Продолжить',
+                            label: blocking.isEmpty
+                                ? 'Продолжить'
+                                : 'Продолжить без доступов',
                             tone: AppActionTone.secondary,
-                            onPressed: () => Navigator.of(context).maybePop(),
+                            onPressed: () => _handleContinue(blocking),
                           ),
                         ],
                       ),

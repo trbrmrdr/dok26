@@ -9,7 +9,9 @@ class PlatformBridgeService {
   static const MethodChannel _channel =
       MethodChannel('watch_guard_flutter/device_scan');
 
-  Future<PlatformRuntimeSnapshot> inspectRuntime() async {
+  Future<PlatformRuntimeSnapshot> inspectRuntime({
+    bool resolveHealthConnectPermissions = false,
+  }) async {
     if (kIsWeb) {
       return PlatformRuntimeSnapshot.fallback(platform: 'web');
     }
@@ -22,7 +24,9 @@ class PlatformBridgeService {
 
     try {
       final result = await _channel.invokeMapMethod<String, dynamic>(
-        'inspectRuntime',
+        resolveHealthConnectPermissions
+            ? 'inspectRuntime'
+            : 'inspectRuntimeLightweight',
       );
       return PlatformRuntimeSnapshot.fromMap(result ?? <String, dynamic>{});
     } on PlatformException {
@@ -34,7 +38,7 @@ class PlatformBridgeService {
     String permissionId,
   ) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return inspectRuntime();
+      return inspectRuntime(resolveHealthConnectPermissions: true);
     }
 
     try {
@@ -44,7 +48,7 @@ class PlatformBridgeService {
       );
       return PlatformRuntimeSnapshot.fromMap(result ?? <String, dynamic>{});
     } on PlatformException {
-      return inspectRuntime();
+      return inspectRuntime(resolveHealthConnectPermissions: true);
     }
   }
 
@@ -87,7 +91,8 @@ class PlatformBridgeService {
     }
 
     try {
-      return await _channel.invokeMethod<bool>('stopBackgroundRuntime') ?? false;
+      return await _channel.invokeMethod<bool>('stopBackgroundRuntime') ??
+          false;
     } on PlatformException {
       return false;
     }
@@ -112,6 +117,34 @@ class PlatformBridgeService {
 
     try {
       return await _channel.invokeMethod<bool>('openLocationSettings') ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> openHealthConnectSettings() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+
+    try {
+      return await _channel.invokeMethod<bool>('openHealthConnectSettings') ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> openHealthConnectManageAccess() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+
+    try {
+      return await _channel.invokeMethod<bool>(
+            'openHealthConnectManageAccess',
+          ) ??
+          false;
     } on PlatformException {
       return false;
     }

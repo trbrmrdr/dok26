@@ -476,6 +476,8 @@ class _WatchLayerRuntime {
       pulse: nextWard.lastPulse,
       spo2: nextWard.spo2,
       batteryPct: nextWard.batteryPct,
+      sourcePackageName: '',
+      sourceLabel: '',
       uploadState: 'queued',
     );
     await StorageLayer.insertVital(context.storageContext, vitalRecord);
@@ -523,7 +525,7 @@ class _WatchLayerRuntime {
       progress: 0.12,
       status: 'Запускаем Android watch collectors...',
     );
-    final l1Result = _debugOnlySystemHealthResult();
+    final l1Result = await context.deviceScanService.collectSystemHealthMetrics();
     final l2Result = await context.deviceScanService.collectBleMetrics(
       currentBinding.deviceId,
     );
@@ -584,8 +586,14 @@ class _WatchLayerRuntime {
     final nextWard = _selectedWard.copyWith(
       id: _currentWardStorageId,
       online: true,
-      lastPulse: latestVital?.pulse ?? _selectedWard.lastPulse,
-      spo2: latestVital?.spo2 ?? _selectedWard.spo2,
+      lastPulse:
+          latestVital != null && latestVital.pulse > 0
+              ? latestVital.pulse
+              : _selectedWard.lastPulse,
+      spo2:
+          latestVital != null && latestVital.spo2 > 0
+              ? latestVital.spo2
+              : _selectedWard.spo2,
       batteryPct: l2Result.batteryPct ?? currentBinding.batteryPct,
       syncAge: totalRowCount > 0 ? 'только что' : 'частичный sync',
       locationAge: _selectedWard.locationAge,
@@ -620,30 +628,13 @@ class _WatchLayerRuntime {
     );
   }
 
-  DeviceMetricsResult _debugOnlySystemHealthResult() {
-    return const DeviceMetricsResult(
-      status: DeviceMetricsStatus.unsupported,
-      message: '',
-      device: null,
-      services: <BleGattServiceInfo>[],
-      samples: <BleMetricSample>[],
-      missingPermissions: <String>[],
-      sampledAtIso: '',
-      batteryPct: null,
-      heartRate: null,
-      spo2: null,
-      hasBatteryService: false,
-      hasHeartRateService: false,
-      hasPulseOxService: false,
-    );
-  }
-
   Future<int> _persistAndroidSystemHealthMetrics(
     DeviceBinding currentBinding,
     DeviceMetricsResult result,
   ) async {
     final selectedWard = _selectedWard;
-    return RuntimeDataCore.persistMetricSeries(
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final vitalRows = await RuntimeDataCore.persistMetricSeries(
       MetricPersistenceOptions(
         storageContext: context.storageContext,
         wardId: _currentWardStorageId,
@@ -651,12 +642,22 @@ class _WatchLayerRuntime {
         result: result,
         sourceAdapterId: 'android_health_layer',
         idPrefix: 'system-metric',
-        nowIso: DateTime.now().toUtc().toIso8601String(),
+        nowIso: nowIso,
         initialPulse: selectedWard.lastPulse,
         initialSpo2: selectedWard.spo2,
         initialBattery: currentBinding.batteryPct,
       ),
     );
+    final metricRows = await RuntimeDataCore.persistSupplementalMetrics(
+      storageContext: context.storageContext,
+      wardId: _currentWardStorageId,
+      deviceId: currentBinding.deviceId,
+      sourceAdapterId: 'android_health_layer',
+      result: result,
+      idPrefix: 'system-metric',
+      nowIso: nowIso,
+    );
+    return vitalRows + metricRows;
   }
 
   Future<int> _persistAndroidBleMetrics(
@@ -692,7 +693,10 @@ class _WatchLayerRuntime {
   ) {
     final hasL1Metrics = l1Result.samples.any((sample) => sample.hasAnyMetric) ||
         l1Result.heartRate != null ||
-        l1Result.spo2 != null;
+        l1Result.spo2 != null ||
+        l1Result.steps != null ||
+        l1Result.activeCaloriesKcal != null ||
+        l1Result.totalCaloriesKcal != null;
     final hasL2Metrics = l2Result.samples.any((sample) => sample.hasAnyMetric) ||
         l2Result.heartRate != null ||
         l2Result.spo2 != null ||
@@ -713,7 +717,7 @@ class _WatchLayerRuntime {
       if (!context.readHealthConnectAvailable()) {
         return 'Mi Fit / Mi Fitness показал sync, но Health Connect на этом Android не найден. Для Xiaomi/Redmi без Health Connect данные будут собираться плохо или не придут в приложение.';
       }
-      return 'Mi Fit / Mi Fitness показал sync, но текущий Android collector нашего приложения ещё не умеет забирать эти данные из Xiaomi companion app. Нужен отдельный bridge для Xiaomi/Health Connect.';
+      return 'Mi Fit / Mi Fitness показал sync, но Health Connect ещё не дал нашему приложению пригодных записей. Проверь доступ к Heart Rate, Oxygen, Steps и Calories для Watch Guard.';
     }
 
     final l1Message = l1Result.message.trim();

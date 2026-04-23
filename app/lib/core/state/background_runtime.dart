@@ -161,21 +161,7 @@ class BackgroundRuntime {
       return;
     }
 
-    const systemResult = DeviceMetricsResult(
-      status: DeviceMetricsStatus.unsupported,
-      message: '',
-      device: null,
-      services: <BleGattServiceInfo>[],
-      samples: <BleMetricSample>[],
-      missingPermissions: <String>[],
-      sampledAtIso: '',
-      batteryPct: null,
-      heartRate: null,
-      spo2: null,
-      hasBatteryService: false,
-      hasHeartRateService: false,
-      hasPulseOxService: false,
-    );
+    final systemResult = await _deviceScanService.collectSystemHealthMetrics();
     final bleResult = await _deviceScanService.collectBleMetrics(
       activeDevice.deviceId,
     );
@@ -271,7 +257,7 @@ class BackgroundRuntime {
     required String nowIso,
     required DeviceVitalRecord? latestVital,
   }) async {
-    return RuntimeDataCore.persistMetricSeries(
+    final vitalRows = await RuntimeDataCore.persistMetricSeries(
       MetricPersistenceOptions(
         storageContext: _storageContext!,
         wardId: wardId,
@@ -286,6 +272,16 @@ class BackgroundRuntime {
         skipRowsWithoutData: true,
       ),
     );
+    final metricRows = await RuntimeDataCore.persistSupplementalMetrics(
+      storageContext: _storageContext!,
+      wardId: wardId,
+      deviceId: binding.deviceId,
+      sourceAdapterId: 'android_health_background',
+      result: result,
+      idPrefix: 'bg-system-vital',
+      nowIso: nowIso,
+    );
+    return vitalRows + metricRows;
   }
 
   static Future<int> _persistBleMetrics({

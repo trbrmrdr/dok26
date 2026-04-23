@@ -1,8 +1,16 @@
+import 'dart:developer' as developer;
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../models/local_records.dart';
 import 'local_database_backend.dart';
+
+void _bootLog(String message) {
+  developer.log(message, name: 'WatchGuardBoot');
+  // ignore: avoid_print
+  print('WG_BOOT $message');
+}
 
 class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
   _SqliteLocalDatabaseBackend(this._db);
@@ -13,6 +21,15 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
   Future<void> insertLocation(DeviceLocationRecord record) async {
     await _db.insert(
       'location_samples',
+      record.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<void> insertMetric(DeviceMetricRecord record) async {
+    await _db.insert(
+      'metric_samples',
       record.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -51,6 +68,24 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
     );
     return rows
         .map((item) => DeviceLocationRecord.fromMap(item))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<DeviceMetricRecord>> loadRecentMetrics({
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) async {
+    final rows = await _db.query(
+      'metric_samples',
+      where: _whereSql(wardId: wardId, deviceId: deviceId),
+      whereArgs: _whereArgs(wardId: wardId, deviceId: deviceId),
+      orderBy: 'measured_at_iso DESC',
+      limit: limit,
+    );
+    return rows
+        .map((item) => DeviceMetricRecord.fromMap(item))
         .toList(growable: false);
   }
 
@@ -102,6 +137,11 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
       whereSql: whereSql,
       whereArgs: whereArgs,
     );
+    final metricCount = await _countRows(
+      table: 'metric_samples',
+      whereSql: whereSql,
+      whereArgs: whereArgs,
+    );
     final locationCount = await _countRows(
       table: 'location_samples',
       whereSql: whereSql,
@@ -114,6 +154,11 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
     );
     final pendingVitalCount = await _countRows(
       table: 'vital_samples',
+      whereSql: _appendUploadWhere(whereSql),
+      whereArgs: <Object?>[...whereArgs, 'uploaded'],
+    );
+    final pendingMetricCount = await _countRows(
+      table: 'metric_samples',
       whereSql: _appendUploadWhere(whereSql),
       whereArgs: <Object?>[...whereArgs, 'uploaded'],
     );
@@ -135,6 +180,13 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
     ))
         .cast<DeviceVitalRecord?>()
         .firstOrNull;
+    final lastMetric = (await loadRecentMetrics(
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: 1,
+    ))
+        .cast<DeviceMetricRecord?>()
+        .firstOrNull;
     final lastLocation = (await loadRecentLocations(
       wardId: wardId,
       deviceId: deviceId,
@@ -152,12 +204,15 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
 
     return LocalDatabaseSummary(
       vitalCount: vitalCount,
+      metricCount: metricCount,
       locationCount: locationCount,
       deviceStateCount: deviceStateCount,
       pendingVitalCount: pendingVitalCount,
+      pendingMetricCount: pendingMetricCount,
       pendingLocationCount: pendingLocationCount,
       pendingDeviceStateCount: pendingDeviceStateCount,
       lastVital: lastVital,
+      lastMetric: lastMetric,
       lastLocation: lastLocation,
       lastDeviceState: lastDeviceState,
     );
@@ -177,6 +232,11 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
     );
     await _db.delete(
       'location_samples',
+      where: whereSql,
+      whereArgs: whereArgs,
+    );
+    await _db.delete(
+      'metric_samples',
       where: whereSql,
       whereArgs: whereArgs,
     );
@@ -247,12 +307,16 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
 }
 
 Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
+  _bootLog('db: getDatabasesPath start');
   final databasesPath = await getDatabasesPath();
+  _bootLog('db: getDatabasesPath complete');
   final dbPath = p.join(databasesPath, 'watch_guard_local.db');
+  _bootLog('db: openDatabase start path=$dbPath');
   final db = await openDatabase(
     dbPath,
-    version: 2,
+    version: 4,
     onCreate: (db, version) async {
+      _bootLog('db: onCreate version=$version');
       await db.execute('''
           CREATE TABLE vital_samples (
             id TEXT PRIMARY KEY,
@@ -264,6 +328,27 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
             pulse INTEGER NOT NULL,
             spo2 INTEGER NOT NULL,
             battery_pct INTEGER NOT NULL,
+            source_package_name TEXT NOT NULL DEFAULT '',
+            source_label TEXT NOT NULL DEFAULT '',
+            upload_state TEXT NOT NULL
+          )
+        ''');
+      await db.execute('''
+          CREATE TABLE metric_samples (
+            id TEXT PRIMARY KEY,
+            ward_id TEXT NOT NULL,
+            device_id TEXT NOT NULL,
+            source_adapter_id TEXT NOT NULL,
+            metric_key TEXT NOT NULL,
+            unit TEXT NOT NULL,
+            measured_at_iso TEXT NOT NULL,
+            received_at_iso TEXT NOT NULL,
+            value_int INTEGER,
+            value_double REAL,
+            window_start_iso TEXT,
+            window_end_iso TEXT,
+            source_package_name TEXT NOT NULL DEFAULT '',
+            source_label TEXT NOT NULL DEFAULT '',
             upload_state TEXT NOT NULL
           )
         ''');
@@ -284,6 +369,9 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
         ''');
       await db.execute(
         'CREATE INDEX idx_vital_samples_time ON vital_samples(measured_at_iso DESC)',
+      );
+      await db.execute(
+        'CREATE INDEX idx_metric_samples_time ON metric_samples(measured_at_iso DESC)',
       );
       await db.execute(
         'CREATE INDEX idx_location_samples_time ON location_samples(measured_at_iso DESC)',
@@ -310,6 +398,7 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
       );
     },
     onUpgrade: (db, oldVersion, newVersion) async {
+      _bootLog('db: onUpgrade $oldVersion -> $newVersion');
       if (oldVersion < 2) {
         await db.execute('''
             CREATE TABLE IF NOT EXISTS device_state_samples (
@@ -332,9 +421,70 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
           'CREATE INDEX IF NOT EXISTS idx_device_state_samples_time ON device_state_samples(recorded_at_iso DESC)',
         );
       }
+      if (oldVersion < 3) {
+        await _ensureVitalColumn(
+          db,
+          columnName: 'source_package_name',
+          definition: "TEXT NOT NULL DEFAULT ''",
+        );
+        await _ensureVitalColumn(
+          db,
+          columnName: 'source_label',
+          definition: "TEXT NOT NULL DEFAULT ''",
+        );
+      }
+      if (oldVersion < 4) {
+        await _ensureVitalColumn(
+          db,
+          columnName: 'source_package_name',
+          definition: "TEXT NOT NULL DEFAULT ''",
+        );
+        await _ensureVitalColumn(
+          db,
+          columnName: 'source_label',
+          definition: "TEXT NOT NULL DEFAULT ''",
+        );
+        await db.execute('''
+            CREATE TABLE IF NOT EXISTS metric_samples (
+              id TEXT PRIMARY KEY,
+              ward_id TEXT NOT NULL,
+              device_id TEXT NOT NULL,
+              source_adapter_id TEXT NOT NULL,
+              metric_key TEXT NOT NULL,
+              unit TEXT NOT NULL,
+              measured_at_iso TEXT NOT NULL,
+              received_at_iso TEXT NOT NULL,
+              value_int INTEGER,
+              value_double REAL,
+              window_start_iso TEXT,
+              window_end_iso TEXT,
+              source_package_name TEXT NOT NULL DEFAULT '',
+              source_label TEXT NOT NULL DEFAULT '',
+              upload_state TEXT NOT NULL
+            )
+          ''');
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_metric_samples_time ON metric_samples(measured_at_iso DESC)',
+        );
+      }
     },
   );
+  _bootLog('db: openDatabase complete');
   return _SqliteLocalDatabaseBackend(db);
+}
+
+Future<void> _ensureVitalColumn(
+  Database db, {
+  required String columnName,
+  required String definition,
+}) async {
+  final rows = await db.rawQuery('PRAGMA table_info(vital_samples)');
+  final exists = rows.any((row) => row['name'] == columnName);
+  if (!exists) {
+    await db.execute(
+      'ALTER TABLE vital_samples ADD COLUMN $columnName $definition',
+    );
+  }
 }
 
 extension<T> on List<T> {

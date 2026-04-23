@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -9,10 +10,45 @@ import 'core/state/app_controller.dart';
 import 'core/state/app_scope.dart';
 import 'features/screens/app_root.dart';
 
+void _bootLog(String message) {
+  developer.log(message, name: 'WatchGuardBoot');
+  // ignore: avoid_print
+  print('WG_BOOT $message');
+}
+
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  final controller = await AppController.bootstrap();
-  runApp(WatchGuardApp(controller: controller));
+  // ignore: avoid_print
+  print('WG_BOOT main: entered');
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    // ignore: avoid_print
+    print('WG_BOOT flutter_error: ${details.exceptionAsString()}');
+    final stack = details.stack;
+    if (stack != null) {
+      // ignore: avoid_print
+      print('WG_BOOT flutter_error_stack: $stack');
+    }
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    // ignore: avoid_print
+    print('WG_BOOT platform_error: $error');
+    // ignore: avoid_print
+    print('WG_BOOT platform_error_stack: $stack');
+    return false;
+  };
+  await runZonedGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    _bootLog('main: binding initialized');
+    final controller = await AppController.bootstrap();
+    _bootLog('main: controller bootstrap complete');
+    runApp(WatchGuardApp(controller: controller));
+    _bootLog('main: runApp called');
+  }, (error, stack) {
+    // ignore: avoid_print
+    print('WG_BOOT zone_error: $error');
+    // ignore: avoid_print
+    print('WG_BOOT zone_error_stack: $stack');
+  });
 }
 
 @pragma('vm:entry-point')
@@ -38,11 +74,21 @@ class _WatchGuardAppState extends State<WatchGuardApp> {
   @override
   void initState() {
     super.initState();
+    _bootLog('app: initState');
     _lifecycleListener = AppLifecycleListener(
       onStateChange: (state) {
         widget.controller.onAppLifecycleChanged(state);
       },
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _bootLog('app: firstFrameCallback');
+      unawaited(
+        Future<void>.delayed(const Duration(milliseconds: 1500), () async {
+          _bootLog('app: delayedRuntimeInit');
+          await widget.controller.startRuntimeInitialization();
+        }),
+      );
+    });
   }
 
   @override
@@ -53,6 +99,7 @@ class _WatchGuardAppState extends State<WatchGuardApp> {
 
   @override
   Widget build(BuildContext context) {
+    _bootLog('app: build');
     return AppScope(
       controller: widget.controller,
       child: MaterialApp(

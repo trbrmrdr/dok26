@@ -1,8 +1,16 @@
+import 'dart:developer' as developer;
+
 import '../models/forms.dart';
 import '../models/local_records.dart';
 import '../models/ward.dart';
 import '../services/local_cache_service.dart';
 import '../services/local_database_backend.dart';
+
+void _bootLog(String message) {
+  developer.log(message, name: 'WatchGuardBoot');
+  // ignore: avoid_print
+  print('WG_BOOT $message');
+}
 
 class StorageLayerContext {
   const StorageLayerContext({
@@ -28,12 +36,14 @@ class StorageLocalStateSnapshot {
   const StorageLocalStateSnapshot({
     required this.summary,
     required this.recentVitalRecords,
+    required this.recentMetricRecords,
     required this.recentLocationRecords,
     required this.recentDeviceStateRecords,
   });
 
   final LocalDatabaseSummary summary;
   final List<DeviceVitalRecord> recentVitalRecords;
+  final List<DeviceMetricRecord> recentMetricRecords;
   final List<DeviceLocationRecord> recentLocationRecords;
   final List<DeviceStateRecord> recentDeviceStateRecords;
 }
@@ -63,14 +73,20 @@ class StorageLayer {
     String? deviceId,
     int limit = 24,
   }) async {
+    _bootLog('storage.bootstrap: createContext start');
     final context = await createContext();
+    _bootLog('storage.bootstrap: createContext complete');
+    _bootLog('storage.bootstrap: loadUiState start');
     final uiState = await loadUiState();
+    _bootLog('storage.bootstrap: loadUiState complete');
+    _bootLog('storage.bootstrap: loadLocalState start');
     final localState = await loadLocalState(
       context,
       wardId: wardId,
       deviceId: deviceId,
       limit: limit,
     );
+    _bootLog('storage.bootstrap: loadLocalState complete');
     return StorageBootstrapSnapshot(
       context: context,
       uiState: uiState,
@@ -152,6 +168,19 @@ class StorageLayer {
     );
   }
 
+  static Future<List<DeviceMetricRecord>> loadRecentMetrics(
+    StorageLayerContext context, {
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) {
+    return context.localDatabase.loadRecentMetrics(
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: limit,
+    );
+  }
+
   static Future<List<DeviceLocationRecord>> loadRecentLocations(
     StorageLayerContext context, {
     String? wardId,
@@ -183,6 +212,13 @@ class StorageLayer {
     DeviceVitalRecord record,
   ) {
     return context.localDatabase.insertVital(record);
+  }
+
+  static Future<void> insertMetric(
+    StorageLayerContext context,
+    DeviceMetricRecord record,
+  ) {
+    return context.localDatabase.insertMetric(record);
   }
 
   static Future<void> insertLocation(
@@ -260,6 +296,11 @@ class _StorageDatabaseStore {
       deviceId: deviceId,
       limit: limit,
     );
+    final recentMetricRecords = await context.localDatabase.loadRecentMetrics(
+      wardId: wardId,
+      deviceId: deviceId,
+      limit: limit,
+    );
     final recentLocationRecords =
         await context.localDatabase.loadRecentLocations(
       wardId: wardId,
@@ -275,6 +316,7 @@ class _StorageDatabaseStore {
     return StorageLocalStateSnapshot(
       summary: summary,
       recentVitalRecords: recentVitalRecords,
+      recentMetricRecords: recentMetricRecords,
       recentLocationRecords: recentLocationRecords,
       recentDeviceStateRecords: recentDeviceStateRecords,
     );

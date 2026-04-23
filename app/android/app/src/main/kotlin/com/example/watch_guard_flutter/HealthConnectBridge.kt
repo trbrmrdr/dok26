@@ -89,7 +89,10 @@ object HealthConnectBridge {
         val sourcePackageName: String?,
     )
 
-    fun runtimeStatus(context: Context): RuntimeStatus {
+    fun runtimeStatus(
+        context: Context,
+        resolveGrantedPermissions: Boolean = true,
+    ): RuntimeStatus {
         val sdkStatus = sdkStatus(context)
         val settingsIntentAvailable =
             canResolveIntent(
@@ -111,29 +114,59 @@ object HealthConnectBridge {
             } else {
                 false
             }
+        val cached = RuntimePrefs.healthConnectSnapshot(context)
         val grantedPermissions =
-            if (sdkStatus == HealthConnectClient.SDK_AVAILABLE) {
+            if (resolveGrantedPermissions && sdkStatus == HealthConnectClient.SDK_AVAILABLE) {
                 runBlocking { grantedPermissions(context) }
             } else {
                 emptySet()
             }
-        val missingPermissions = requiredReadPermissions - grantedPermissions
         val installed =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 sdkStatus == HealthConnectClient.SDK_AVAILABLE
             } else {
                 isPackageInstalled(context, providerPackageName)
             }
-        return RuntimeStatus(
+        val missingPermissions =
+            when {
+                sdkStatus != HealthConnectClient.SDK_AVAILABLE -> emptyList()
+                resolveGrantedPermissions -> (requiredReadPermissions - grantedPermissions).sorted()
+                cached.missingPermissions.isNotEmpty() -> cached.missingPermissions
+                else -> requiredReadPermissions.sorted()
+            }
+        val status =
+            RuntimeStatus(
             available = sdkStatus == HealthConnectClient.SDK_AVAILABLE,
             installed = installed,
             settingsAvailable = settingsIntentAvailable,
             manageAccessAvailable = manageAccessIntentAvailable,
-            permissionsGranted = missingPermissions.isEmpty(),
+            permissionsGranted =
+                if (sdkStatus != HealthConnectClient.SDK_AVAILABLE) {
+                    false
+                } else if (resolveGrantedPermissions) {
+                    missingPermissions.isEmpty()
+                } else {
+                    cached.permissionsGranted
+                },
             providerUpdateRequired =
                 sdkStatus == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED,
-            missingPermissions = missingPermissions.sorted(),
+            missingPermissions = missingPermissions,
         )
+        if (resolveGrantedPermissions) {
+            RuntimePrefs.storeHealthConnectSnapshot(
+                context,
+                RuntimePrefs.HealthConnectSnapshot(
+                    available = status.available,
+                    installed = status.installed,
+                    settingsAvailable = status.settingsAvailable,
+                    manageAccessAvailable = status.manageAccessAvailable,
+                    permissionsGranted = status.permissionsGranted,
+                    providerUpdateRequired = status.providerUpdateRequired,
+                    missingPermissions = status.missingPermissions,
+                ),
+            )
+        }
+        return status
     }
 
     suspend fun grantedPermissions(context: Context): Set<String> {

@@ -73,8 +73,7 @@ class GpsScreen extends BaseScreen {
               title: 'Runtime service',
               subtitle: controller.platformRuntime.runtimeServiceReason ??
                   'причина ещё не зафиксирована',
-              trailing:
-                  controller.platformRuntime.runtimeServiceActive ? 'active' : 'off',
+              trailing: controller.runtimeServiceCollectionLabel,
             ),
           ]),
         ),
