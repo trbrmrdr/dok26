@@ -8,14 +8,13 @@ import '../models/ward.dart';
 import '../services/gps_policy_service.dart';
 import '../services/local_cache_service.dart';
 import '../services/location_capture_service.dart';
-import '../services/platform_bridge_service.dart';
+import '../runtime/runtime_log.dart';
 import 'notifications_layer.dart';
 import 'storage_layer.dart';
 
 class GpsLayerContext {
   const GpsLayerContext({
     required this.locationCaptureService,
-    required this.platformBridgeService,
     required this.gpsPolicyService,
     required this.storageContext,
     required this.readPrefsState,
@@ -36,7 +35,6 @@ class GpsLayerContext {
   });
 
   final LocationCaptureService locationCaptureService;
-  final PlatformBridgeService platformBridgeService;
   final GpsPolicyService gpsPolicyService;
   final StorageLayerContext storageContext;
   final AppPrefsState Function() readPrefsState;
@@ -48,13 +46,11 @@ class GpsLayerContext {
   final double Function(
     CapturedLocationPoint point,
     DeviceLocationRecord lastLocation,
-  )
-  distanceFromLastLocationMeters;
+  ) distanceFromLastLocationMeters;
   final void Function({
     required bool granted,
     required bool backgroundGranted,
-  })
-  syncLocationPermissionGrants;
+  }) syncLocationPermissionGrants;
   final Future<void> Function({bool notify}) refreshSystemPermissionState;
   final Future<void> Function() refreshLocalDatabaseState;
   final void Function(Ward nextWard) replaceWard;
@@ -69,7 +65,8 @@ class GpsLayer {
 
   static Future<LocationCaptureResult> captureCurrentLocation(
     GpsLayerContext context,
-  ) => _GpsLayerRuntime(context).captureCurrentLocation();
+  ) =>
+      _GpsLayerRuntime(context).captureCurrentLocation();
 
   static void restartPolicyLoop(GpsLayerContext context) =>
       _GpsLayerRuntime(context).restartPolicyLoop();
@@ -89,26 +86,33 @@ class _GpsLayerRuntime {
   String get _currentWardStorageId => context.readCurrentWardStorageId();
   bool get _headlessRuntimeOwnsCollection =>
       context.readHeadlessRuntimeOwnsCollection();
+  String get _locationPermissionKey =>
+      kIsWeb ? 'web.location' : 'android.location';
 
   Future<LocationCaptureResult> captureCurrentLocation() async {
+    final access = await context.locationCaptureService.inspectAccess();
     final permissionRequestedBefore =
-        await AppPrefsStore.hasRequestedPermission('android.location');
+        await AppPrefsStore.hasRequestedPermission(_locationPermissionKey);
     if (!permissionRequestedBefore) {
-      await AppPrefsStore.markPermissionRequested('android.location');
+      await AppPrefsStore.markPermissionRequested(_locationPermissionKey);
     }
 
     return _captureAndPersistLocation(
-      requestPermissionIfNeeded: !permissionRequestedBefore,
+      requestPermissionIfNeeded:
+          !access.permissionGranted && !access.deniedForever,
       fromPolicyLoop: false,
     );
   }
 
   void restartPolicyLoop() {
-    if (kIsWeb || _headlessRuntimeOwnsCollection) {
-      context.gpsPolicyService.stop();
-      return;
-    }
-
+    runtimeLog(
+      'gps',
+      kIsWeb
+          ? 'Web GPS loop restarted in browser mode.'
+          : _headlessRuntimeOwnsCollection
+              ? 'Foreground GPS loop restarted in fallback mode while headless runtime owns collection.'
+              : 'Foreground GPS loop restarted in active mode.',
+    );
     context.gpsPolicyService.restart(
       settings: _prefsState.settings,
       onTick: runPolicyTick,
@@ -119,8 +123,49 @@ class _GpsLayerRuntime {
     final access = await context.locationCaptureService.inspectAccess();
     await context.refreshSystemPermissionState(notify: false);
 
+    if (kIsWeb && !access.permissionGranted) {
+      final requestedBefore =
+          await AppPrefsStore.hasRequestedPermission(_locationPermissionKey);
+      if (!requestedBefore) {
+        await AppPrefsStore.markPermissionRequested(_locationPermissionKey);
+        runtimeLog(
+          'gps',
+          'Web policy tick is requesting browser geolocation permission on first launch.',
+        );
+        final result = await _captureAndPersistLocation(
+          requestPermissionIfNeeded: true,
+          fromPolicyLoop: true,
+          silentOnSuccess: true,
+        );
+        return GpsPolicyOutcome(
+          nextDelay: result.isSuccess && !result.meetsAccuracyTarget
+              ? _poorAccuracyDelay()
+              : _standardDelay(),
+        );
+      }
+    }
+
     if (!access.serviceEnabled || !access.permissionGranted) {
+      runtimeLog(
+        'gps',
+        'Policy tick skipped: serviceEnabled=${access.serviceEnabled}, permissionGranted=${access.permissionGranted}, backgroundGranted=${access.backgroundGranted}.',
+      );
       return GpsPolicyOutcome(nextDelay: _standardDelay());
+    }
+
+    if (_headlessRuntimeOwnsCollection && !_shouldRunForegroundFallback()) {
+      runtimeLog(
+        'gps',
+        'Headless runtime owns collection and latest location is still fresh. Foreground fallback skipped.',
+      );
+      return GpsPolicyOutcome(nextDelay: _nextDelayForLatestLocation());
+    }
+
+    if (_headlessRuntimeOwnsCollection) {
+      runtimeLog(
+        'gps',
+        'Headless runtime owns collection but latest location is stale or missing. Running foreground fallback capture.',
+      );
     }
 
     final result = await _captureAndPersistLocation(
@@ -142,6 +187,29 @@ class _GpsLayerRuntime {
         minutes: max(1, _prefsState.settings.gpsRetryPoorAccuracyMinutes),
       );
 
+  Duration _nextDelayForLatestLocation() {
+    final latest = context.readLatestLocationRecord();
+    if (latest == null) {
+      return _standardDelay();
+    }
+    return latest.accuracyM > _prefsState.settings.gpsAccuracyTargetM
+        ? _poorAccuracyDelay()
+        : _standardDelay();
+  }
+
+  bool _shouldRunForegroundFallback() {
+    final latest = context.readLatestLocationRecord();
+    if (latest == null) {
+      return true;
+    }
+    final measuredAt = DateTime.tryParse(latest.measuredAtIso)?.toUtc();
+    if (measuredAt == null) {
+      return true;
+    }
+    return DateTime.now().toUtc().difference(measuredAt) >=
+        _nextDelayForLatestLocation();
+  }
+
   Future<LocationCaptureResult> _captureAndPersistLocation({
     required bool requestPermissionIfNeeded,
     required bool fromPolicyLoop,
@@ -160,6 +228,10 @@ class _GpsLayerRuntime {
     await context.refreshPlatformRuntime();
 
     if (!result.isSuccess || result.point == null) {
+      runtimeLog(
+        'gps',
+        'Capture failed: ${result.status.name}. ${result.message}',
+      );
       if (!fromPolicyLoop &&
           _prefsState.settings.notifyManualSyncNeeded &&
           !silentOnSuccess) {
@@ -181,6 +253,7 @@ class _GpsLayerRuntime {
     final point = result.point!;
     final lastLocation = context.readLatestLocationRecord();
     final shouldSkipInsert = result.meetsAccuracyTarget &&
+        !fromPolicyLoop &&
         lastLocation != null &&
         context.distanceFromLastLocationMeters(point, lastLocation) <
             _prefsState.settings.gpsMinDistanceM;
@@ -201,6 +274,15 @@ class _GpsLayerRuntime {
       );
       await StorageLayer.insertLocation(context.storageContext, record);
       await context.refreshLocalDatabaseState();
+      runtimeLog(
+        'gps',
+        'Location persisted: ${point.coordinateLabel}, accuracy=${point.accuracyM.toStringAsFixed(0)} m, source=${active?.adapterId ?? 'gps_only'}, fromPolicyLoop=$fromPolicyLoop.',
+      );
+    } else {
+      runtimeLog(
+        'gps',
+        'Location capture succeeded but insert skipped because distance < ${_prefsState.settings.gpsMinDistanceM} m during manual flow.',
+      );
     }
 
     context.replaceWard(

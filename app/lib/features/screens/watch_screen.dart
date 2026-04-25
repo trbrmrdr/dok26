@@ -130,6 +130,12 @@ class WatchScreen extends BaseScreen {
                   spacing: AppTokens.space10,
                   runSpacing: AppTokens.space10,
                   children: <Widget>[
+                    if (active == null && controller.hasHealthConnectAvailable)
+                      layerActionButton(
+                        label: 'Sync Health Connect now',
+                        onPressed: controller.refreshSelectedWard,
+                        expand: false,
+                      ),
                     if (controller.canRequestHealthConnectPermissions)
                       layerActionButton(
                         label: 'Дать доступ',
@@ -166,12 +172,16 @@ class WatchScreen extends BaseScreen {
           context: context,
           title: 'Активное устройство',
           subtitle: active == null
-              ? 'Пока ни одни часы не выбраны.'
+              ? controller.hasHealthConnectAvailable
+                  ? 'BLE-часы не выбраны. Можно работать через системный Health Connect path.'
+                  : 'Пока ни одни часы не выбраны.'
               : '${active.watchModel} · ${active.adapterLabel} · ${active.layerLabel}',
           child: active == null
-              ? const Text(
-                  'Добавьте реальные часы через scan/add flow и раскройте их ниже.',
-                  style: TextStyle(color: AppTokens.textSoft),
+              ? Text(
+                  controller.hasHealthConnectAvailable
+                      ? 'Если Mi Fitness уже синхронизирует данные в Health Connect, можно запускать system-only sync даже без BLE-подключения часов внутри приложения.'
+                      : 'Добавьте реальные часы через scan/add flow и раскройте их ниже.',
+                  style: const TextStyle(color: AppTokens.textSoft),
                 )
               : Column(
                   children: <Widget>[

@@ -1,3 +1,4 @@
+import '../services/browser_notification_service.dart';
 import '../services/local_cache_service.dart';
 import '../services/platform_bridge_service.dart';
 
@@ -29,9 +30,11 @@ class NotificationPreviewPayload {
 class NotificationsLayerContext {
   const NotificationsLayerContext({
     required this.platformBridgeService,
+    required this.browserNotificationService,
   });
 
   final PlatformBridgeService platformBridgeService;
+  final BrowserNotificationService browserNotificationService;
 }
 
 class NotificationsLayer {
@@ -41,7 +44,8 @@ class NotificationsLayer {
     return switch (type) {
       'new_data' => const NotificationPreviewPayload(
           title: 'Watch Guard',
-          body: 'Проверка уведомления: новые локальные данные сохранены в SQLite.',
+          body:
+              'Проверка уведомления: новые локальные данные сохранены в приложении.',
           id: 8804,
         ),
       'upload_success' => const NotificationPreviewPayload(
@@ -63,13 +67,7 @@ class NotificationsLayer {
     NotificationsLayerContext context,
     String type,
   ) {
-    final payload = previewPayload(type);
-    return showLocalNotification(
-      context,
-      title: payload.title,
-      body: payload.body,
-      notificationId: payload.id,
-    );
+    return _NotificationsLayerRuntime(context).sendPreview(type);
   }
 
   static Future<NotificationDispatchResult> showLocalNotification(
@@ -77,21 +75,80 @@ class NotificationsLayer {
     required String title,
     required String body,
     int? notificationId,
-  }) async {
-    final shown = await context.platformBridgeService.showLocalNotification(
+  }) {
+    return _NotificationsLayerRuntime(context).showLocalNotification(
       title: title,
       body: body,
       notificationId: notificationId,
-    );
-    return NotificationDispatchResult(
-      status: shown
-          ? NotificationDispatchStatus.shown
-          : NotificationDispatchStatus.failed,
     );
   }
 
   static Future<NotificationDispatchResult> notifyEventIfAllowed(
     NotificationsLayerContext context, {
+    required String key,
+    required String title,
+    required String body,
+    required int notificationId,
+    String? marker,
+    int minMinutes = 0,
+  }) {
+    return _NotificationsLayerRuntime(context).notifyEventIfAllowed(
+      key: key,
+      title: title,
+      body: body,
+      notificationId: notificationId,
+      marker: marker,
+      minMinutes: minMinutes,
+    );
+  }
+}
+
+class _NotificationsLayerRuntime {
+  const _NotificationsLayerRuntime(this.context);
+
+  final NotificationsLayerContext context;
+
+  Future<NotificationDispatchResult> sendPreview(String type) async {
+    final payload = NotificationsLayer.previewPayload(type);
+    await _requestBrowserPermissionIfNeeded();
+    return showLocalNotification(
+      title: payload.title,
+      body: payload.body,
+      notificationId: payload.id,
+    );
+  }
+
+  Future<NotificationDispatchResult> showLocalNotification({
+    required String title,
+    required String body,
+    int? notificationId,
+  }) async {
+    final nativeShown =
+        await context.platformBridgeService.showLocalNotification(
+      title: title,
+      body: body,
+      notificationId: notificationId,
+    );
+    if (nativeShown) {
+      return const NotificationDispatchResult(
+        status: NotificationDispatchStatus.shown,
+      );
+    }
+
+    final browserShown =
+        await context.browserNotificationService.showLocalNotification(
+      title: title,
+      body: body,
+      notificationId: notificationId,
+    );
+    return NotificationDispatchResult(
+      status: browserShown
+          ? NotificationDispatchStatus.shown
+          : NotificationDispatchStatus.failed,
+    );
+  }
+
+  Future<NotificationDispatchResult> notifyEventIfAllowed({
     required String key,
     required String title,
     required String body,
@@ -111,7 +168,6 @@ class NotificationsLayer {
     }
 
     final result = await showLocalNotification(
-      context,
       title: title,
       body: body,
       notificationId: notificationId,
@@ -120,5 +176,12 @@ class NotificationsLayer {
       await AppPrefsStore.markEventNotified(key, marker: marker);
     }
     return result;
+  }
+
+  Future<void> _requestBrowserPermissionIfNeeded() async {
+    final status = await context.browserNotificationService.inspectPermission();
+    if (status == BrowserNotificationPermissionStatus.prompt) {
+      await context.browserNotificationService.requestPermission();
+    }
   }
 }

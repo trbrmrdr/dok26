@@ -1,0 +1,364 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/local_records.dart';
+import 'local_database_backend.dart';
+
+class _WebLocalDatabaseBackend implements LocalDatabaseBackend {
+  _WebLocalDatabaseBackend({
+    required SharedPreferences prefs,
+    required List<DeviceVitalRecord> vitals,
+    required List<DeviceMetricRecord> metrics,
+    required List<DeviceLocationRecord> locations,
+    required List<DeviceStateRecord> deviceStates,
+  })  : _prefs = prefs,
+        _vitals = vitals,
+        _metrics = metrics,
+        _locations = locations,
+        _deviceStates = deviceStates;
+
+  static const String _vitalsKey = 'watch_guard.local_db.vitals.v1';
+  static const String _metricsKey = 'watch_guard.local_db.metrics.v1';
+  static const String _locationsKey = 'watch_guard.local_db.locations.v1';
+  static const String _deviceStatesKey =
+      'watch_guard.local_db.device_states.v1';
+  static const int _maxRecordsPerBucket = 2000;
+
+  final SharedPreferences _prefs;
+  final List<DeviceVitalRecord> _vitals;
+  final List<DeviceMetricRecord> _metrics;
+  final List<DeviceLocationRecord> _locations;
+  final List<DeviceStateRecord> _deviceStates;
+
+  @override
+  Future<void> insertLocation(DeviceLocationRecord record) async {
+    _upsertRecord<DeviceLocationRecord>(
+      _locations,
+      record,
+      readId: (item) => item.id,
+    );
+    _sortRecords<DeviceLocationRecord>(
+      _locations,
+      readIso: (item) => item.measuredAtIso,
+    );
+    await _persistLocations();
+  }
+
+  @override
+  Future<void> insertMetric(DeviceMetricRecord record) async {
+    _upsertRecord<DeviceMetricRecord>(
+      _metrics,
+      record,
+      readId: (item) => item.id,
+    );
+    _sortRecords<DeviceMetricRecord>(
+      _metrics,
+      readIso: (item) => item.measuredAtIso,
+    );
+    await _persistMetrics();
+  }
+
+  @override
+  Future<void> insertDeviceState(DeviceStateRecord record) async {
+    _upsertRecord<DeviceStateRecord>(
+      _deviceStates,
+      record,
+      readId: (item) => item.id,
+    );
+    _sortRecords<DeviceStateRecord>(
+      _deviceStates,
+      readIso: (item) => item.recordedAtIso,
+    );
+    await _persistDeviceStates();
+  }
+
+  @override
+  Future<void> insertVital(DeviceVitalRecord record) async {
+    _upsertRecord<DeviceVitalRecord>(
+      _vitals,
+      record,
+      readId: (item) => item.id,
+    );
+    _sortRecords<DeviceVitalRecord>(
+      _vitals,
+      readIso: (item) => item.measuredAtIso,
+    );
+    await _persistVitals();
+  }
+
+  @override
+  Future<List<DeviceLocationRecord>> loadRecentLocations({
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) async {
+    return _filterLocations(wardId: wardId, deviceId: deviceId)
+        .take(limit)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<DeviceMetricRecord>> loadRecentMetrics({
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) async {
+    return _filterMetrics(wardId: wardId, deviceId: deviceId)
+        .take(limit)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<DeviceStateRecord>> loadRecentDeviceStates({
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) async {
+    return _filterDeviceStates(wardId: wardId, deviceId: deviceId)
+        .take(limit)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<DeviceVitalRecord>> loadRecentVitals({
+    String? wardId,
+    String? deviceId,
+    int limit = 24,
+  }) async {
+    return _filterVitals(wardId: wardId, deviceId: deviceId)
+        .take(limit)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<LocalDatabaseSummary> loadSummary({
+    String? wardId,
+    String? deviceId,
+  }) async {
+    final vitals = _filterVitals(wardId: wardId, deviceId: deviceId);
+    final metrics = _filterMetrics(wardId: wardId, deviceId: deviceId);
+    final locations = _filterLocations(wardId: wardId, deviceId: deviceId);
+    final deviceStates =
+        _filterDeviceStates(wardId: wardId, deviceId: deviceId);
+    return LocalDatabaseSummary(
+      vitalCount: vitals.length,
+      metricCount: metrics.length,
+      locationCount: locations.length,
+      deviceStateCount: deviceStates.length,
+      pendingVitalCount:
+          vitals.where((item) => item.uploadState != 'uploaded').length,
+      pendingMetricCount:
+          metrics.where((item) => item.uploadState != 'uploaded').length,
+      pendingLocationCount:
+          locations.where((item) => item.uploadState != 'uploaded').length,
+      pendingDeviceStateCount:
+          deviceStates.where((item) => item.uploadState != 'uploaded').length,
+      lastVital: vitals.isEmpty ? null : vitals.first,
+      lastMetric: metrics.isEmpty ? null : metrics.first,
+      lastLocation: locations.isEmpty ? null : locations.first,
+      lastDeviceState: deviceStates.isEmpty ? null : deviceStates.first,
+    );
+  }
+
+  @override
+  Future<void> clearAll({
+    String? wardId,
+    String? deviceId,
+  }) async {
+    bool matchesScope(String itemWardId, String itemDeviceId) {
+      return (wardId == null || wardId.isEmpty || itemWardId == wardId) &&
+          (deviceId == null || deviceId.isEmpty || itemDeviceId == deviceId);
+    }
+
+    _vitals.removeWhere((item) => matchesScope(item.wardId, item.deviceId));
+    _metrics.removeWhere((item) => matchesScope(item.wardId, item.deviceId));
+    _locations.removeWhere((item) => matchesScope(item.wardId, item.deviceId));
+    _deviceStates.removeWhere(
+      (item) => matchesScope(item.wardId, item.deviceId),
+    );
+
+    await Future.wait(<Future<bool>>[
+      _persistVitals(),
+      _persistMetrics(),
+      _persistLocations(),
+      _persistDeviceStates(),
+    ]);
+  }
+
+  Iterable<DeviceVitalRecord> _filterVitals({
+    String? wardId,
+    String? deviceId,
+  }) {
+    return _vitals.where((item) {
+      final wardOk = wardId == null || wardId.isEmpty || item.wardId == wardId;
+      final deviceOk =
+          deviceId == null || deviceId.isEmpty || item.deviceId == deviceId;
+      return wardOk && deviceOk;
+    });
+  }
+
+  Iterable<DeviceLocationRecord> _filterLocations({
+    String? wardId,
+    String? deviceId,
+  }) {
+    return _locations.where((item) {
+      final wardOk = wardId == null || wardId.isEmpty || item.wardId == wardId;
+      final deviceOk =
+          deviceId == null || deviceId.isEmpty || item.deviceId == deviceId;
+      return wardOk && deviceOk;
+    });
+  }
+
+  Iterable<DeviceMetricRecord> _filterMetrics({
+    String? wardId,
+    String? deviceId,
+  }) {
+    return _metrics.where((item) {
+      final wardOk = wardId == null || wardId.isEmpty || item.wardId == wardId;
+      final deviceOk =
+          deviceId == null || deviceId.isEmpty || item.deviceId == deviceId;
+      return wardOk && deviceOk;
+    });
+  }
+
+  Iterable<DeviceStateRecord> _filterDeviceStates({
+    String? wardId,
+    String? deviceId,
+  }) {
+    return _deviceStates.where((item) {
+      final wardOk = wardId == null || wardId.isEmpty || item.wardId == wardId;
+      final deviceOk =
+          deviceId == null || deviceId.isEmpty || item.deviceId == deviceId;
+      return wardOk && deviceOk;
+    });
+  }
+
+  void _upsertRecord<T>(
+    List<T> records,
+    T next, {
+    required String Function(T item) readId,
+  }) {
+    records.removeWhere((item) => readId(item) == readId(next));
+    records.insert(0, next);
+    if (records.length > _maxRecordsPerBucket) {
+      records.removeRange(_maxRecordsPerBucket, records.length);
+    }
+  }
+
+  void _sortRecords<T>(
+    List<T> records, {
+    required String? Function(T item) readIso,
+  }) {
+    records.sort(
+      (left, right) => _compareIsoDescending(
+        readIso(left),
+        readIso(right),
+      ),
+    );
+  }
+
+  int _compareIsoDescending(String? leftIso, String? rightIso) {
+    final left = leftIso == null ? null : DateTime.tryParse(leftIso)?.toUtc();
+    final right =
+        rightIso == null ? null : DateTime.tryParse(rightIso)?.toUtc();
+    if (left == null && right == null) {
+      return 0;
+    }
+    if (left == null) {
+      return 1;
+    }
+    if (right == null) {
+      return -1;
+    }
+    return right.compareTo(left);
+  }
+
+  Future<bool> _persistVitals() => _persistRecords<DeviceVitalRecord>(
+        key: _vitalsKey,
+        records: _vitals,
+        encode: (item) => item.toMap(),
+      );
+
+  Future<bool> _persistMetrics() => _persistRecords<DeviceMetricRecord>(
+        key: _metricsKey,
+        records: _metrics,
+        encode: (item) => item.toMap(),
+      );
+
+  Future<bool> _persistLocations() => _persistRecords<DeviceLocationRecord>(
+        key: _locationsKey,
+        records: _locations,
+        encode: (item) => item.toMap(),
+      );
+
+  Future<bool> _persistDeviceStates() => _persistRecords<DeviceStateRecord>(
+        key: _deviceStatesKey,
+        records: _deviceStates,
+        encode: (item) => item.toMap(),
+      );
+
+  Future<bool> _persistRecords<T>({
+    required String key,
+    required List<T> records,
+    required Map<String, Object?> Function(T item) encode,
+  }) {
+    final encoded = records
+        .map((item) => Map<String, Object?>.from(encode(item)))
+        .toList(growable: false);
+    return _prefs.setString(key, jsonEncode(encoded));
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+List<T> _decodeRecordList<T>({
+  required SharedPreferences prefs,
+  required String key,
+  required T Function(Map<String, Object?> map) decode,
+}) {
+  final raw = prefs.getString(key);
+  if (raw == null || raw.isEmpty) {
+    return <T>[];
+  }
+
+  final decoded = jsonDecode(raw);
+  if (decoded is! List) {
+    return <T>[];
+  }
+
+  return decoded
+      .whereType<Map<dynamic, dynamic>>()
+      .map(
+        (item) => decode(item.cast<String, Object?>()),
+      )
+      .toList(growable: true);
+}
+
+Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
+  final prefs = await SharedPreferences.getInstance();
+  return _WebLocalDatabaseBackend(
+    prefs: prefs,
+    vitals: _decodeRecordList<DeviceVitalRecord>(
+      prefs: prefs,
+      key: _WebLocalDatabaseBackend._vitalsKey,
+      decode: DeviceVitalRecord.fromMap,
+    ),
+    metrics: _decodeRecordList<DeviceMetricRecord>(
+      prefs: prefs,
+      key: _WebLocalDatabaseBackend._metricsKey,
+      decode: DeviceMetricRecord.fromMap,
+    ),
+    locations: _decodeRecordList<DeviceLocationRecord>(
+      prefs: prefs,
+      key: _WebLocalDatabaseBackend._locationsKey,
+      decode: DeviceLocationRecord.fromMap,
+    ),
+    deviceStates: _decodeRecordList<DeviceStateRecord>(
+      prefs: prefs,
+      key: _WebLocalDatabaseBackend._deviceStatesKey,
+      decode: DeviceStateRecord.fromMap,
+    ),
+  );
+}

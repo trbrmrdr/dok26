@@ -22,7 +22,7 @@ class HealthConnectPermissionsRationaleActivity : Activity() {
                     Watch Guard запрашивает доступ к Health Connect только для чтения health-метрик, которые пользователь уже разрешил выгружать из companion-приложения часов.
 
                     Сейчас этот экран объясняет наш use-case:
-                    • читаем heart rate, SpO2, steps и calories;
+                    • читаем heart rate, SpO2 и steps;
                     • показываем локальный debug snapshot и источник данных, например Mi Fitness;
                     • не используем эти данные для рекламы и не записываем их обратно в Health Connect.
 

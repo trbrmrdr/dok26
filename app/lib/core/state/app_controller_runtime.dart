@@ -1,6 +1,7 @@
 part of 'app_controller.dart';
 
 extension AppControllerRuntime on AppController {
+  static const Duration _healthConnectRateLimitBackoff = Duration(minutes: 5);
   String get currentFreshnessTarget =>
       knownWatchProfile?.freshnessTarget ?? _fallbackFreshnessTarget();
 
@@ -210,7 +211,7 @@ extension AppControllerRuntime on AppController {
     setFlash(
       const FlashMessage(
         tone: FlashTone.success,
-        text: 'Локальная SQLite-база очищена.',
+        text: 'Локальная база очищена.',
       ),
     );
   }
@@ -285,8 +286,26 @@ extension AppControllerRuntime on AppController {
     if (headlessRuntimeOwnsCollection) {
       return;
     }
+    if (kIsWeb) {
+      return;
+    }
+
     final current = activeDevice;
-    if (kIsWeb || current == null || current.isTestDevice) {
+    if (current == null) {
+      if (!hasHealthConnectAvailable || _isHealthConnectBackoffActive()) {
+        return;
+      }
+      final latestIso = latestMetricRecord?.measuredAtIso ??
+          latestVitalRecord?.measuredAtIso ??
+          latestDeviceStateRecord?.recordedAtIso;
+      if (!force && !_isRefreshStale(latestIso)) {
+        return;
+      }
+      await refreshSelectedWard();
+      return;
+    }
+
+    if (current.isTestDevice) {
       return;
     }
 
@@ -372,15 +391,27 @@ extension AppControllerRuntime on AppController {
 
   void restartWatchRefreshLoopImpl() {
     _watchRefreshTimer?.cancel();
-    if (kIsWeb || headlessRuntimeOwnsCollection) {
+    if (kIsWeb) {
       return;
     }
 
-    unawaited(_runForegroundWatchRefreshTick());
+    unawaited(_runWatchRuntimeTick());
     _watchRefreshTimer = Timer.periodic(
       const Duration(minutes: 1),
-      (_) => unawaited(_runForegroundWatchRefreshTick()),
+      (_) => unawaited(_runWatchRuntimeTick()),
     );
+  }
+
+  Future<void> _runWatchRuntimeTick() async {
+    await refreshLocalDatabaseStateImpl();
+    runtimeLog(
+      'watch-loop',
+      'Tick: headlessOwns=$headlessRuntimeOwnsCollection, activeDevice=${activeDevice?.deviceId ?? 'none'}, latestDeviceState=${latestDeviceStateRecord?.syncState ?? 'none'}.',
+    );
+    if (headlessRuntimeOwnsCollection) {
+      return;
+    }
+    await _runForegroundWatchRefreshTick();
   }
 
   Future<void> _runForegroundWatchRefreshTick() async {
@@ -389,7 +420,28 @@ extension AppControllerRuntime on AppController {
     }
 
     final current = activeDevice;
-    if (current == null || current.isTestDevice || !isBluetoothEnabled) {
+    if (current == null) {
+      if (!hasHealthConnectAvailable) {
+        return;
+      }
+      if (_isHealthConnectBackoffActive()) {
+        runtimeLog(
+          'watch-loop',
+          'Foreground Health Connect fallback skipped because recent rate limit backoff is still active.',
+        );
+        return;
+      }
+      final latestIso = latestMetricRecord?.measuredAtIso ??
+          latestVitalRecord?.measuredAtIso ??
+          latestDeviceStateRecord?.recordedAtIso;
+      if (!_isRefreshStale(latestIso)) {
+        return;
+      }
+      await refreshSelectedWard();
+      return;
+    }
+
+    if (current.isTestDevice || !isBluetoothEnabled) {
       return;
     }
 
@@ -465,6 +517,33 @@ extension AppControllerRuntime on AppController {
 
   String formatTimestampLabelImpl(String? isoString) =>
       TimeHelper.formatTimestampLabel(isoString);
+
+  bool _isRecentHealthConnectRateLimited(DeviceStateRecord? record) {
+    if (record == null) {
+      return false;
+    }
+    final normalized = '${record.syncState} ${record.statusText}'.toLowerCase();
+    if (!normalized.contains('rate_limited') &&
+        !normalized.contains('rate limited request quota')) {
+      return false;
+    }
+    final recordedAt = DateTime.tryParse(record.recordedAtIso)?.toUtc();
+    if (recordedAt == null) {
+      return true;
+    }
+    return DateTime.now().toUtc().difference(recordedAt) <
+        _healthConnectRateLimitBackoff;
+  }
+
+  bool _isHealthConnectBackoffActive() {
+    final blockedUntil =
+        DateTime.tryParse(platformRuntime.healthConnectRateLimitUntilIso ?? '')
+            ?.toUtc();
+    if (blockedUntil != null && blockedUntil.isAfter(DateTime.now().toUtc())) {
+      return true;
+    }
+    return _isRecentHealthConnectRateLimited(latestDeviceStateRecord);
+  }
 
   Future<void> refreshLocalDatabaseStateImpl() async {
     final wardId = currentWardStorageId;

@@ -22,6 +22,8 @@ import '../layers/permissions_layer.dart';
 import '../layers/profile_layer.dart';
 import '../layers/storage_layer.dart';
 import '../layers/watch_layer.dart';
+import '../runtime/runtime_log.dart';
+import '../services/browser_notification_service.dart';
 import '../services/device_lab_service.dart';
 import '../services/device_scan_service.dart';
 import '../services/gps_policy_service.dart';
@@ -43,6 +45,7 @@ class AppController extends ChangeNotifier {
     required DeviceLabService deviceLab,
     required DeviceScanService deviceScanService,
     required PlatformBridgeService platformBridgeService,
+    required BrowserNotificationService browserNotificationService,
     required StorageLayerContext storageContext,
     required LocationCaptureService locationCaptureService,
     required GpsPolicyService gpsPolicyService,
@@ -57,6 +60,7 @@ class AppController extends ChangeNotifier {
   })  : _storageContext = storageContext,
         _locationCaptureService = locationCaptureService,
         _platformBridgeService = platformBridgeService,
+        _browserNotificationService = browserNotificationService,
         _deviceLab = deviceLab,
         _deviceScanService = deviceScanService,
         _gpsPolicyService = gpsPolicyService,
@@ -72,6 +76,7 @@ class AppController extends ChangeNotifier {
   final StorageLayerContext _storageContext;
   final LocationCaptureService _locationCaptureService;
   final PlatformBridgeService _platformBridgeService;
+  final BrowserNotificationService _browserNotificationService;
   final DeviceLabService _deviceLab;
   final DeviceScanService _deviceScanService;
   final GpsPolicyService _gpsPolicyService;
@@ -105,6 +110,7 @@ class AppController extends ChangeNotifier {
     const deviceLab = DeviceLabService();
     const deviceScanService = DeviceScanService();
     const platformBridgeService = PlatformBridgeService();
+    final browserNotificationService = createBrowserNotificationService();
     const locationCaptureService = LocationCaptureService();
     final gpsPolicyService = GpsPolicyService();
     final storageBootstrap = await StorageLayer.bootstrap();
@@ -123,6 +129,7 @@ class AppController extends ChangeNotifier {
       deviceLab: deviceLab,
       deviceScanService: deviceScanService,
       platformBridgeService: platformBridgeService,
+      browserNotificationService: browserNotificationService,
       storageContext: storageBootstrap.context,
       locationCaptureService: locationCaptureService,
       gpsPolicyService: gpsPolicyService,
@@ -395,15 +402,16 @@ class AppController extends ChangeNotifier {
 
   String get collectorModeLabel {
     if (kIsWeb) {
-      return 'viewer only';
+      return 'web gps collector';
     }
     return activeDevice == null
         ? 'L1+L2 collector ожидает первое устройство'
         : 'L1 system + L2 BLE collector активны';
   }
 
-  String get cacheStatus =>
-      'SharedPreferences: настройки, onboarding, active ids и короткие UI-флаги. SQLite: локальные vitals, metric samples, GPS и device trail.';
+  String get cacheStatus => kIsWeb
+      ? 'SharedPreferences/browser storage: настройки, onboarding, локальные vitals, metric samples, GPS и device trail.'
+      : 'SharedPreferences: настройки, onboarding, active ids и короткие UI-флаги. SQLite: локальные vitals, metric samples, GPS и device trail.';
 
   bool get hasHealthConnectAvailable => _platformRuntime.healthConnectAvailable;
   bool get hasHealthConnectInstalled => _platformRuntime.healthConnectInstalled;
@@ -530,7 +538,7 @@ class AppController extends ChangeNotifier {
     }
 
     if (healthConnectPermissionsGranted) {
-      return 'Выданы read-доступы к heart rate, SpO2, steps и calories.';
+      return 'Выданы read-доступы к heart rate, SpO2 и steps.';
     }
 
     final missing = healthConnectMissingPermissionsLabel;
@@ -752,7 +760,6 @@ class AppController extends ChangeNotifier {
 
   GpsLayerContext get _gpsLayerContext => GpsLayerContext(
         locationCaptureService: _locationCaptureService,
-        platformBridgeService: _platformBridgeService,
         gpsPolicyService: _gpsPolicyService,
         storageContext: _storageContext,
         readPrefsState: () => _prefsState,
@@ -780,6 +787,7 @@ class AppController extends ChangeNotifier {
   NotificationsLayerContext get _notificationsLayerContext =>
       NotificationsLayerContext(
         platformBridgeService: _platformBridgeService,
+        browserNotificationService: _browserNotificationService,
       );
 
   BootLayerContext get _bootLayerContext => BootLayerContext(

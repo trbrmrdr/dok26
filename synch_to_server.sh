@@ -19,7 +19,7 @@ help() {
   cat <<EOF
 Usage: bash ./synch_to_server.sh -beta|-android|-server|-admin|-all
 
-  -beta     build and sync flutter web -> https://dok26.z4m.online
+  -beta     build and sync flutter web + refresh Android APK download -> https://dok26.z4m.online
   -app      alias for -beta
   -android  build, publish and upload Android APK -> https://dok26.z4m.online/downloads
   -server   build and sync API -> https://api.dok26.z4m.online
@@ -33,7 +33,7 @@ EOF
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -beta|-app) DO_BETA=true ;;
+    -beta|-app) DO_BETA=true; DO_ANDROID=true ;;
     -android) DO_ANDROID=true ;;
     -server) DO_SERVER=true ;;
     -admin) DO_ADMIN=true ;;
@@ -49,8 +49,8 @@ if ! $DO_BETA && ! $DO_ANDROID && ! $DO_SERVER && ! $DO_ADMIN; then
   exit 1
 fi
 
-$DO_BETA && bash "$DOCKER_SCRIPT" --dok26
 $DO_ANDROID && bash "$ANDROID_SCRIPT"
+$DO_BETA && bash "$DOCKER_SCRIPT" --dok26
 $DO_SERVER && bash "$SERVER_SCRIPT" -server
 $DO_ADMIN && bash "$SERVER_SCRIPT" -admin
 

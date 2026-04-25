@@ -37,7 +37,9 @@ class DataScreen extends BaseScreen {
       children: <Widget>[
         layerSection(
           context: context,
-          title: 'SQLite и локальная очередь',
+          title: controller.isViewerOnlyMode
+              ? 'Browser storage и локальная очередь'
+              : 'SQLite и локальная очередь',
           subtitle:
               'Здесь видно, что реально лежит в базе и сколько данных ещё не ушло дальше.',
           child: layerGroup(<Widget>[

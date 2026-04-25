@@ -1,7 +1,7 @@
 import '../models/local_records.dart';
 import 'local_database_backend_memory.dart'
     if (dart.library.io) 'local_database_backend_io.dart'
-    if (dart.library.html) 'local_database_backend_memory.dart';
+    if (dart.library.html) 'local_database_backend_web.dart';
 
 abstract class LocalDatabaseBackend {
   Future<void> insertVital(DeviceVitalRecord record);

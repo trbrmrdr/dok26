@@ -177,6 +177,8 @@ class DeviceScanService {
 
   Future<DeviceMetricsResult> collectSystemHealthMetrics({
     int timeoutMs = 6000,
+    int maxLookbackHours = 3,
+    bool expandLookback = false,
   }) async {
     if (kIsWeb) {
       return DeviceMetricsResult.error(
@@ -193,7 +195,11 @@ class DeviceScanService {
     try {
       final result = await _channel.invokeMapMethod<String, dynamic>(
         'collectSystemHealthMetrics',
-        <String, dynamic>{'timeoutMs': timeoutMs},
+        <String, dynamic>{
+          'timeoutMs': timeoutMs,
+          'maxLookbackHours': maxLookbackHours,
+          'expandLookback': expandLookback,
+        },
       );
       return DeviceMetricsResult.fromMap(result ?? <String, dynamic>{});
     } on PlatformException catch (error) {

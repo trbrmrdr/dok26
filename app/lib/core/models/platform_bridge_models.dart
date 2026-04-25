@@ -11,6 +11,7 @@ class PlatformRuntimeSnapshot {
     required this.healthConnectManageAccessAvailable,
     required this.healthConnectPermissionsGranted,
     required this.healthConnectProviderUpdateRequired,
+    required this.healthConnectRateLimitUntilIso,
     required this.missingHealthConnectPermissions,
     required this.notificationsEnabled,
     required this.notificationPermissionGranted,
@@ -32,6 +33,7 @@ class PlatformRuntimeSnapshot {
   final bool healthConnectManageAccessAvailable;
   final bool healthConnectPermissionsGranted;
   final bool healthConnectProviderUpdateRequired;
+  final String? healthConnectRateLimitUntilIso;
   final List<String> missingHealthConnectPermissions;
   final bool notificationsEnabled;
   final bool notificationPermissionGranted;
@@ -58,6 +60,7 @@ class PlatformRuntimeSnapshot {
       healthConnectManageAccessAvailable: false,
       healthConnectPermissionsGranted: false,
       healthConnectProviderUpdateRequired: false,
+      healthConnectRateLimitUntilIso: null,
       missingHealthConnectPermissions: const <String>[],
       notificationsEnabled: false,
       notificationPermissionGranted: false,
@@ -87,6 +90,8 @@ class PlatformRuntimeSnapshot {
           map['healthConnectPermissionsGranted'] == true,
       healthConnectProviderUpdateRequired:
           map['healthConnectProviderUpdateRequired'] == true,
+      healthConnectRateLimitUntilIso:
+          map['healthConnectRateLimitUntilIso'] as String?,
       missingHealthConnectPermissions:
           ((map['missingHealthConnectPermissions'] as List<dynamic>? ??
                   <dynamic>[])

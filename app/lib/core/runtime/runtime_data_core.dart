@@ -51,6 +51,8 @@ class MetricPersistenceOptions {
 class RuntimeDataCore {
   RuntimeDataCore._();
 
+  static const String systemHealthVirtualDeviceId = 'android-health-connect';
+
   static CollectorSyncSnapshot buildCollectorSyncSnapshot({
     required DeviceBinding currentBinding,
     required DeviceMetricsResult systemResult,
@@ -66,7 +68,8 @@ class RuntimeDataCore {
       combinedMessage: combinedMessage,
       latestSyncIso: latestSyncIso,
       nextBinding: currentBinding.copyWith(
-        isConnected: bleResult.device?.isConnected ?? currentBinding.isConnected,
+        isConnected:
+            bleResult.device?.isConnected ?? currentBinding.isConnected,
         bluetoothName: bleResult.device?.name.trim().isNotEmpty == true
             ? bleResult.device!.name.trim()
             : currentBinding.bluetoothName,
@@ -110,7 +113,9 @@ class RuntimeDataCore {
     if (bleResult.message.trim().isNotEmpty) {
       parts.add('L2: ${bleResult.message.trim()}');
     }
-    return parts.isEmpty ? 'Android collectors завершили sync.' : parts.join(' ');
+    return parts.isEmpty
+        ? 'Android collectors завершили sync.'
+        : parts.join(' ');
   }
 
   static String latestSyncIsoFromResults(
@@ -128,10 +133,12 @@ class RuntimeDataCore {
     return samples.last;
   }
 
-  static Future<int> persistMetricSeries(MetricPersistenceOptions options) async {
+  static Future<int> persistMetricSeries(
+      MetricPersistenceOptions options) async {
     final result = options.result;
-    final samples =
-        result.samples.where((sample) => sample.hasAnyMetric).toList(growable: false);
+    final samples = result.samples
+        .where((sample) => sample.hasAnyMetric)
+        .toList(growable: false);
     final canPersistSingleRow = result.heartRate != null ||
         result.spo2 != null ||
         (options.allowBatteryOnlySingleRow && result.batteryPct != null);
@@ -160,13 +167,13 @@ class RuntimeDataCore {
         await StorageLayer.insertVital(
           options.storageContext,
           DeviceVitalRecord(
-            id:
-                '${options.idPrefix}-${TimeHelper.utcNow().microsecondsSinceEpoch}-$index',
+            id: '${options.idPrefix}-${TimeHelper.utcNow().microsecondsSinceEpoch}-$index',
             wardId: options.wardId,
             deviceId: options.deviceId,
             sourceAdapterId: options.sourceAdapterId,
-            measuredAtIso:
-                sample.sampledAtIso.isEmpty ? options.nowIso : sample.sampledAtIso,
+            measuredAtIso: sample.sampledAtIso.isEmpty
+                ? options.nowIso
+                : sample.sampledAtIso,
             receivedAtIso: options.nowIso,
             pulse: rollingPulse,
             spo2: rollingSpo2,

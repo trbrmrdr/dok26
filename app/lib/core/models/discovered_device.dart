@@ -31,6 +31,7 @@ enum DeviceSessionStatus {
 enum DeviceMetricsStatus {
   ok,
   partial,
+  rateLimited,
   timeout,
   permissionsRequired,
   bluetoothDisabled,
@@ -356,6 +357,7 @@ class DeviceMetricsResult {
     final status = switch (rawStatus) {
       'ok' => DeviceMetricsStatus.ok,
       'partial' => DeviceMetricsStatus.partial,
+      'rate_limited' => DeviceMetricsStatus.rateLimited,
       'timeout' => DeviceMetricsStatus.timeout,
       'permissions_required' => DeviceMetricsStatus.permissionsRequired,
       'bluetooth_disabled' => DeviceMetricsStatus.bluetoothDisabled,

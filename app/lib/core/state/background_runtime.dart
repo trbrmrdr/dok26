@@ -11,11 +11,15 @@ import '../models/ward.dart';
 import '../layers/notifications_layer.dart';
 import '../layers/storage_layer.dart';
 import '../runtime/runtime_data_core.dart';
+import '../runtime/runtime_log.dart';
+import '../services/browser_notification_service.dart';
 import '../services/device_scan_service.dart';
 import '../services/location_capture_service.dart';
 import '../services/platform_bridge_service.dart';
 
 class BackgroundRuntime {
+  static const Duration _healthConnectRateLimitBackoff = Duration(minutes: 5);
+  static const Duration _healthConnectBackgroundInterval = Duration(hours: 1);
   static const DeviceScanService _deviceScanService = DeviceScanService();
   static const PlatformBridgeService _platformBridgeService =
       PlatformBridgeService();
@@ -32,6 +36,7 @@ class BackgroundRuntime {
       return;
     }
     _started = true;
+    runtimeLog('bg', 'Background runtime started.');
     _storageContext ??= await StorageLayer.createContext();
     unawaited(_tick());
     _tickTimer?.cancel();
@@ -49,6 +54,10 @@ class BackgroundRuntime {
     _tickInFlight = true;
     try {
       final runtime = await _platformBridgeService.inspectRuntime();
+      runtimeLog(
+        'bg',
+        'Tick started: android=${runtime.isAndroid}, serviceActive=${runtime.runtimeServiceActive}, healthConnectAvailable=${runtime.healthConnectAvailable}.',
+      );
       if (!runtime.isAndroid) {
         return;
       }
@@ -72,8 +81,13 @@ class BackgroundRuntime {
         deviceRuntime: deviceRuntime,
         activeDevice: activeDevice,
       );
-    } catch (_) {
-      // Headless runtime should stay alive even if one tick fails.
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'bg',
+        'Tick failed.',
+        error: error,
+        stackTrace: stackTrace,
+      );
     } finally {
       _tickInFlight = false;
     }
@@ -86,6 +100,10 @@ class BackgroundRuntime {
   }) async {
     final access = await _locationCaptureService.inspectAccess();
     if (!access.serviceEnabled || !access.permissionGranted) {
+      runtimeLog(
+        'bg',
+        'Location skipped: serviceEnabled=${access.serviceEnabled}, permissionGranted=${access.permissionGranted}, backgroundGranted=${access.backgroundGranted}.',
+      );
       return;
     }
 
@@ -96,7 +114,9 @@ class BackgroundRuntime {
       deviceId: locationDeviceId,
     );
     final lastLocation = summary.lastLocation;
-    if (!_shouldCaptureLocation(settings: settings, lastLocation: lastLocation)) {
+    if (!_shouldCaptureLocation(
+        settings: settings, lastLocation: lastLocation)) {
+      runtimeLog('bg', 'Location skipped: latest point is still fresh enough.');
       return;
     }
 
@@ -105,24 +125,14 @@ class BackgroundRuntime {
       requestPermissionIfNeeded: false,
     );
     if (!result.isSuccess || result.point == null) {
+      runtimeLog(
+        'bg',
+        'Background location capture failed: ${result.status.name}. ${result.message}',
+      );
       return;
     }
 
     final point = result.point!;
-    final shouldSkipInsert = result.meetsAccuracyTarget &&
-        lastLocation != null &&
-        Geolocator.distanceBetween(
-              point.latitude,
-              point.longitude,
-              lastLocation.latitude,
-              lastLocation.longitude,
-            ) <
-            settings.gpsMinDistanceM;
-
-    if (shouldSkipInsert) {
-      return;
-    }
-
     final record = DeviceLocationRecord(
       id: 'bg-loc-${DateTime.now().microsecondsSinceEpoch}',
       wardId: wardId,
@@ -137,6 +147,18 @@ class BackgroundRuntime {
       uploadState: 'queued',
     );
     await StorageLayer.insertLocation(_storageContext!, record);
+    final movedMeters = lastLocation == null
+        ? null
+        : Geolocator.distanceBetween(
+            point.latitude,
+            point.longitude,
+            lastLocation.latitude,
+            lastLocation.longitude,
+          );
+    runtimeLog(
+      'bg',
+      'Background location persisted: ${point.coordinateLabel}, accuracy=${point.accuracyM.toStringAsFixed(0)} m, moved=${movedMeters?.toStringAsFixed(1) ?? 'n/a'} m.',
+    );
   }
 
   static Future<void> _refreshActiveDeviceIfDue({
@@ -146,7 +168,18 @@ class BackgroundRuntime {
     required DeviceRuntimeState deviceRuntime,
     required DeviceBinding? activeDevice,
   }) async {
-    if (activeDevice == null || activeDevice.isTestDevice) {
+    if (activeDevice == null) {
+      if (runtime.healthConnectAvailable) {
+        await _refreshSystemHealthIfDueWithoutDevice(
+          runtime: runtime,
+          settings: settings,
+          wardId: wardId,
+        );
+      }
+      return;
+    }
+
+    if (activeDevice.isTestDevice) {
       return;
     }
 
@@ -161,7 +194,10 @@ class BackgroundRuntime {
       return;
     }
 
-    final systemResult = await _deviceScanService.collectSystemHealthMetrics();
+    final systemResult = await _deviceScanService.collectSystemHealthMetrics(
+      maxLookbackHours: 3,
+      expandLookback: false,
+    );
     final bleResult = await _deviceScanService.collectBleMetrics(
       activeDevice.deviceId,
     );
@@ -219,8 +255,9 @@ class BackgroundRuntime {
 
     if (settings.notifyNewData && insertedVitalRows > 0) {
       await NotificationsLayer.notifyEventIfAllowed(
-        const NotificationsLayerContext(
+        NotificationsLayerContext(
           platformBridgeService: _platformBridgeService,
+          browserNotificationService: createBrowserNotificationService(),
         ),
         key: 'watch_new_data',
         marker: nextBinding.lastSyncAtIso,
@@ -237,8 +274,9 @@ class BackgroundRuntime {
           ? 'Новых данных от часов нет. Проверь Bluetooth и запусти ручной sync.'
           : 'Новых данных от часов нет. Открой $appName, дождись connected и повтори sync.';
       await NotificationsLayer.notifyEventIfAllowed(
-        const NotificationsLayerContext(
+        NotificationsLayerContext(
           platformBridgeService: _platformBridgeService,
+          browserNotificationService: createBrowserNotificationService(),
         ),
         key: 'manual_sync_needed',
         marker: '${nextBinding.deviceId}:$syncState',
@@ -246,6 +284,101 @@ class BackgroundRuntime {
         body: body,
         notificationId: 8803,
         minMinutes: 20,
+      );
+    }
+  }
+
+  static Future<void> _refreshSystemHealthIfDueWithoutDevice({
+    required PlatformRuntimeSnapshot runtime,
+    required AppSettings settings,
+    required String wardId,
+  }) async {
+    final summary = await StorageLayer.loadSummary(
+      _storageContext!,
+      wardId: wardId,
+      deviceId: RuntimeDataCore.systemHealthVirtualDeviceId,
+    );
+    if (_isHealthConnectBackoffActive(
+      blockedUntilIso: runtime.healthConnectRateLimitUntilIso,
+      lastState: summary.lastDeviceState,
+    )) {
+      runtimeLog(
+        'bg',
+        'Health Connect background sync skipped because recent rate limit backoff is still active.',
+      );
+      return;
+    }
+    if (!_isHealthConnectBackgroundDue(summary.lastDeviceState)) {
+      runtimeLog(
+        'bg',
+        'Health Connect background sync skipped because last attempt is still inside 1h cadence.',
+      );
+      return;
+    }
+
+    final systemResult = await _deviceScanService.collectSystemHealthMetrics(
+      maxLookbackHours: 3,
+      expandLookback: false,
+    );
+    runtimeLog(
+      'bg',
+      'Health Connect background sync finished with status=${systemResult.status.name}, sampledAt=${systemResult.sampledAtIso}, message=${systemResult.message}',
+    );
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final binding = _systemHealthBinding(
+      sampledAtIso: systemResult.sampledAtIso,
+      statusText: systemResult.message,
+    );
+    final insertedRows = await _persistSystemMetrics(
+      wardId: wardId,
+      binding: binding,
+      result: systemResult,
+      nowIso: nowIso,
+      latestVital: summary.lastVital,
+    );
+
+    await StorageLayer.insertDeviceState(
+      _storageContext!,
+      DeviceStateRecord(
+        id: 'bg-device-${DateTime.now().microsecondsSinceEpoch}',
+        wardId: wardId,
+        deviceId: RuntimeDataCore.systemHealthVirtualDeviceId,
+        sourceAdapterId: 'android_health_background',
+        recordedAtIso: systemResult.sampledAtIso.isEmpty
+            ? nowIso
+            : systemResult.sampledAtIso,
+        receivedAtIso: nowIso,
+        isConnected: true,
+        batteryPct: null,
+        syncState: insertedRows > 0
+            ? 'background_system_health_saved'
+            : systemResult.status == DeviceMetricsStatus.rateLimited
+                ? 'background_system_health_rate_limited'
+                : systemResult.isSuccess
+                    ? 'background_system_health_empty'
+                    : 'background_system_health_failed',
+        statusText: systemResult.message,
+        gattServiceCount: 0,
+        gattCharacteristicCount: 0,
+        uploadState: 'queued',
+      ),
+    );
+
+    if (settings.notifyNewData && insertedRows > 0) {
+      await NotificationsLayer.notifyEventIfAllowed(
+        NotificationsLayerContext(
+          platformBridgeService: _platformBridgeService,
+          browserNotificationService: createBrowserNotificationService(),
+        ),
+        key: 'watch_new_data',
+        marker: systemResult.sampledAtIso.isEmpty
+            ? nowIso
+            : systemResult.sampledAtIso,
+        title: 'Watch Guard',
+        body:
+            'Health Connect принёс новые данные: $insertedRows sample. ${systemResult.message}',
+        notificationId: 8804,
+        minMinutes: 2,
       );
     }
   }
@@ -351,6 +484,49 @@ class BackgroundRuntime {
     return value;
   }
 
+  static bool _isRecentHealthConnectRateLimited(
+    DeviceStateRecord? lastState,
+  ) {
+    if (lastState == null) {
+      return false;
+    }
+    final normalized =
+        '${lastState.syncState} ${lastState.statusText}'.toLowerCase();
+    if (!normalized.contains('rate_limited') &&
+        !normalized.contains('rate limited request quota')) {
+      return false;
+    }
+    final recordedAt = DateTime.tryParse(lastState.recordedAtIso)?.toUtc();
+    if (recordedAt == null) {
+      return true;
+    }
+    return DateTime.now().toUtc().difference(recordedAt) <
+        _healthConnectRateLimitBackoff;
+  }
+
+  static bool _isHealthConnectBackoffActive({
+    required String? blockedUntilIso,
+    required DeviceStateRecord? lastState,
+  }) {
+    final blockedUntil = DateTime.tryParse(blockedUntilIso ?? '')?.toUtc();
+    if (blockedUntil != null && blockedUntil.isAfter(DateTime.now().toUtc())) {
+      return true;
+    }
+    return _isRecentHealthConnectRateLimited(lastState);
+  }
+
+  static bool _isHealthConnectBackgroundDue(DeviceStateRecord? lastState) {
+    if (lastState == null) {
+      return true;
+    }
+    final recordedAt = DateTime.tryParse(lastState.recordedAtIso)?.toUtc();
+    if (recordedAt == null) {
+      return true;
+    }
+    return DateTime.now().toUtc().difference(recordedAt) >=
+        _healthConnectBackgroundInterval;
+  }
+
   static DeviceBinding? _resolveActiveDevice(DeviceRuntimeState runtime) {
     final activeId = runtime.activeDeviceId;
     if (activeId != null && activeId.isNotEmpty) {
@@ -361,7 +537,9 @@ class BackgroundRuntime {
       }
     }
     return runtime.deviceBinding ??
-        (runtime.connectedDevices.isEmpty ? null : runtime.connectedDevices.first);
+        (runtime.connectedDevices.isEmpty
+            ? null
+            : runtime.connectedDevices.first);
   }
 
   static String _resolveWardId(
@@ -394,4 +572,27 @@ class BackgroundRuntime {
     );
   }
 
+  static DeviceBinding _systemHealthBinding({
+    required String? sampledAtIso,
+    required String statusText,
+  }) {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    return DeviceBinding(
+      deviceId: RuntimeDataCore.systemHealthVirtualDeviceId,
+      adapterId: 'health_layer',
+      adapterLabel: 'Health Layer',
+      layerLabel: 'L1 · Health layer',
+      watchModel: 'Health Connect',
+      firmwareVersion: 'health-connect',
+      isConnected: true,
+      batteryPct: 0,
+      statusText: statusText,
+      platform: 'android',
+      companionApp: '',
+      bluetoothName: '',
+      addedAtIso: nowIso,
+      lastSyncAtIso: sampledAtIso?.isNotEmpty == true ? sampledAtIso : nowIso,
+      isTestDevice: false,
+    );
+  }
 }

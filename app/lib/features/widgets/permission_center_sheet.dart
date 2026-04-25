@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/design/app_tokens.dart';
@@ -12,6 +13,10 @@ Future<void> openPermissionCenter({
   required AppController controller,
   bool firstRun = false,
 }) async {
+  if (kIsWeb || controller.isViewerOnlyMode) {
+    return;
+  }
+
   await controller.markPermissionCenterShown();
   if (!context.mounted) {
     return;
@@ -188,26 +193,25 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
       return;
     }
 
-    final shouldClose =
-            await showDialog<bool>(
-              context: context,
-              builder: (dialogContext) => AlertDialog(
-                title: const Text('Нужны обязательные доступы'),
-                content: Text(
-                  'Без этих разрешений приложение не сможет корректно работать:\n\n${blocking.map((item) => '- ${item.definition.title}').join('\n')}',
-                ),
-                actions: <Widget>[
-                  TextButton(
-                    onPressed: () => Navigator.of(dialogContext).pop(false),
-                    child: const Text('Вернуться'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.of(dialogContext).pop(true),
-                    child: const Text('Закрыть всё равно'),
-                  ),
-                ],
+    final shouldClose = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Нужны обязательные доступы'),
+            content: Text(
+              'Без этих разрешений приложение не сможет корректно работать:\n\n${blocking.map((item) => '- ${item.definition.title}').join('\n')}',
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Вернуться'),
               ),
-            ) ??
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Закрыть всё равно'),
+              ),
+            ],
+          ),
+        ) ??
         false;
 
     if (shouldClose && mounted) {

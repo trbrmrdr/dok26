@@ -6,33 +6,33 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.aggregate.AggregateMetric
 import androidx.health.connect.client.permission.HealthPermission
-import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
-import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.StepsRecord
-import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.Duration
 import java.time.Instant
+import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.reflect.KClass
 import kotlinx.coroutines.runBlocking
 
 object HealthConnectBridge {
     const val providerPackageName = "com.google.android.apps.healthdata"
+    private const val logTag = "WG_HC"
+    private const val rateLimitBackoffMinutes = 5L
 
     val requiredReadPermissions: Set<String> =
         setOf(
             HealthPermission.getReadPermission(HeartRateRecord::class),
             HealthPermission.getReadPermission(OxygenSaturationRecord::class),
             HealthPermission.getReadPermission(StepsRecord::class),
-            HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
-            HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
         )
 
     data class RuntimeStatus(
@@ -88,6 +88,34 @@ object HealthConnectBridge {
         val value: T,
         val sourcePackageName: String?,
     )
+
+    private data class WindowMetrics(
+        val windowHours: Long,
+        val heartRate: LatestMetricValue<Int>?,
+        val spo2: LatestMetricValue<Int>?,
+        val steps: Int?,
+        val stepsOrigin: LatestMetricValue<Unit>?,
+        val preferredSourcePackageName: String?,
+    ) {
+        val hasAnyMetric: Boolean
+            get() = heartRate?.value != null || spo2?.value != null || steps != null
+
+        val sampledAt: Instant?
+            get() = listOfNotNull(heartRate?.time, spo2?.time, stepsOrigin?.time).maxOrNull()
+
+        val sourcePackageName: String?
+            get() =
+                listOfNotNull(
+                    heartRate?.sourcePackageName?.let {
+                        LatestMetricValue(heartRate.time, Unit, it)
+                    },
+                    spo2?.sourcePackageName?.let { LatestMetricValue(spo2.time, Unit, it) },
+                    stepsOrigin?.sourcePackageName?.let {
+                        LatestMetricValue(stepsOrigin.time, Unit, it)
+                    },
+                ).maxByOrNull { item -> item.time }?.sourcePackageName
+                    ?: preferredSourcePackageName?.takeIf { steps != null }
+    }
 
     fun runtimeStatus(
         context: Context,
@@ -237,223 +265,300 @@ object HealthConnectBridge {
 
     suspend fun collectMetrics(
         context: Context,
-        lookbackHours: Long = 48,
-        aggregateHours: Long = 24,
+        maxLookbackHours: Long = 3,
+        expandLookback: Boolean = false,
     ): MetricsPayload {
-        val runtimeStatus = runtimeStatus(context)
-        if (runtimeStatus.providerUpdateRequired) {
-            return MetricsPayload(
-                status = "unsupported",
-                message =
-                    "Health Connect требует установки или обновления. Откройте Health Connect и завершите onboarding.",
-                sampledAtIso = utcNowIso(),
-                samples = emptyList(),
-                missingPermissions = runtimeStatus.missingPermissions,
-                heartRate = null,
-                spo2 = null,
-                steps = null,
-                activeCaloriesKcal = null,
-                totalCaloriesKcal = null,
-                sourcePackageName = null,
-                sourceLabel = null,
-            )
-        }
-        if (!runtimeStatus.available) {
-            return MetricsPayload(
-                status = "unsupported",
-                message =
-                    "Health Connect на этом Android недоступен. Для Xiaomi / Redmi / Mi Fitness без него L1-данные не придут.",
-                sampledAtIso = utcNowIso(),
-                samples = emptyList(),
-                missingPermissions = runtimeStatus.missingPermissions,
-                heartRate = null,
-                spo2 = null,
-                steps = null,
-                activeCaloriesKcal = null,
-                totalCaloriesKcal = null,
-                sourcePackageName = null,
-                sourceLabel = null,
-            )
-        }
-
-        val client = client(context)
-        val grantedPermissions = grantedPermissions(context)
-        val missingPermissions =
-            (requiredReadPermissions - grantedPermissions).sorted()
-
         val now = Instant.now()
-        val vitalsStart = now.minus(Duration.ofHours(lookbackHours))
-        val activityStart = now.minus(Duration.ofHours(aggregateHours))
+        val cachedSnapshot = RuntimePrefs.healthConnectSnapshot(context)
+        val blockedUntil =
+            parseIsoInstant(RuntimePrefs.healthConnectRateLimitUntilIso(context))
+        if (blockedUntil != null && blockedUntil.isAfter(now)) {
+            val message =
+                "Health Connect временно ограничил чтение до ${utcIso(blockedUntil)}. Пропускаем повторный sync, чтобы не сжечь quota."
+            Log.w(logTag, "collectMetrics skipped by backoff until=${utcIso(blockedUntil)}")
+            return MetricsPayload(
+                status = "rate_limited",
+                message = message,
+                sampledAtIso = utcNowIso(),
+                samples = emptyList(),
+                missingPermissions = cachedSnapshot.missingPermissions,
+                heartRate = null,
+                spo2 = null,
+                steps = null,
+                activeCaloriesKcal = null,
+                totalCaloriesKcal = null,
+                sourcePackageName = null,
+                sourceLabel = null,
+            )
+        }
 
+        RuntimePrefs.markHealthConnectReadAttempt(context)
+
+        return try {
+            val runtimeStatus = runtimeStatus(context)
+            if (runtimeStatus.providerUpdateRequired) {
+                RuntimePrefs.clearHealthConnectRateLimit(context)
+                MetricsPayload(
+                    status = "unsupported",
+                    message =
+                        "Health Connect требует установки или обновления. Откройте Health Connect и завершите onboarding.",
+                    sampledAtIso = utcNowIso(),
+                    samples = emptyList(),
+                    missingPermissions = runtimeStatus.missingPermissions,
+                    heartRate = null,
+                    spo2 = null,
+                    steps = null,
+                    activeCaloriesKcal = null,
+                    totalCaloriesKcal = null,
+                    sourcePackageName = null,
+                    sourceLabel = null,
+                )
+            } else if (!runtimeStatus.available) {
+                RuntimePrefs.clearHealthConnectRateLimit(context)
+                MetricsPayload(
+                    status = "unsupported",
+                    message =
+                        "Health Connect на этом Android недоступен. Для Xiaomi / Redmi / Mi Fitness без него L1-данные не придут.",
+                    sampledAtIso = utcNowIso(),
+                    samples = emptyList(),
+                    missingPermissions = runtimeStatus.missingPermissions,
+                    heartRate = null,
+                    spo2 = null,
+                    steps = null,
+                    activeCaloriesKcal = null,
+                    totalCaloriesKcal = null,
+                    sourcePackageName = null,
+                    sourceLabel = null,
+                )
+            } else {
+                val client = client(context)
+                val grantedPermissions = grantedPermissions(context)
+                val missingPermissions =
+                    (requiredReadPermissions - grantedPermissions).sorted()
+                val preferredSourcePackageName =
+                    RuntimePrefs.healthConnectLastSourcePackageName(context)
+                val lookbackWindows =
+                    buildLookbackWindows(
+                        maxLookbackHours = maxLookbackHours,
+                        expandLookback = expandLookback,
+                    )
+
+                for (windowHours in lookbackWindows) {
+                    val start = now.minus(Duration.ofHours(windowHours))
+                    val preferredWindow =
+                        readWindowMetrics(
+                            client = client,
+                            start = start,
+                            end = now,
+                            grantedPermissions = grantedPermissions,
+                            preferredSourcePackageName = preferredSourcePackageName,
+                        )
+                    val resolvedWindow =
+                        if (preferredSourcePackageName != null && !preferredWindow.hasAnyMetric) {
+                            readWindowMetrics(
+                                client = client,
+                                start = start,
+                                end = now,
+                                grantedPermissions = grantedPermissions,
+                                preferredSourcePackageName = null,
+                            )
+                        } else {
+                            preferredWindow
+                        }
+
+                    if (!resolvedWindow.hasAnyMetric) {
+                        Log.i(
+                            logTag,
+                            "collectMetrics no data in window=${windowHours}h preferredSource=${preferredSourcePackageName ?: "none"}",
+                        )
+                        continue
+                    }
+
+                    val resolvedSourcePackageName = resolvedWindow.sourcePackageName
+                    val resolvedSourceLabel =
+                        resolvedSourcePackageName?.let { sourceLabel(context, it) }
+                    if (!resolvedSourcePackageName.isNullOrBlank()) {
+                        RuntimePrefs.storeHealthConnectLastSource(
+                            context = context,
+                            packageName = resolvedSourcePackageName,
+                            label = resolvedSourceLabel,
+                        )
+                    }
+
+                    val parts = mutableListOf<String>()
+                    resolvedWindow.heartRate?.value?.let { parts += "pulse $it bpm" }
+                    resolvedWindow.spo2?.value?.let { parts += "SpO2 $it%" }
+                    resolvedWindow.steps?.let { parts += "steps $it" }
+                    val sourceText =
+                        resolvedSourceLabel?.let { " Источник: $it." }
+                            ?: preferredSourcePackageName?.let {
+                                " Источник сохранён как ${RuntimePrefs.healthConnectLastSourceLabel(context) ?: it}."
+                            }
+                            ?: " Источник записи в Health Connect не определён."
+
+                    val sampleIso = resolvedWindow.sampledAt?.let(::utcIso) ?: utcNowIso()
+                    val sample =
+                        mapOf(
+                            "sampledAtIso" to sampleIso,
+                            "source" to
+                                if (resolvedSourcePackageName.isNullOrBlank()) {
+                                    "health_connect"
+                                } else {
+                                    "health_connect:$resolvedSourcePackageName"
+                                },
+                            "heartRate" to resolvedWindow.heartRate?.value,
+                            "spo2" to resolvedWindow.spo2?.value,
+                            "batteryPct" to null,
+                            "steps" to resolvedWindow.steps,
+                            "activeCaloriesKcal" to null,
+                            "totalCaloriesKcal" to null,
+                            "sourcePackageName" to resolvedSourcePackageName,
+                            "sourceLabel" to resolvedSourceLabel,
+                        )
+
+                    RuntimePrefs.clearHealthConnectRateLimit(context)
+                    val payload =
+                        MetricsPayload(
+                            status = if (missingPermissions.isEmpty()) "ok" else "partial",
+                            message =
+                                "Health Connect обновил ${parts.joinToString(separator = " · ")}. Окно поиска: последние $windowHours ч.$sourceText",
+                            sampledAtIso = sampleIso,
+                            samples = listOf(sample),
+                            missingPermissions = missingPermissions,
+                            heartRate = resolvedWindow.heartRate?.value,
+                            spo2 = resolvedWindow.spo2?.value,
+                            steps = resolvedWindow.steps,
+                            activeCaloriesKcal = null,
+                            totalCaloriesKcal = null,
+                            sourcePackageName = resolvedSourcePackageName,
+                            sourceLabel = resolvedSourceLabel,
+                        )
+                    Log.i(
+                        logTag,
+                        "collectMetrics success window=${windowHours}h hr=${payload.heartRate} spo2=${payload.spo2} steps=${payload.steps} source=${payload.sourcePackageName}",
+                    )
+                    return payload
+                }
+
+                RuntimePrefs.clearHealthConnectRateLimit(context)
+                MetricsPayload(
+                    status =
+                        if (missingPermissions.isNotEmpty()) {
+                            "permissions_required"
+                        } else {
+                            "partial"
+                        },
+                    message =
+                        if (missingPermissions.isNotEmpty()) {
+                            "Health Connect найден, но нашему приложению пока не даны все нужные доступы к Heart Rate / Oxygen / Steps."
+                        } else {
+                            "Health Connect доступен, но за последние ${lookbackWindows.last()} ч свежих записей Heart Rate / Oxygen / Steps не найдено."
+                        },
+                    sampledAtIso = utcNowIso(),
+                    samples = emptyList(),
+                    missingPermissions = missingPermissions,
+                    heartRate = null,
+                    spo2 = null,
+                    steps = null,
+                    activeCaloriesKcal = null,
+                    totalCaloriesKcal = null,
+                    sourcePackageName = preferredSourcePackageName,
+                    sourceLabel = RuntimePrefs.healthConnectLastSourceLabel(context),
+                )
+            }
+        } catch (error: Throwable) {
+            if (isRateLimitError(error)) {
+                val retryAt = Instant.now().plus(Duration.ofMinutes(rateLimitBackoffMinutes))
+                RuntimePrefs.markHealthConnectRateLimited(context, utcIso(retryAt))
+                Log.w(
+                    logTag,
+                    "collectMetrics rate limited until=${utcIso(retryAt)} message=${error.message}",
+                )
+                MetricsPayload(
+                    status = "rate_limited",
+                    message =
+                        "Health Connect временно ограничил чтение. Следующая автоматическая попытка не раньше ${utcIso(retryAt)}. ${error.message ?: "Rate limit exceeded."}",
+                    sampledAtIso = utcNowIso(),
+                    samples = emptyList(),
+                    missingPermissions = cachedSnapshot.missingPermissions,
+                    heartRate = null,
+                    spo2 = null,
+                    steps = null,
+                    activeCaloriesKcal = null,
+                    totalCaloriesKcal = null,
+                    sourcePackageName = null,
+                    sourceLabel = null,
+                )
+            } else {
+                Log.e(logTag, "collectMetrics failed", error)
+                throw error
+            }
+        }
+    }
+
+    private suspend fun readWindowMetrics(
+        client: HealthConnectClient,
+        start: Instant,
+        end: Instant,
+        grantedPermissions: Set<String>,
+        preferredSourcePackageName: String?,
+    ): WindowMetrics {
+        val dataOriginFilter = dataOriginFilter(preferredSourcePackageName)
         val heartRate =
             if (HealthPermission.getReadPermission(HeartRateRecord::class) in grantedPermissions) {
-                readLatestHeartRate(client, vitalsStart, now)
+                readLatestHeartRate(
+                    client = client,
+                    start = start,
+                    end = end,
+                    dataOriginFilter = dataOriginFilter,
+                )
             } else {
                 null
             }
         val spo2 =
-            if (HealthPermission.getReadPermission(OxygenSaturationRecord::class) in grantedPermissions) {
-                readLatestSpo2(client, vitalsStart, now)
+            if (
+                HealthPermission.getReadPermission(OxygenSaturationRecord::class) in
+                    grantedPermissions
+            ) {
+                readLatestSpo2(
+                    client = client,
+                    start = start,
+                    end = end,
+                    dataOriginFilter = dataOriginFilter,
+                )
             } else {
                 null
             }
-
-        val (stepsValue, activeCaloriesValue, totalCaloriesValue) =
-            readAggregates(
+        val steps =
+            readStepsAggregate(
                 client = client,
-                start = activityStart,
-                end = now,
+                start = start,
+                end = end,
                 grantedPermissions = grantedPermissions,
+                dataOriginFilter = dataOriginFilter,
             )
-
         val stepsOrigin =
-            if (HealthPermission.getReadPermission(StepsRecord::class) in grantedPermissions) {
-                readLatestStepsOrigin(client, activityStart, now)
-            } else {
-                null
-            }
-        val activeCaloriesOrigin =
             if (
-                HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in
-                    grantedPermissions
+                steps != null &&
+                    HealthPermission.getReadPermission(StepsRecord::class) in grantedPermissions &&
+                    preferredSourcePackageName.isNullOrBlank()
             ) {
-                readLatestCaloriesOrigin<ActiveCaloriesBurnedRecord>(
+                readLatestStepsOrigin(
                     client = client,
-                    recordType = ActiveCaloriesBurnedRecord::class,
-                    start = activityStart,
-                    end = now,
+                    start = start,
+                    end = end,
+                    dataOriginFilter = dataOriginFilter,
                 )
             } else {
                 null
             }
-        val totalCaloriesOrigin =
-            if (
-                HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in
-                    grantedPermissions
-            ) {
-                readLatestCaloriesOrigin<TotalCaloriesBurnedRecord>(
-                    client = client,
-                    recordType = TotalCaloriesBurnedRecord::class,
-                    start = activityStart,
-                    end = now,
-                )
-            } else {
-                null
-            }
-
-        val latestOrigin =
-            listOfNotNull(
-                heartRate?.sourcePackageName?.let { LatestMetricValue(heartRate.time, Unit, it) },
-                spo2?.sourcePackageName?.let { LatestMetricValue(spo2.time, Unit, it) },
-                stepsOrigin?.sourcePackageName?.let { LatestMetricValue(stepsOrigin.time, Unit, it) },
-                activeCaloriesOrigin?.sourcePackageName?.let {
-                    LatestMetricValue(
-                        activeCaloriesOrigin.time,
-                        Unit,
-                        it,
-                    )
-                },
-                totalCaloriesOrigin?.sourcePackageName?.let {
-                    LatestMetricValue(
-                        totalCaloriesOrigin.time,
-                        Unit,
-                        it,
-                    )
-                },
-            ).maxByOrNull { item -> item.time }
-
-        val latestSourcePackageName = latestOrigin?.sourcePackageName
-        val latestSourceLabel =
-            latestSourcePackageName?.let { sourceLabel(context, it) }
-
-        val sampledAt =
-            listOfNotNull(
-                heartRate?.time,
-                spo2?.time,
-                stepsOrigin?.time,
-                activeCaloriesOrigin?.time,
-                totalCaloriesOrigin?.time,
-            ).maxOrNull()
-
-        val hasAnyMetric =
-            heartRate?.value != null ||
-                spo2?.value != null ||
-                stepsValue != null ||
-                activeCaloriesValue != null ||
-                totalCaloriesValue != null
-
-        if (!hasAnyMetric) {
-            return MetricsPayload(
-                status =
-                    if (missingPermissions.isNotEmpty()) {
-                        "permissions_required"
-                    } else {
-                        "partial"
-                    },
-                message =
-                    if (missingPermissions.isNotEmpty()) {
-                        "Health Connect найден, но нашему приложению пока не даны все нужные доступы к Heart Rate / Oxygen / Steps / Calories."
-                    } else {
-                        "Health Connect доступен, но свежих записей Heart Rate / Oxygen / Steps / Calories не найдено."
-                    },
-                sampledAtIso = utcNowIso(),
-                samples = emptyList(),
-                missingPermissions = missingPermissions,
-                heartRate = null,
-                spo2 = null,
-                steps = null,
-                activeCaloriesKcal = null,
-                totalCaloriesKcal = null,
-                sourcePackageName = latestSourcePackageName,
-                sourceLabel = latestSourceLabel,
-            )
-        }
-
-        val parts = mutableListOf<String>()
-        heartRate?.value?.let { parts += "pulse $it bpm" }
-        spo2?.value?.let { parts += "SpO2 $it%" }
-        stepsValue?.let { parts += "steps $it" }
-        totalCaloriesValue?.let { parts += "total $it kcal" }
-        if (totalCaloriesValue == null) {
-            activeCaloriesValue?.let { parts += "active $it kcal" }
-        }
-        val sourceText =
-            latestSourceLabel?.let { " Источник: $it." }
-                ?: " Источник записи в Health Connect не определён."
-
-        val sampleIso = sampledAt?.let(::utcIso) ?: utcNowIso()
-        val sample =
-            mapOf(
-                "sampledAtIso" to sampleIso,
-                "source" to
-                    if (latestSourcePackageName.isNullOrBlank()) {
-                        "health_connect"
-                    } else {
-                        "health_connect:$latestSourcePackageName"
-                    },
-                "heartRate" to heartRate?.value,
-                "spo2" to spo2?.value,
-                "batteryPct" to null,
-                "steps" to stepsValue,
-                "activeCaloriesKcal" to activeCaloriesValue,
-                "totalCaloriesKcal" to totalCaloriesValue,
-                "sourcePackageName" to latestSourcePackageName,
-                "sourceLabel" to latestSourceLabel,
-            )
-
-        return MetricsPayload(
-            status = if (missingPermissions.isEmpty()) "ok" else "partial",
-            message = "Health Connect обновил ${parts.joinToString(separator = " · ")}.$sourceText",
-            sampledAtIso = sampleIso,
-            samples = listOf(sample),
-            missingPermissions = missingPermissions,
-            heartRate = heartRate?.value,
-            spo2 = spo2?.value,
-            steps = stepsValue,
-            activeCaloriesKcal = activeCaloriesValue,
-            totalCaloriesKcal = totalCaloriesValue,
-            sourcePackageName = latestSourcePackageName,
-            sourceLabel = latestSourceLabel,
+        return WindowMetrics(
+            windowHours = max(1L, Duration.between(start, end).toHours()),
+            heartRate = heartRate,
+            spo2 = spo2,
+            steps = steps,
+            stepsOrigin = stepsOrigin,
+            preferredSourcePackageName = preferredSourcePackageName,
         )
     }
 
@@ -461,192 +566,96 @@ object HealthConnectBridge {
         client: HealthConnectClient,
         start: Instant,
         end: Instant,
+        dataOriginFilter: Set<DataOrigin>,
     ): LatestMetricValue<Int>? {
-        var pageToken: String? = null
-        var latest: LatestMetricValue<Int>? = null
-        do {
-            val response =
-                client.readRecords(
-                    ReadRecordsRequest(
-                        recordType = HeartRateRecord::class,
-                        timeRangeFilter = TimeRangeFilter.between(start, end),
-                        pageToken = pageToken,
-                        pageSize = 200,
-                    ),
-                )
-            for (record in response.records) {
-                for (sample in record.samples) {
-                    val next =
-                        LatestMetricValue(
-                            time = sample.time,
-                            value = sample.beatsPerMinute.toInt(),
-                            sourcePackageName = record.metadata.dataOrigin.packageName,
-                        )
-                    if (latest == null || next.time.isAfter(latest.time)) {
-                        latest = next
-                    }
-                }
-            }
-            pageToken = response.pageToken
-        } while (pageToken != null)
-        return latest
+        val response =
+            client.readRecords(
+                ReadRecordsRequest(
+                    recordType = HeartRateRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(start, end),
+                    dataOriginFilter = dataOriginFilter,
+                    ascendingOrder = false,
+                    pageSize = 1,
+                ),
+            )
+        val record = response.records.firstOrNull() ?: return null
+        val latestSample = record.samples.maxByOrNull { sample -> sample.time } ?: return null
+        return LatestMetricValue(
+            time = latestSample.time,
+            value = latestSample.beatsPerMinute.toInt(),
+            sourcePackageName = record.metadata.dataOrigin.packageName,
+        )
     }
 
     private suspend fun readLatestSpo2(
         client: HealthConnectClient,
         start: Instant,
         end: Instant,
+        dataOriginFilter: Set<DataOrigin>,
     ): LatestMetricValue<Int>? {
-        var pageToken: String? = null
-        var latest: LatestMetricValue<Int>? = null
-        do {
-            val response =
-                client.readRecords(
-                    ReadRecordsRequest(
-                        recordType = OxygenSaturationRecord::class,
-                        timeRangeFilter = TimeRangeFilter.between(start, end),
-                        pageToken = pageToken,
-                        pageSize = 200,
-                    ),
-                )
-            for (record in response.records) {
-                val next =
-                    LatestMetricValue(
-                        time = record.time,
-                        value = record.percentage.value.roundToInt(),
-                        sourcePackageName = record.metadata.dataOrigin.packageName,
-                    )
-                if (latest == null || next.time.isAfter(latest.time)) {
-                    latest = next
-                }
-            }
-            pageToken = response.pageToken
-        } while (pageToken != null)
-        return latest
+        val response =
+            client.readRecords(
+                ReadRecordsRequest(
+                    recordType = OxygenSaturationRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(start, end),
+                    dataOriginFilter = dataOriginFilter,
+                    ascendingOrder = false,
+                    pageSize = 1,
+                ),
+            )
+        val record = response.records.firstOrNull() ?: return null
+        return LatestMetricValue(
+            time = record.time,
+            value = record.percentage.value.roundToInt(),
+            sourcePackageName = record.metadata.dataOrigin.packageName,
+        )
     }
 
     private suspend fun readLatestStepsOrigin(
         client: HealthConnectClient,
         start: Instant,
         end: Instant,
+        dataOriginFilter: Set<DataOrigin>,
     ): LatestMetricValue<Unit>? {
-        var pageToken: String? = null
-        var latest: LatestMetricValue<Unit>? = null
-        do {
-            val response =
-                client.readRecords(
-                    ReadRecordsRequest(
-                        recordType = StepsRecord::class,
-                        timeRangeFilter = TimeRangeFilter.between(start, end),
-                        pageToken = pageToken,
-                        pageSize = 200,
-                    ),
-                )
-            for (record in response.records) {
-                val next =
-                    LatestMetricValue(
-                        time = record.endTime,
-                        value = Unit,
-                        sourcePackageName = record.metadata.dataOrigin.packageName,
-                    )
-                if (latest == null || next.time.isAfter(latest.time)) {
-                    latest = next
-                }
-            }
-            pageToken = response.pageToken
-        } while (pageToken != null)
-        return latest
+        val response =
+            client.readRecords(
+                ReadRecordsRequest(
+                    recordType = StepsRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(start, end),
+                    dataOriginFilter = dataOriginFilter,
+                    ascendingOrder = false,
+                    pageSize = 1,
+                ),
+            )
+        val record = response.records.firstOrNull() ?: return null
+        return LatestMetricValue(
+            time = record.endTime,
+            value = Unit,
+            sourcePackageName = record.metadata.dataOrigin.packageName,
+        )
     }
 
-    private suspend fun <T : Record> readLatestCaloriesOrigin(
-        client: HealthConnectClient,
-        recordType: KClass<T>,
-        start: Instant,
-        end: Instant,
-    ): LatestMetricValue<Unit>? {
-        var pageToken: String? = null
-        var latest: LatestMetricValue<Unit>? = null
-        do {
-            val response =
-                client.readRecords(
-                    ReadRecordsRequest(
-                        recordType = recordType,
-                        timeRangeFilter = TimeRangeFilter.between(start, end),
-                        pageToken = pageToken,
-                        pageSize = 200,
-                    ),
-                )
-            for (record in response.records) {
-                val endTime =
-                    when (record) {
-                        is ActiveCaloriesBurnedRecord -> record.endTime
-                        is TotalCaloriesBurnedRecord -> record.endTime
-                        else -> null
-                    } ?: continue
-                val sourcePackageName =
-                    when (record) {
-                        is ActiveCaloriesBurnedRecord -> record.metadata.dataOrigin.packageName
-                        is TotalCaloriesBurnedRecord -> record.metadata.dataOrigin.packageName
-                        else -> null
-                    }
-                val next =
-                    LatestMetricValue(
-                        time = endTime,
-                        value = Unit,
-                        sourcePackageName = sourcePackageName,
-                    )
-                if (latest == null || next.time.isAfter(latest.time)) {
-                    latest = next
-                }
-            }
-            pageToken = response.pageToken
-        } while (pageToken != null)
-        return latest
-    }
-
-    private suspend fun readAggregates(
+    private suspend fun readStepsAggregate(
         client: HealthConnectClient,
         start: Instant,
         end: Instant,
         grantedPermissions: Set<String>,
-    ): Triple<Int?, Int?, Int?> {
-        val metrics = linkedSetOf<Any>()
-        if (HealthPermission.getReadPermission(StepsRecord::class) in grantedPermissions) {
-            metrics += StepsRecord.COUNT_TOTAL
-        }
-        if (
-            HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in
-                grantedPermissions
-        ) {
-            metrics += ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL
-        }
-        if (
-            HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in
-                grantedPermissions
-        ) {
-            metrics += TotalCaloriesBurnedRecord.ENERGY_TOTAL
-        }
-        if (metrics.isEmpty()) {
-            return Triple(null, null, null)
+        dataOriginFilter: Set<DataOrigin>,
+    ): Int? {
+        if (HealthPermission.getReadPermission(StepsRecord::class) !in grantedPermissions) {
+            return null
         }
 
+        val metrics = linkedSetOf<AggregateMetric<*>>(StepsRecord.COUNT_TOTAL)
         val response =
             client.aggregate(
                 AggregateRequest(
-                    metrics = metrics as Set<Nothing>,
+                    metrics = metrics,
                     timeRangeFilter = TimeRangeFilter.between(start, end),
+                    dataOriginFilter = dataOriginFilter,
                 ),
             )
-        val steps = (response[StepsRecord.COUNT_TOTAL] as? Long)?.toInt()
-        val activeCalories =
-            response[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]
-                ?.inKilocalories
-                ?.roundToInt()
-        val totalCalories =
-            response[TotalCaloriesBurnedRecord.ENERGY_TOTAL]
-                ?.inKilocalories
-                ?.roundToInt()
-        return Triple(steps, activeCalories, totalCalories)
+        return (response[StepsRecord.COUNT_TOTAL] as? Long)?.toInt()
     }
 
     private fun sourceLabel(
@@ -702,6 +711,49 @@ object HealthConnectBridge {
 
     private fun healthConnectSettingsAction(): String =
         "androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"
+
+    private fun buildLookbackWindows(
+        maxLookbackHours: Long,
+        expandLookback: Boolean,
+    ): List<Long> {
+        val normalizedMax = max(3, maxLookbackHours.toInt()).toLong()
+        if (!expandLookback) {
+            return listOf(minOf(3L, normalizedMax))
+        }
+        val windows = linkedSetOf<Long>()
+        for (candidate in listOf(3L, 6L, 12L, 24L)) {
+            if (candidate <= normalizedMax) {
+                windows += candidate
+            }
+        }
+        if (windows.isEmpty() || windows.last() != normalizedMax) {
+            windows += normalizedMax
+        }
+        return windows.toList()
+    }
+
+    private fun dataOriginFilter(sourcePackageName: String?): Set<DataOrigin> =
+        sourcePackageName
+            ?.takeIf { it.isNotBlank() }
+            ?.let { setOf(DataOrigin(it)) }
+            ?: emptySet()
+
+    private fun parseIsoInstant(value: String?): Instant? =
+        value?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { Instant.parse(raw) }.getOrNull()
+        }
+
+    private fun isRateLimitError(error: Throwable): Boolean {
+        val normalized = buildString {
+            append(error::class.java.name)
+            append(' ')
+            append(error.message ?: "")
+        }.lowercase()
+        return normalized.contains("rate limited") ||
+            normalized.contains("rate_limit") ||
+            normalized.contains("quota has been exceeded") ||
+            normalized.contains("error_rate_limit_exceeded")
+    }
 
     private fun utcIso(instant: Instant): String = instant.toString()
 

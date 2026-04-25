@@ -4,6 +4,7 @@ import '../models/app_permission.dart';
 import '../models/device_debug.dart';
 import '../models/flash_message.dart';
 import '../models/platform_bridge_models.dart';
+import '../runtime/runtime_log.dart';
 import '../services/device_lab_service.dart';
 import '../services/local_cache_service.dart';
 import '../services/location_capture_service.dart';
@@ -194,7 +195,7 @@ class _PermissionsLayerRuntime {
         status: AppPermissionStatus.granted,
         statusLabel: 'дано',
         statusNote: permissionId == 'android.health_connect'
-            ? 'Read-доступы к Health Connect уже выданы: ${healthConnectMissingLabels.isEmpty ? 'heart rate / SpO2 / steps / calories' : healthConnectMissingLabels}.'
+            ? 'Read-доступы к Health Connect уже выданы: ${healthConnectMissingLabels.isEmpty ? 'heart rate / SpO2 / steps' : healthConnectMissingLabels}.'
             : 'Доступ уже выдан и сейчас учитывается в runtime.',
         actionLabel: permissionId == 'android.health_connect'
             ? (_platformRuntime.healthConnectManageAccessAvailable
@@ -377,7 +378,7 @@ class _PermissionsLayerRuntime {
     context.writePlatformRuntime(runtime);
     context.writeLocationAccess(locationAccess);
 
-      final nextPermissionGrants = <String, bool>{
+    final nextPermissionGrants = <String, bool>{
       ...context.deviceLab.defaultPermissionGrants,
       ...context.readPermissionGrants(),
       'android.bluetooth': runtime.bluetoothPermissionGranted,
@@ -390,6 +391,10 @@ class _PermissionsLayerRuntime {
     };
 
     context.writePermissionGrants(nextPermissionGrants);
+    runtimeLog(
+      'perm',
+      'Permission refresh: notifications=${runtime.notificationPermissionGranted}, bluetooth=${runtime.bluetoothPermissionGranted}, location=${locationAccess.permissionGranted}, backgroundLocation=${locationAccess.backgroundGranted}, healthConnect=${runtime.healthConnectPermissionsGranted}.',
+    );
 
     if (notify) {
       context.notify();
@@ -423,6 +428,10 @@ class _PermissionsLayerRuntime {
 
       if (alreadyGranted) {
         await refreshSystemPermissionState(notify: false);
+        runtimeLog(
+          'perm',
+          'Skipped location request for $permissionId because it is already granted.',
+        );
         context.commit('Состояние геолокации проверено.');
         context.restartGpsPolicyLoop();
         return;
@@ -473,6 +482,10 @@ class _PermissionsLayerRuntime {
           ),
         );
       } else {
+        runtimeLog(
+          'perm',
+          'Skipped runtime request for $permissionId because it is already granted. Refreshing snapshot only.',
+        );
         context.writePlatformRuntime(
           await context.platformBridgeService.inspectRuntime(
             resolveHealthConnectPermissions: resolveHealthConnectPermissions,
@@ -577,8 +590,9 @@ class _PermissionsLayerRuntime {
 
   List<String> _permissionIdsForPermissionController() {
     final flowIds = requiredPermissionIdsForCurrentFlow();
-    final platformPrefix =
-        context.readCurrentPlatform() == DebugPlatform.ios ? 'ios.' : 'android.';
+    final platformPrefix = context.readCurrentPlatform() == DebugPlatform.ios
+        ? 'ios.'
+        : 'android.';
     final platformIds = context.deviceLab.permissions
         .where((item) => item.id.startsWith(platformPrefix))
         .map((item) => item.id)

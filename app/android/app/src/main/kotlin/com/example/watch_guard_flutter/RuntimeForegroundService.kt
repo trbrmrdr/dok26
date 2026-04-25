@@ -145,6 +145,9 @@ class RuntimeForegroundService : Service() {
             context: Context,
             reason: String,
         ) {
+            // Mark the service as live before the async start returns so UI
+            // does not launch a duplicate foreground Health Connect sync.
+            RuntimePrefs.markRuntimeServiceStarted(context, reason)
             val intent = Intent(context, RuntimeForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_REASON, reason)
@@ -322,6 +325,8 @@ class RuntimeForegroundService : Service() {
             "collectSystemHealthMetrics" -> {
                 startSystemMetricsRequest(
                     timeoutMs = (call.argument<Int>("timeoutMs") ?: 6_000).toLong(),
+                    maxLookbackHours = (call.argument<Int>("maxLookbackHours") ?: 3).toLong(),
+                    expandLookback = call.argument<Boolean>("expandLookback") == true,
                     result = result,
                 )
             }
@@ -401,6 +406,8 @@ class RuntimeForegroundService : Service() {
 
     private fun startSystemMetricsRequest(
         timeoutMs: Long,
+        maxLookbackHours: Long,
+        expandLookback: Boolean,
         result: MethodChannel.Result,
     ) {
         if (activeSystemMetricsResult != null) {
@@ -411,11 +418,18 @@ class RuntimeForegroundService : Service() {
             )
             return
         }
-        beginSystemMetricsCollection(timeoutMs, result)
+        beginSystemMetricsCollection(
+            timeoutMs = timeoutMs,
+            maxLookbackHours = maxLookbackHours,
+            expandLookback = expandLookback,
+            result = result,
+        )
     }
 
     private fun beginSystemMetricsCollection(
         timeoutMs: Long,
+        maxLookbackHours: Long,
+        expandLookback: Boolean,
         result: MethodChannel.Result,
     ) {
         activeSystemMetricsResult = result
@@ -423,7 +437,11 @@ class RuntimeForegroundService : Service() {
             val response =
                 runCatching {
                     runBlocking {
-                        HealthConnectBridge.collectMetrics(this@RuntimeForegroundService)
+                        HealthConnectBridge.collectMetrics(
+                            context = this@RuntimeForegroundService,
+                            maxLookbackHours = maxLookbackHours,
+                            expandLookback = expandLookback,
+                        )
                     }.toChannelMap()
                 }.getOrElse { error ->
                     metricsResponse(
@@ -1034,6 +1052,8 @@ class RuntimeForegroundService : Service() {
                 healthConnectStatus.permissionsGranted,
             "healthConnectProviderUpdateRequired" to
                 healthConnectStatus.providerUpdateRequired,
+            "healthConnectRateLimitUntilIso" to
+                RuntimePrefs.healthConnectRateLimitUntilIso(this),
             "missingHealthConnectPermissions" to
                 healthConnectStatus.missingPermissions,
             "healthConnectAvailable" to healthConnectStatus.available,

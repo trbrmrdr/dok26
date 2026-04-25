@@ -78,7 +78,7 @@ class DeviceLabService {
           title: 'Health Connect',
           required: true,
           summary:
-              'Нужен для Android L1-пути: чтения heart rate, SpO2, steps и calories из системного health layer, куда синхронизируются Mi Fitness и другие companion app.',
+              'Нужен для Android L1-пути: чтения heart rate, SpO2 и steps из системного health layer, куда синхронизируются Mi Fitness и другие companion app.',
           missingText:
               'Не дано: Android health-layer не сможет читать данные из Health Connect.',
         ),

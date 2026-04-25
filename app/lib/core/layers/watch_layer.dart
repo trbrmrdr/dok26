@@ -10,6 +10,7 @@ import '../services/device_lab_service.dart';
 import '../services/device_scan_service.dart';
 import '../services/platform_bridge_service.dart';
 import '../runtime/runtime_data_core.dart';
+import '../runtime/runtime_log.dart';
 import '../sync/connector_adapter.dart';
 import 'notifications_layer.dart';
 import 'storage_layer.dart';
@@ -59,15 +60,13 @@ class WatchLayerContext {
   final void Function(
     DeviceBinding binding, {
     bool shouldNotify,
-  })
-  applyConnectedDevice;
+  }) applyConnectedDevice;
   final Future<void> Function(
     DeviceBinding binding, {
     required String syncState,
     required String statusText,
     String? sourceAdapterId,
-  })
-  persistDeviceStateRecord;
+  }) persistDeviceStateRecord;
   final Future<void> Function() refreshLocalDatabaseState;
   final NotificationsLayerContext notificationsContext;
   final void Function(String message, {FlashTone tone}) commit;
@@ -77,8 +76,7 @@ class WatchLayerContext {
     required bool syncing,
     required double progress,
     required String status,
-  })
-  setWardSyncState;
+  }) setWardSyncState;
 }
 
 class WatchLayer {
@@ -90,16 +88,19 @@ class WatchLayer {
   static Future<void> addScannedDevice(
     WatchLayerContext context,
     DiscoveredDevice device,
-  ) => _WatchLayerRuntime(context).addScannedDevice(device);
+  ) =>
+      _WatchLayerRuntime(context).addScannedDevice(device);
 
   static Future<DevicePairResult> pairDiscoveredDevice(
     WatchLayerContext context,
     DiscoveredDevice device,
-  ) => _WatchLayerRuntime(context).pairDiscoveredDevice(device);
+  ) =>
+      _WatchLayerRuntime(context).pairDiscoveredDevice(device);
 
   static Future<void> refreshActiveDeviceRuntimeState(
     WatchLayerContext context,
-  ) => _WatchLayerRuntime(context).refreshActiveDeviceRuntimeState();
+  ) =>
+      _WatchLayerRuntime(context).refreshActiveDeviceRuntimeState();
 
   static Future<void> pairActiveDevice(WatchLayerContext context) =>
       _WatchLayerRuntime(context).pairActiveDevice();
@@ -135,7 +136,8 @@ class _WatchLayerRuntime {
 
     final watch = context.deviceLab.debugTestWatchForPlatform(_currentPlatform);
     final nowIso = DateTime.now().toUtc().toIso8601String();
-    final recommendedAdapter = ConnectorRegistry.byId(watch.recommendedAdapterId);
+    final recommendedAdapter =
+        ConnectorRegistry.byId(watch.recommendedAdapterId);
     final binding = DeviceBinding(
       deviceId: 'test-${DateTime.now().millisecondsSinceEpoch}',
       adapterId: watch.recommendedAdapterId,
@@ -200,7 +202,8 @@ class _WatchLayerRuntime {
   }
 
   Future<DevicePairResult> pairDiscoveredDevice(DiscoveredDevice device) async {
-    final result = await context.deviceScanService.pairBleDevice(device.address);
+    final result =
+        await context.deviceScanService.pairBleDevice(device.address);
     final pairedDevice = result.device ?? device;
     if (result.isSuccess) {
       await addScannedDevice(pairedDevice);
@@ -392,6 +395,15 @@ class _WatchLayerRuntime {
 
     final currentBinding = _activeDevice;
     if (currentBinding == null) {
+      if (_currentPlatform == DebugPlatform.android &&
+          context.readHealthConnectAvailable()) {
+        runtimeLog(
+          'watch',
+          'No active BLE device. Switching refresh flow to system-only Health Connect path.',
+        );
+        await _refreshSelectedWardFromAndroidHealthOnly();
+        return;
+      }
       context.commit(
         'Сначала добавьте и активируйте устройство.',
         tone: FlashTone.danger,
@@ -458,7 +470,10 @@ class _WatchLayerRuntime {
       syncAge: payload.sampleAge,
       locationAge: payload.locationAge,
       note: payload.note,
-      pulseHistory: <int>[..._selectedWard.pulseHistory.skip(1), payload.lastPulse],
+      pulseHistory: <int>[
+        ..._selectedWard.pulseHistory.skip(1),
+        payload.lastPulse
+      ],
     );
     final nextBinding = currentBinding.copyWith(
       batteryPct: nextWard.batteryPct,
@@ -525,7 +540,11 @@ class _WatchLayerRuntime {
       progress: 0.12,
       status: 'Запускаем Android watch collectors...',
     );
-    final l1Result = await context.deviceScanService.collectSystemHealthMetrics();
+    final l1Result =
+        await context.deviceScanService.collectSystemHealthMetrics(
+          maxLookbackHours: 24,
+          expandLookback: true,
+        );
     final l2Result = await context.deviceScanService.collectBleMetrics(
       currentBinding.deviceId,
     );
@@ -562,8 +581,8 @@ class _WatchLayerRuntime {
       sourceAdapterId: totalRowCount > 0
           ? 'android_collectors'
           : (l2Result.hasAnyMetrics
-                ? 'android_ble_metrics'
-                : 'android_health_layer'),
+              ? 'android_ble_metrics'
+              : 'android_health_layer'),
       statusText: combinedMessage,
     );
 
@@ -586,14 +605,12 @@ class _WatchLayerRuntime {
     final nextWard = _selectedWard.copyWith(
       id: _currentWardStorageId,
       online: true,
-      lastPulse:
-          latestVital != null && latestVital.pulse > 0
-              ? latestVital.pulse
-              : _selectedWard.lastPulse,
-      spo2:
-          latestVital != null && latestVital.spo2 > 0
-              ? latestVital.spo2
-              : _selectedWard.spo2,
+      lastPulse: latestVital != null && latestVital.pulse > 0
+          ? latestVital.pulse
+          : _selectedWard.lastPulse,
+      spo2: latestVital != null && latestVital.spo2 > 0
+          ? latestVital.spo2
+          : _selectedWard.spo2,
       batteryPct: l2Result.batteryPct ?? currentBinding.batteryPct,
       syncAge: totalRowCount > 0 ? 'только что' : 'частичный sync',
       locationAge: _selectedWard.locationAge,
@@ -625,6 +642,76 @@ class _WatchLayerRuntime {
           ? 'Данные часов обновлены. Сохранено $totalRowCount новых sample-записей.'
           : combinedMessage,
       tone: totalRowCount > 0 ? FlashTone.success : FlashTone.info,
+    );
+  }
+
+  Future<void> _refreshSelectedWardFromAndroidHealthOnly() async {
+    context.setWardSyncState(
+      syncing: true,
+      progress: 0.12,
+      status: 'Запускаем системный Health Connect collector...',
+    );
+
+    final result = await context.deviceScanService.collectSystemHealthMetrics(
+      maxLookbackHours: 24,
+      expandLookback: true,
+    );
+    runtimeLog(
+      'watch',
+      'System-only Health Connect sync finished with status=${result.status.name}, sampledAt=${result.sampledAtIso}, message=${result.message}',
+    );
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final rowCount = await RuntimeDataCore.persistMetricSeries(
+          MetricPersistenceOptions(
+            storageContext: context.storageContext,
+            wardId: _currentWardStorageId,
+            deviceId: RuntimeDataCore.systemHealthVirtualDeviceId,
+            result: result,
+            sourceAdapterId: 'android_health_layer',
+            idPrefix: 'system-only-metric',
+            nowIso: nowIso,
+            initialPulse: _selectedWard.lastPulse,
+            initialSpo2: _selectedWard.spo2,
+            initialBattery: 0,
+          ),
+        ) +
+        await RuntimeDataCore.persistSupplementalMetrics(
+          storageContext: context.storageContext,
+          wardId: _currentWardStorageId,
+          deviceId: RuntimeDataCore.systemHealthVirtualDeviceId,
+          sourceAdapterId: 'android_health_layer',
+          result: result,
+          idPrefix: 'system-only-metric',
+          nowIso: nowIso,
+        );
+
+    await context.persistDeviceStateRecord(
+      _systemHealthBinding(
+        sampledAtIso: result.sampledAtIso,
+        statusText: result.message,
+      ),
+      syncState: rowCount > 0
+          ? 'system_health_saved'
+          : result.status == DeviceMetricsStatus.rateLimited
+              ? 'system_health_rate_limited'
+              : result.isSuccess
+                  ? 'system_health_empty'
+                  : 'system_health_failed',
+      sourceAdapterId: 'android_health_layer',
+      statusText: result.message,
+    );
+    await context.refreshLocalDatabaseState();
+
+    context.setWardSyncState(
+      syncing: false,
+      progress: rowCount > 0 ? 1 : 0,
+      status: result.message,
+    );
+    context.commit(
+      rowCount > 0
+          ? 'Health Connect обновлён. Сохранено $rowCount новых sample-записей.'
+          : result.message,
+      tone: rowCount > 0 ? FlashTone.success : FlashTone.info,
     );
   }
 
@@ -691,16 +778,18 @@ class _WatchLayerRuntime {
     DeviceMetricsResult l1Result,
     DeviceMetricsResult l2Result,
   ) {
-    final hasL1Metrics = l1Result.samples.any((sample) => sample.hasAnyMetric) ||
-        l1Result.heartRate != null ||
-        l1Result.spo2 != null ||
-        l1Result.steps != null ||
-        l1Result.activeCaloriesKcal != null ||
-        l1Result.totalCaloriesKcal != null;
-    final hasL2Metrics = l2Result.samples.any((sample) => sample.hasAnyMetric) ||
-        l2Result.heartRate != null ||
-        l2Result.spo2 != null ||
-        l2Result.batteryPct != null;
+    final hasL1Metrics =
+        l1Result.samples.any((sample) => sample.hasAnyMetric) ||
+            l1Result.heartRate != null ||
+            l1Result.spo2 != null ||
+            l1Result.steps != null ||
+            l1Result.activeCaloriesKcal != null ||
+            l1Result.totalCaloriesKcal != null;
+    final hasL2Metrics =
+        l2Result.samples.any((sample) => sample.hasAnyMetric) ||
+            l2Result.heartRate != null ||
+            l2Result.spo2 != null ||
+            l2Result.batteryPct != null;
     if (hasL1Metrics || hasL2Metrics) {
       return RuntimeDataCore.combinedCollectorMessage(l1Result, l2Result);
     }
@@ -717,7 +806,7 @@ class _WatchLayerRuntime {
       if (!context.readHealthConnectAvailable()) {
         return 'Mi Fit / Mi Fitness показал sync, но Health Connect на этом Android не найден. Для Xiaomi/Redmi без Health Connect данные будут собираться плохо или не придут в приложение.';
       }
-      return 'Mi Fit / Mi Fitness показал sync, но Health Connect ещё не дал нашему приложению пригодных записей. Проверь доступ к Heart Rate, Oxygen, Steps и Calories для Watch Guard.';
+      return 'Mi Fit / Mi Fitness показал sync, но Health Connect ещё не дал нашему приложению пригодных записей. Проверь доступ к Heart Rate, Oxygen и Steps для Watch Guard.';
     }
 
     final l1Message = l1Result.message.trim();
@@ -784,5 +873,30 @@ class _WatchLayerRuntime {
       ConnectorLayer.vendorSdk => 'L2 · Vendor SDK',
       ConnectorLayer.internalCompanion => 'L3 · Internal companion',
     };
+  }
+
+  DeviceBinding _systemHealthBinding({
+    required String? sampledAtIso,
+    required String statusText,
+  }) {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final watchModel = _prefsState.controlForm.watchModel.trim();
+    return DeviceBinding(
+      deviceId: RuntimeDataCore.systemHealthVirtualDeviceId,
+      adapterId: 'health_layer',
+      adapterLabel: 'Health Layer',
+      layerLabel: 'L1 · Health layer',
+      watchModel: watchModel.isEmpty ? 'Health Connect' : watchModel,
+      firmwareVersion: 'health-connect',
+      isConnected: true,
+      batteryPct: 0,
+      statusText: statusText,
+      platform: 'android',
+      companionApp: '',
+      bluetoothName: '',
+      addedAtIso: nowIso,
+      lastSyncAtIso: sampledAtIso?.isNotEmpty == true ? sampledAtIso : nowIso,
+      isTestDevice: false,
+    );
   }
 }

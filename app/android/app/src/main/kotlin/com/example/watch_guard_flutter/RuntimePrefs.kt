@@ -45,6 +45,14 @@ object RuntimePrefs {
         "flutter.watch_guard.health_connect_provider_update_required"
     private const val KEY_HEALTH_CONNECT_MISSING_PERMISSIONS =
         "flutter.watch_guard.health_connect_missing_permissions"
+    private const val KEY_HEALTH_CONNECT_RATE_LIMIT_UNTIL_ISO =
+        "flutter.watch_guard.health_connect_rate_limit_until_iso"
+    private const val KEY_HEALTH_CONNECT_LAST_READ_AT_ISO =
+        "flutter.watch_guard.health_connect_last_read_at_iso"
+    private const val KEY_HEALTH_CONNECT_LAST_SOURCE_PACKAGE_NAME =
+        "flutter.watch_guard.health_connect_last_source_package_name"
+    private const val KEY_HEALTH_CONNECT_LAST_SOURCE_LABEL =
+        "flutter.watch_guard.health_connect_last_source_label"
     private const val LEGACY_LIST_PREFIX = "This is the prefix for a list."
 
     fun markBootRecoveryPending(context: Context) {
@@ -149,6 +157,51 @@ object RuntimePrefs {
                 prefs.getBoolean(KEY_HEALTH_CONNECT_PROVIDER_UPDATE_REQUIRED, false),
             missingPermissions = missingPermissions,
         )
+    }
+
+    fun healthConnectRateLimitUntilIso(context: Context): String? =
+        prefs(context).getString(KEY_HEALTH_CONNECT_RATE_LIMIT_UNTIL_ISO, null)
+
+    fun markHealthConnectReadAttempt(context: Context) {
+        prefs(context).edit()
+            .putString(KEY_HEALTH_CONNECT_LAST_READ_AT_ISO, utcNowIso())
+            .commit()
+    }
+
+    fun markHealthConnectRateLimited(
+        context: Context,
+        blockedUntilIso: String,
+    ) {
+        prefs(context).edit()
+            .putString(KEY_HEALTH_CONNECT_LAST_READ_AT_ISO, utcNowIso())
+            .putString(KEY_HEALTH_CONNECT_RATE_LIMIT_UNTIL_ISO, blockedUntilIso)
+            .commit()
+    }
+
+    fun clearHealthConnectRateLimit(context: Context) {
+        prefs(context).edit()
+            .putString(KEY_HEALTH_CONNECT_LAST_READ_AT_ISO, utcNowIso())
+            .remove(KEY_HEALTH_CONNECT_RATE_LIMIT_UNTIL_ISO)
+            .commit()
+    }
+
+    fun healthConnectLastSourcePackageName(context: Context): String? =
+        prefs(context).getString(KEY_HEALTH_CONNECT_LAST_SOURCE_PACKAGE_NAME, null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun healthConnectLastSourceLabel(context: Context): String? =
+        prefs(context).getString(KEY_HEALTH_CONNECT_LAST_SOURCE_LABEL, null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun storeHealthConnectLastSource(
+        context: Context,
+        packageName: String,
+        label: String?,
+    ) {
+        prefs(context).edit()
+            .putString(KEY_HEALTH_CONNECT_LAST_SOURCE_PACKAGE_NAME, packageName)
+            .putString(KEY_HEALTH_CONNECT_LAST_SOURCE_LABEL, label ?: packageName)
+            .commit()
     }
 
     private fun readCompatStringList(

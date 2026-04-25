@@ -34,6 +34,7 @@ class ProfileScreen extends BaseScreen {
     final trust = controller.trustForm;
     final settings = controller.settings;
     final permissions = controller.currentFlowPermissions;
+    final showPermissionController = !controller.isViewerOnlyMode;
 
     AppSettings mutateSettings({
       bool? pushEnabled,
@@ -94,15 +95,15 @@ class ProfileScreen extends BaseScreen {
               layerTextField(
                 label: 'ФИО носителя',
                 initialValue: control.fullName,
-                onChanged: (value) =>
-                    controller.updateControlForm(control.copyWith(fullName: value)),
+                onChanged: (value) => controller
+                    .updateControlForm(control.copyWith(fullName: value)),
               ),
               const SizedBox(height: AppTokens.space12),
               layerTextField(
                 label: 'Телефон носителя',
                 initialValue: control.phone,
-                onChanged: (value) =>
-                    controller.updateControlForm(control.copyWith(phone: value)),
+                onChanged: (value) => controller
+                    .updateControlForm(control.copyWith(phone: value)),
               ),
               const SizedBox(height: AppTokens.space12),
               layerTextField(
@@ -220,41 +221,44 @@ class ProfileScreen extends BaseScreen {
           ),
         ),
         const SizedBox(height: AppTokens.space16),
-        layerSection(
-          context: context,
-          title: 'Разрешения и системный доступ',
-          subtitle:
-              'Здесь только сводка. Детальные действия по запросу разрешений открываются через Permission Center.',
-          child: Column(
-            children: <Widget>[
-              layerGroup(<Widget>[
-                layerTile(
-                  title: 'Платформа',
-                  subtitle:
-                      '${controller.currentPlatformLabel} · ${controller.runtimeServiceCollectionLabel}',
-                  trailing: '${controller.blockingPermissions.length} блокирующих',
-                ),
-                ...permissions.map(
-                  (item) => layerTile(
-                    title: item.definition.title,
-                    subtitle: item.statusNote,
-                    trailing: item.statusLabel,
+        if (showPermissionController) ...<Widget>[
+          layerSection(
+            context: context,
+            title: 'Разрешения и системный доступ',
+            subtitle:
+                'Здесь только сводка. Детальные действия по запросу разрешений открываются через Permission Center.',
+            child: Column(
+              children: <Widget>[
+                layerGroup(<Widget>[
+                  layerTile(
+                    title: 'Платформа',
+                    subtitle:
+                        '${controller.currentPlatformLabel} · ${controller.runtimeServiceCollectionLabel}',
+                    trailing:
+                        '${controller.blockingPermissions.length} блокирующих',
                   ),
+                  ...permissions.map(
+                    (item) => layerTile(
+                      title: item.definition.title,
+                      subtitle: item.statusNote,
+                      trailing: item.statusLabel,
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: AppTokens.space12),
+                layerActionButton(
+                  label: 'Открыть Permission Center',
+                  onPressed: () => openPermissionCenter(
+                    context: context,
+                    controller: controller,
+                  ),
+                  tone: LayerButtonTone.outline,
                 ),
-              ]),
-              const SizedBox(height: AppTokens.space12),
-              layerActionButton(
-                label: 'Открыть Permission Center',
-                onPressed: () => openPermissionCenter(
-                  context: context,
-                  controller: controller,
-                ),
-                tone: LayerButtonTone.outline,
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: AppTokens.space16),
+          const SizedBox(height: AppTokens.space16),
+        ],
         layerSection(
           context: context,
           title: 'Уведомления',

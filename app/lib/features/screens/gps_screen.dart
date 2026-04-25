@@ -30,10 +30,12 @@ class GpsScreen extends BaseScreen {
 
   @override
   Widget buildBody(BuildContext context, AppController controller) {
-    final locationPermission = controller.permissionStateForId('android.location');
+    final locationPermission =
+        controller.permissionStateForId('android.location');
     final backgroundPermission =
         controller.permissionStateForId('android.background_location');
     final recentLocations = controller.recentLocationRecords;
+    final showPermissionController = !controller.isViewerOnlyMode;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -67,7 +69,8 @@ class GpsScreen extends BaseScreen {
             layerTile(
               title: 'Retry state',
               subtitle: controller.gpsRetryStateLabel,
-              trailing: '${controller.settings.gpsRetryPoorAccuracyMinutes} мин',
+              trailing:
+                  '${controller.settings.gpsRetryPoorAccuracyMinutes} мин',
             ),
             layerTile(
               title: 'Runtime service',
@@ -78,43 +81,45 @@ class GpsScreen extends BaseScreen {
           ]),
         ),
         const SizedBox(height: AppTokens.space16),
-        layerSection(
-          context: context,
-          title: 'Разрешения GPS',
-          subtitle:
-              'Если статус блокирует работу GPS, открывайте Permission Center или системные настройки.',
-          child: Column(
-            children: <Widget>[
-              layerGroup(<Widget>[
-                _permissionTile(locationPermission),
-                _permissionTile(backgroundPermission),
-              ]),
-              const SizedBox(height: AppTokens.space12),
-              Wrap(
-                spacing: AppTokens.space10,
-                runSpacing: AppTokens.space10,
-                children: <Widget>[
-                  layerActionButton(
-                    label: 'Permission Center',
-                    onPressed: () => openPermissionCenter(
-                      context: context,
-                      controller: controller,
+        if (showPermissionController) ...<Widget>[
+          layerSection(
+            context: context,
+            title: 'Разрешения GPS',
+            subtitle:
+                'Если статус блокирует работу GPS, открывайте Permission Center или системные настройки.',
+            child: Column(
+              children: <Widget>[
+                layerGroup(<Widget>[
+                  _permissionTile(locationPermission),
+                  _permissionTile(backgroundPermission),
+                ]),
+                const SizedBox(height: AppTokens.space12),
+                Wrap(
+                  spacing: AppTokens.space10,
+                  runSpacing: AppTokens.space10,
+                  children: <Widget>[
+                    layerActionButton(
+                      label: 'Permission Center',
+                      onPressed: () => openPermissionCenter(
+                        context: context,
+                        controller: controller,
+                      ),
+                      tone: LayerButtonTone.outline,
+                      expand: false,
                     ),
-                    tone: LayerButtonTone.outline,
-                    expand: false,
-                  ),
-                  layerActionButton(
-                    label: 'Открыть геолокацию',
-                    onPressed: controller.openLocationSettings,
-                    tone: LayerButtonTone.subtle,
-                    expand: false,
-                  ),
-                ],
-              ),
-            ],
+                    layerActionButton(
+                      label: 'Открыть геолокацию',
+                      onPressed: controller.openLocationSettings,
+                      tone: LayerButtonTone.subtle,
+                      expand: false,
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: AppTokens.space16),
+          const SizedBox(height: AppTokens.space16),
+        ],
         layerSection(
           context: context,
           title: 'Действия',

@@ -71,51 +71,30 @@ class LocationCaptureService {
   const LocationCaptureService();
 
   Future<LocationAccessSnapshot> inspectAccess() async {
-    if (kIsWeb) {
-      return const LocationAccessSnapshot(
-        serviceEnabled: false,
-        permissionGranted: false,
-        backgroundGranted: false,
-        deniedForever: false,
-      );
-    }
-
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    final permission = await Geolocator.checkPermission();
+    final permission = await _inspectPermission();
+    final permissionGranted = permission == LocationPermission.always ||
+        permission == LocationPermission.whileInUse;
     return LocationAccessSnapshot(
       serviceEnabled: serviceEnabled,
-      permissionGranted:
-          permission == LocationPermission.always ||
-              permission == LocationPermission.whileInUse,
-      backgroundGranted: permission == LocationPermission.always,
-      deniedForever: permission == LocationPermission.deniedForever,
+      permissionGranted: permissionGranted,
+      backgroundGranted:
+          kIsWeb ? permissionGranted : permission == LocationPermission.always,
+      deniedForever: permission == LocationPermission.deniedForever && !kIsWeb,
     );
   }
 
   Future<LocationCaptureResult> captureCurrentPosition(
     AppSettings settings, {
     bool requestPermissionIfNeeded = true,
-  }
-  ) async {
-    if (kIsWeb) {
-      return const LocationCaptureResult(
-        status: LocationCaptureStatus.unsupported,
-        message:
-            'Web-версия не собирает GPS в локальную базу. Здесь будет только server-view режим.',
-        point: null,
-        permissionGranted: false,
-        backgroundGranted: false,
-        serviceEnabled: false,
-        meetsAccuracyTarget: false,
-      );
-    }
-
+  }) async {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       return const LocationCaptureResult(
         status: LocationCaptureStatus.serviceDisabled,
-        message:
-            'Служба геолокации выключена. Включи GPS на телефоне и повтори захват.',
+        message: kIsWeb
+            ? 'Браузер не получил доступ к геолокации устройства. Включи location services и повтори захват.'
+            : 'Служба геолокации выключена. Включи GPS на телефоне и повтори захват.',
         point: null,
         permissionGranted: false,
         backgroundGranted: false,
@@ -124,16 +103,18 @@ class LocationCaptureService {
       );
     }
 
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied && requestPermissionIfNeeded) {
+    var permission = await _inspectPermission();
+    if (_shouldRequestPermission(permission, requestPermissionIfNeeded)) {
       permission = await Geolocator.requestPermission();
     }
 
-    if (permission == LocationPermission.denied) {
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.unableToDetermine) {
       return const LocationCaptureResult(
         status: LocationCaptureStatus.permissionDenied,
-        message:
-            'Android не дал доступ к геолокации. Выдай permission и повтори захват.',
+        message: kIsWeb
+            ? 'Браузер не дал доступ к геолокации. Разреши location для сайта и повтори захват.'
+            : 'Android не дал доступ к геолокации. Выдай permission и повтори захват.',
         point: null,
         permissionGranted: false,
         backgroundGranted: false,
@@ -142,7 +123,7 @@ class LocationCaptureService {
       );
     }
 
-    if (permission == LocationPermission.deniedForever) {
+    if (permission == LocationPermission.deniedForever && !kIsWeb) {
       return const LocationCaptureResult(
         status: LocationCaptureStatus.permissionDeniedForever,
         message:
@@ -174,13 +155,16 @@ class LocationCaptureService {
         longitude: position.longitude,
         accuracyM: position.accuracy,
         measuredAtIso: measuredAt.toIso8601String(),
-        provider: 'geolocator',
+        provider: kIsWeb ? 'browser_geolocation' : 'geolocator',
       );
-      final isBackgroundGranted = permission == LocationPermission.always;
+      final isBackgroundGranted =
+          kIsWeb ? true : permission == LocationPermission.always;
       final meetsAccuracyTarget =
           position.accuracy <= settings.gpsAccuracyTargetM;
       final message = meetsAccuracyTarget
-          ? 'GPS-точка сохранена: ${point.coordinateLabel}, точность ${position.accuracy.toStringAsFixed(0)} м.'
+          ? kIsWeb
+              ? 'Браузерная GPS-точка сохранена: ${point.coordinateLabel}, точность ${position.accuracy.toStringAsFixed(0)} м.'
+              : 'GPS-точка сохранена: ${point.coordinateLabel}, точность ${position.accuracy.toStringAsFixed(0)} м.'
           : 'GPS-точка сохранена, но точность ${position.accuracy.toStringAsFixed(0)} м хуже целевой ${settings.gpsAccuracyTargetM} м. Нужен более частый retry.';
       return LocationCaptureResult(
         status: LocationCaptureStatus.ok,
@@ -194,13 +178,35 @@ class LocationCaptureService {
     } catch (error) {
       return LocationCaptureResult(
         status: LocationCaptureStatus.error,
-        message: 'Не удалось получить GPS-координаты: $error',
+        message: kIsWeb
+            ? 'Браузер не смог получить GPS-координаты. Для web нужен HTTPS и выданный location-доступ: $error'
+            : 'Не удалось получить GPS-координаты: $error',
         point: null,
         permissionGranted: true,
-        backgroundGranted: permission == LocationPermission.always,
+        backgroundGranted:
+            kIsWeb ? true : permission == LocationPermission.always,
         serviceEnabled: true,
         meetsAccuracyTarget: false,
       );
     }
+  }
+
+  Future<LocationPermission> _inspectPermission() async {
+    try {
+      return await Geolocator.checkPermission();
+    } catch (_) {
+      return LocationPermission.unableToDetermine;
+    }
+  }
+
+  bool _shouldRequestPermission(
+    LocationPermission permission,
+    bool requestPermissionIfNeeded,
+  ) {
+    if (!requestPermissionIfNeeded) {
+      return false;
+    }
+    return permission == LocationPermission.denied ||
+        permission == LocationPermission.unableToDetermine;
   }
 }

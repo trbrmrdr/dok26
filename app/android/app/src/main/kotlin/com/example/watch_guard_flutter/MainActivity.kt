@@ -419,7 +419,14 @@ class MainActivity : FlutterActivity() {
 
             "collectSystemHealthMetrics" -> {
                 val timeoutMs = (call.argument<Int>("timeoutMs") ?: 6000).toLong()
-                startSystemMetricsRequest(timeoutMs, result)
+                val maxLookbackHours = (call.argument<Int>("maxLookbackHours") ?: 3).toLong()
+                val expandLookback = call.argument<Boolean>("expandLookback") == true
+                startSystemMetricsRequest(
+                    timeoutMs = timeoutMs,
+                    maxLookbackHours = maxLookbackHours,
+                    expandLookback = expandLookback,
+                    result = result,
+                )
             }
 
             else -> result.notImplemented()
@@ -797,6 +804,8 @@ class MainActivity : FlutterActivity() {
 
     private fun startSystemMetricsRequest(
         timeoutMs: Long,
+        maxLookbackHours: Long,
+        expandLookback: Boolean,
         result: MethodChannel.Result,
     ) {
         if (activeSystemMetricsResult != null) {
@@ -807,11 +816,18 @@ class MainActivity : FlutterActivity() {
             )
             return
         }
-        beginSystemMetricsCollection(timeoutMs, result)
+        beginSystemMetricsCollection(
+            timeoutMs = timeoutMs,
+            maxLookbackHours = maxLookbackHours,
+            expandLookback = expandLookback,
+            result = result,
+        )
     }
 
     private fun beginSystemMetricsCollection(
         timeoutMs: Long,
+        maxLookbackHours: Long,
+        expandLookback: Boolean,
         result: MethodChannel.Result,
     ) {
         activeSystemMetricsResult = result
@@ -819,7 +835,11 @@ class MainActivity : FlutterActivity() {
             val response =
                 runCatching {
                     runBlocking {
-                        HealthConnectBridge.collectMetrics(this@MainActivity)
+                        HealthConnectBridge.collectMetrics(
+                            context = this@MainActivity,
+                            maxLookbackHours = maxLookbackHours,
+                            expandLookback = expandLookback,
+                        )
                     }.toChannelMap()
                 }.getOrElse { error ->
                     metricsResponse(
@@ -1029,7 +1049,12 @@ class MainActivity : FlutterActivity() {
         } else if (action == "metrics" && !address.isNullOrBlank()) {
             beginBleMetricsCollection(address, metricsTimeoutMs, result)
         } else if (action == "system_metrics") {
-            beginSystemMetricsCollection(systemMetricsTimeoutMs, result)
+            beginSystemMetricsCollection(
+                timeoutMs = systemMetricsTimeoutMs,
+                maxLookbackHours = 24,
+                expandLookback = true,
+                result = result,
+            )
         } else {
             beginBleScan(result, adapter)
         }
@@ -2018,6 +2043,8 @@ class MainActivity : FlutterActivity() {
                 healthConnectStatus.permissionsGranted,
             "healthConnectProviderUpdateRequired" to
                 healthConnectStatus.providerUpdateRequired,
+            "healthConnectRateLimitUntilIso" to
+                RuntimePrefs.healthConnectRateLimitUntilIso(this),
             "missingHealthConnectPermissions" to
                 healthConnectStatus.missingPermissions,
             "healthConnectAvailable" to healthConnectStatus.available,
