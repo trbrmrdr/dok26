@@ -15,14 +15,35 @@ class AppRoot extends StatefulWidget {
   State<AppRoot> createState() => _AppRootState();
 }
 
-class _AppRootState extends State<AppRoot> {
+class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   String _currentRoute = AppRoutes.profile;
   bool _permissionCenterStateLoaded = false;
   bool _permissionCenterShownOnce = false;
   bool _permissionSheetOpen = false;
   bool _permissionReminderDismissedForSession = false;
-  bool _skipReminderThisSession = false;
   bool _bootstrappedPermissionCenter = false;
+  bool _permissionResumeCheckRunning = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _refreshPermissionCenterAfterResume();
+      });
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -77,11 +98,49 @@ class _AppRootState extends State<AppRoot> {
     });
 
     if (!shown) {
-      await _openPermissionCenter(firstRun: true);
+      await _openPermissionCenter(firstRun: true, autoRequest: true);
+      return;
+    }
+
+    if (controller.hasPermissionAttentionItems) {
+      await _openPermissionCenter(firstRun: false, autoRequest: true);
     }
   }
 
-  Future<void> _openPermissionCenter({required bool firstRun}) async {
+  Future<void> _refreshPermissionCenterAfterResume() async {
+    if (_permissionResumeCheckRunning ||
+        _permissionSheetOpen ||
+        !_permissionCenterStateLoaded) {
+      return;
+    }
+
+    _permissionResumeCheckRunning = true;
+    try {
+      final controller = AppScope.of(context);
+      if (controller.isViewerOnlyMode) {
+        return;
+      }
+
+      await controller.refreshSystemPermissionState(
+        notify: false,
+        resolveHealthConnectPermissions: true,
+      );
+      if (!mounted || _permissionSheetOpen) {
+        return;
+      }
+
+      if (controller.hasPermissionAttentionItems) {
+        await _openPermissionCenter(firstRun: false, autoRequest: true);
+      }
+    } finally {
+      _permissionResumeCheckRunning = false;
+    }
+  }
+
+  Future<void> _openPermissionCenter({
+    required bool firstRun,
+    bool autoRequest = false,
+  }) async {
     if (_permissionSheetOpen) {
       return;
     }
@@ -101,15 +160,13 @@ class _AppRootState extends State<AppRoot> {
       _permissionSheetOpen = true;
       _permissionCenterShownOnce = true;
       _permissionReminderDismissedForSession = false;
-      if (firstRun) {
-        _skipReminderThisSession = true;
-      }
     });
 
     await openPermissionCenter(
       context: context,
       controller: controller,
       firstRun: firstRun,
+      autoRequest: autoRequest,
     );
 
     if (!mounted) {
@@ -129,10 +186,9 @@ class _AppRootState extends State<AppRoot> {
     final showReminder = !controller.isViewerOnlyMode &&
         _permissionCenterStateLoaded &&
         _permissionCenterShownOnce &&
-        controller.hasBlockingPermissions &&
+        controller.hasPermissionAttentionItems &&
         !_permissionSheetOpen &&
-        !_permissionReminderDismissedForSession &&
-        !_skipReminderThisSession;
+        !_permissionReminderDismissedForSession;
 
     return Stack(
       children: <Widget>[
@@ -146,7 +202,7 @@ class _AppRootState extends State<AppRoot> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 child: PermissionReminderCard(
-                  missingCount: controller.blockingPermissions.length,
+                  missingCount: controller.permissionAttentionCount,
                   onOpen: () => _openPermissionCenter(firstRun: false),
                   onDismiss: () {
                     setState(() {

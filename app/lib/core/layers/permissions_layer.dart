@@ -193,19 +193,28 @@ class _PermissionsLayerRuntime {
       return AppPermissionState(
         definition: definition,
         status: AppPermissionStatus.granted,
-        statusLabel: 'дано',
+        statusLabel: permissionId == 'android.health_connect' &&
+                healthConnectMissingLabels.isNotEmpty
+            ? 'частично'
+            : 'дано',
         statusNote: permissionId == 'android.health_connect'
-            ? 'Read-доступы к Health Connect уже выданы: ${healthConnectMissingLabels.isEmpty ? 'heart rate / SpO2 / steps' : healthConnectMissingLabels}.'
+            ? healthConnectMissingLabels.isEmpty
+                ? 'Read-доступы к Health Connect уже выданы: heart rate / SpO2 / steps.'
+                : 'Health Connect подключён частично. Ещё не выданы: $healthConnectMissingLabels.'
             : 'Доступ уже выдан и сейчас учитывается в runtime.',
         actionLabel: permissionId == 'android.health_connect'
-            ? (_platformRuntime.healthConnectManageAccessAvailable
-                ? 'Manage access'
-                : 'Открыть Health Connect')
+            ? (healthConnectMissingLabels.isNotEmpty
+                ? 'Довыдать'
+                : _platformRuntime.healthConnectManageAccessAvailable
+                    ? 'Manage access'
+                    : 'Открыть Health Connect')
             : 'Проверить',
         actionIntent: permissionId == 'android.health_connect'
-            ? (_platformRuntime.healthConnectManageAccessAvailable
-                ? AppPermissionActionIntent.openHealthConnectManageAccess
-                : AppPermissionActionIntent.openHealthConnectSettings)
+            ? (healthConnectMissingLabels.isNotEmpty
+                ? AppPermissionActionIntent.request
+                : _platformRuntime.healthConnectManageAccessAvailable
+                    ? AppPermissionActionIntent.openHealthConnectManageAccess
+                    : AppPermissionActionIntent.openHealthConnectSettings)
             : AppPermissionActionIntent.refresh,
       );
     }
@@ -393,7 +402,7 @@ class _PermissionsLayerRuntime {
     context.writePermissionGrants(nextPermissionGrants);
     runtimeLog(
       'perm',
-      'Permission refresh: notifications=${runtime.notificationPermissionGranted}, bluetooth=${runtime.bluetoothPermissionGranted}, location=${locationAccess.permissionGranted}, backgroundLocation=${locationAccess.backgroundGranted}, healthConnect=${runtime.healthConnectPermissionsGranted}.',
+      'Permission refresh: notifications=${runtime.notificationPermissionGranted}, bluetooth=${runtime.bluetoothPermissionGranted}, location=${locationAccess.permissionGranted}, backgroundLocation=${locationAccess.backgroundGranted}, healthConnect=${runtime.healthConnectPermissionsGranted}, healthConnectMissing=${runtime.missingHealthConnectPermissions}.',
     );
 
     if (notify) {
@@ -447,6 +456,17 @@ class _PermissionsLayerRuntime {
         return;
       }
 
+      if (isBackgroundPermission) {
+        await context.platformBridgeService.openAppSettings();
+        await refreshSystemPermissionState(notify: false);
+        context.commit(
+          'Android 11+ не выдаёт фоновую геолокацию из обычного диалога. В настройках приложения открой "Разрешения" -> "Геопозиция" и выбери "Разрешать всегда".',
+          tone: FlashTone.info,
+        );
+        context.restartGpsPolicyLoop();
+        return;
+      }
+
       await Geolocator.requestPermission();
       await refreshSystemPermissionState(notify: false);
       final grantedNow = isBackgroundPermission
@@ -475,7 +495,10 @@ class _PermissionsLayerRuntime {
         permissionId == 'android.notifications') {
       final resolveHealthConnectPermissions =
           permissionId == 'android.health_connect';
-      if (!isPermissionGranted(permissionId)) {
+      final shouldRequest = !isPermissionGranted(permissionId) ||
+          (permissionId == 'android.health_connect' &&
+              _platformRuntime.missingHealthConnectPermissions.isNotEmpty);
+      if (shouldRequest) {
         context.writePlatformRuntime(
           await context.platformBridgeService.requestRuntimePermission(
             permissionId,
@@ -628,6 +651,9 @@ class _PermissionsLayerRuntime {
     }
     if (permissionId.endsWith('READ_TOTAL_CALORIES_BURNED')) {
       return 'total calories';
+    }
+    if (permissionId.endsWith('READ_HEALTH_DATA_IN_BACKGROUND')) {
+      return 'background health read';
     }
     return permissionId;
   }

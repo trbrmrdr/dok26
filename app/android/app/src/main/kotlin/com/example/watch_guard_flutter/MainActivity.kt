@@ -28,6 +28,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import androidx.health.connect.client.PermissionController
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -47,6 +48,7 @@ import kotlinx.coroutines.runBlocking
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "watch_guard_flutter/device_scan"
+        private const val HEALTH_LOG_TAG = "WG_HC"
         private const val REQUEST_BLE_PERMISSIONS = 24018
         private const val REQUEST_HEALTH_CONNECT_PERMISSIONS = 24019
         private const val STANDARD_BATTERY_SERVICE_UUID = "0000180f-0000-1000-8000-00805f9b34fb"
@@ -518,7 +520,7 @@ class MainActivity : FlutterActivity() {
         val healthConnectStatus =
             HealthConnectBridge.runtimeStatus(
                 this,
-                resolveGrantedPermissions = false,
+                resolveGrantedPermissions = true,
             )
         if (!healthConnectStatus.available) {
             if (healthConnectStatus.settingsAvailable) {
@@ -527,7 +529,9 @@ class MainActivity : FlutterActivity() {
             result.success(lightweightRuntimeSnapshot())
             return
         }
-        if (healthConnectStatus.permissionsGranted) {
+        if (healthConnectStatus.permissionsGranted &&
+            healthConnectStatus.missingPermissions.isEmpty()
+        ) {
             resolveRuntimeSnapshotAsync(
                 result,
                 resolveHealthConnectPermissions = true,
@@ -544,11 +548,19 @@ class MainActivity : FlutterActivity() {
         }
         pendingHealthConnectPermissionResult = result
         runCatching {
+            val requestedPermissions =
+                healthConnectStatus.missingPermissions
+                    .ifEmpty { HealthConnectBridge.requiredReadPermissions(this).toList() }
+                    .toSet()
+            Log.i(
+                HEALTH_LOG_TAG,
+                "requestHealthConnectPermission launching requested=${requestedPermissions.sorted()} missing=${healthConnectStatus.missingPermissions}",
+            )
             @Suppress("DEPRECATION")
             startActivityForResult(
                 healthConnectPermissionContract.createIntent(
                     this,
-                    HealthConnectBridge.requiredReadPermissions,
+                    requestedPermissions,
                 ),
                 REQUEST_HEALTH_CONNECT_PERMISSIONS,
             )
@@ -565,6 +577,7 @@ class MainActivity : FlutterActivity() {
     private fun completeHealthConnectPermissionRequest() {
         val result = pendingHealthConnectPermissionResult ?: return
         pendingHealthConnectPermissionResult = null
+        Log.i(HEALTH_LOG_TAG, "requestHealthConnectPermission returned from system UI")
         resolveRuntimeSnapshotAsync(
             result,
             resolveHealthConnectPermissions = true,

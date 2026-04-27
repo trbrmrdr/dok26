@@ -12,6 +12,7 @@ Future<void> openPermissionCenter({
   required BuildContext context,
   required AppController controller,
   bool firstRun = false,
+  bool autoRequest = false,
 }) async {
   if (kIsWeb || controller.isViewerOnlyMode) {
     return;
@@ -32,6 +33,7 @@ Future<void> openPermissionCenter({
     builder: (_) => _PermissionCenterSheet(
       controller: controller,
       firstRun: firstRun,
+      autoRequest: autoRequest,
     ),
   );
 }
@@ -51,8 +53,8 @@ class PermissionReminderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = missingCount == 1
-        ? 'Не выдан 1 обязательный доступ'
-        : 'Не выдано $missingCount обязательных доступов';
+        ? 'Нужно проверить 1 доступ'
+        : 'Нужно проверить $missingCount доступов';
 
     return Material(
       color: Colors.transparent,
@@ -95,7 +97,7 @@ class PermissionReminderCard extends StatelessWidget {
             ),
             const SizedBox(height: AppTokens.space8),
             const Text(
-              'Без этих обязательных доступов приложение не сможет нормально работать: не поднимутся GPS, BLE, уведомления и системный health-layer.',
+              'Приложение видит, что часть системных доступов отсутствует или выдана частично. Открой центр доступов: он покажет, зачем нужен каждый пункт, и запустит системные окна выдачи.',
               style: TextStyle(
                 color: AppTokens.textSoft,
                 height: 1.45,
@@ -118,28 +120,66 @@ class _PermissionCenterSheet extends StatefulWidget {
   const _PermissionCenterSheet({
     required this.controller,
     required this.firstRun,
+    required this.autoRequest,
   });
 
   final AppController controller;
   final bool firstRun;
+  final bool autoRequest;
 
   @override
   State<_PermissionCenterSheet> createState() => _PermissionCenterSheetState();
 }
 
-class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
+class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
+    with WidgetsBindingObserver {
   String? _busyPermissionId;
+  bool _guidedFlowRunning = false;
+  bool _autoRequestStarted = false;
+  bool _resumeGuidedFlowOnReturn = false;
+  bool _waitingForSystemReturn = false;
+  bool _appIsResumed = true;
+  String? _systemSurfacePermissionId;
+  final Map<String, int> _guidedAttemptCounts = <String, int>{};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(
-        widget.controller.refreshSystemPermissionState(
-          resolveHealthConnectPermissions: true,
-        ),
-      );
+      unawaited(_refreshAndMaybeAutoRequest());
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appIsResumed = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_resumeGuidedFlowAfterSystemReturn());
+    }
+  }
+
+  Future<void> _refreshAndMaybeAutoRequest() async {
+    await widget.controller.refreshSystemPermissionState(
+      resolveHealthConnectPermissions: true,
+    );
+
+    if (!mounted || !widget.autoRequest || _autoRequestStarted) {
+      return;
+    }
+
+    _autoRequestStarted = true;
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    if (!mounted) {
+      return;
+    }
+    await _runGuidedFlow(resetAttempts: true);
   }
 
   Future<void> _runAction(AppPermissionState permission) async {
@@ -187,8 +227,232 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
     }
   }
 
-  Future<void> _handleContinue(List<AppPermissionState> blocking) async {
-    if (blocking.isEmpty) {
+  Future<void> _runGuidedFlow({required bool resetAttempts}) async {
+    if (_guidedFlowRunning || _busyPermissionId != null) {
+      return;
+    }
+
+    if (resetAttempts) {
+      _guidedAttemptCounts.clear();
+    }
+
+    setState(() {
+      _guidedFlowRunning = true;
+    });
+
+    try {
+      while (mounted) {
+        final next = _firstPendingGuidedPermission(
+          widget.controller.currentFlowPermissions,
+          _guidedAttemptCounts,
+        );
+        if (next == null) {
+          break;
+        }
+
+        final leavesApp = _requiresSystemSurfaceStep(next);
+        if (leavesApp) {
+          final shouldOpen = await _showSystemSurfaceStepDialog(next);
+          if (!shouldOpen || !mounted) {
+            break;
+          }
+          setState(() {
+            _waitingForSystemReturn = true;
+            _systemSurfacePermissionId = next.definition.id;
+          });
+        }
+
+        _guidedAttemptCounts[next.definition.id] =
+            (_guidedAttemptCounts[next.definition.id] ?? 0) + 1;
+        await _runAction(next);
+        await widget.controller.refreshSystemPermissionState(
+          resolveHealthConnectPermissions: true,
+        );
+
+        if (leavesApp) {
+          _resumeGuidedFlowOnReturn = true;
+          unawaited(_resumeGuidedFlowAfterDelay());
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _guidedFlowRunning = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _resumeGuidedFlowAfterDelay() async {
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    await _resumeGuidedFlowAfterSystemReturn();
+  }
+
+  Future<void> _resumeGuidedFlowAfterSystemReturn() async {
+    if (!mounted ||
+        !_appIsResumed ||
+        !_resumeGuidedFlowOnReturn ||
+        _guidedFlowRunning) {
+      return;
+    }
+
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) {
+      return;
+    }
+
+    await widget.controller.refreshSystemPermissionState(
+      resolveHealthConnectPermissions: true,
+    );
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _waitingForSystemReturn = false;
+      _systemSurfacePermissionId = null;
+    });
+
+    _resumeGuidedFlowOnReturn = false;
+    if (!_hasPendingGuidedAttempts(widget.controller.currentFlowPermissions)) {
+      return;
+    }
+    await _runGuidedFlow(resetAttempts: false);
+  }
+
+  AppPermissionState? _firstPendingGuidedPermission(
+    List<AppPermissionState> permissions,
+    Map<String, int> attemptCounts,
+  ) {
+    for (final permission in _guidedPermissions(permissions)) {
+      final attemptCount = attemptCounts[permission.definition.id] ?? 0;
+      if (attemptCount < _maxGuidedAttempts(permission)) {
+        return permission;
+      }
+    }
+    return null;
+  }
+
+  bool _hasPendingGuidedAttempts(List<AppPermissionState> permissions) {
+    return _firstPendingGuidedPermission(permissions, _guidedAttemptCounts) !=
+        null;
+  }
+
+  List<AppPermissionState> _guidedPermissions(
+    List<AppPermissionState> permissions,
+  ) {
+    return permissions.where(_needsGuidedAction).toList()
+      ..sort(
+        (left, right) =>
+            _guidedPriority(left.definition.id) -
+            _guidedPriority(right.definition.id),
+      );
+  }
+
+  int _guidedPriority(String permissionId) {
+    return switch (permissionId) {
+      'android.notifications' => 10,
+      'android.bluetooth' => 20,
+      'android.location' => 30,
+      'android.health_connect' => 40,
+      'android.background_location' => 90,
+      _ => 100,
+    };
+  }
+
+  bool _needsGuidedAction(AppPermissionState permission) {
+    final permissionId = permission.definition.id;
+    if (permissionId == 'android.health_connect') {
+      return !permission.granted ||
+          widget.controller.missingHealthConnectPermissions.isNotEmpty;
+    }
+    if (permissionId == 'android.background_location') {
+      return !permission.granted;
+    }
+    return permission.isBlocking;
+  }
+
+  int _maxGuidedAttempts(AppPermissionState permission) {
+    if (_requiresSystemSurfaceStep(permission)) {
+      return 1;
+    }
+    return switch (permission.definition.id) {
+      'android.health_connect' => 3,
+      _ => 2,
+    };
+  }
+
+  bool _opensExternalSurface(AppPermissionActionIntent intent) {
+    return intent == AppPermissionActionIntent.openAppSettings ||
+        intent == AppPermissionActionIntent.openLocationSettings ||
+        intent == AppPermissionActionIntent.openBluetoothSettings ||
+        intent == AppPermissionActionIntent.openHealthConnectSettings ||
+        intent == AppPermissionActionIntent.openHealthConnectManageAccess;
+  }
+
+  bool _requiresSystemSurfaceStep(AppPermissionState permission) {
+    return _opensExternalSurface(permission.actionIntent) ||
+        permission.definition.id == 'android.background_location';
+  }
+
+  Future<bool> _showSystemSurfaceStepDialog(
+    AppPermissionState permission,
+  ) async {
+    final instruction = _systemSurfaceInstruction(permission);
+    return await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(
+                'Сейчас откроются настройки: ${permission.definition.title}'),
+            content: Text(instruction),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Не сейчас'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Открыть настройки'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  String _systemSurfaceInstruction(AppPermissionState permission) {
+    return switch (permission.definition.id) {
+      'android.background_location' =>
+        'Android не даёт фоновую геолокацию обычным всплывающим окном. Мы откроем настройки приложения. Там выбери "Разрешения" -> "Геопозиция" -> "Разрешать всегда", затем вернись назад в приложение. После возврата выдача продолжится со следующего пункта.',
+      'android.location' =>
+        'Мы откроем системные настройки геолокации. Включи службу геопозиции или верни разрешение приложению, затем вернись назад. После возврата список продолжит выдачу дальше.',
+      'android.bluetooth' =>
+        'Мы откроем настройки Bluetooth. Включи Bluetooth, затем вернись назад в приложение. После возврата список продолжит выдачу дальше.',
+      'android.health_connect' =>
+        'Мы откроем Health Connect. Заверши onboarding, обновление или Manage access, если Android просит это сделать. После возврата приложение проверит права и продолжит следующий шаг.',
+      _ =>
+        'Мы откроем системный экран для этого доступа. Включи нужный пункт и вернись назад в приложение. После возврата выдача продолжится со следующего пункта.',
+    };
+  }
+
+  String _systemSurfacePermissionTitle(List<AppPermissionState> permissions) {
+    final permissionId = _systemSurfacePermissionId;
+    if (permissionId == null) {
+      return 'системного доступа';
+    }
+    for (final permission in permissions) {
+      if (permission.definition.id == permissionId) {
+        return permission.definition.title;
+      }
+    }
+    return 'системного доступа';
+  }
+
+  Future<void> _handleContinue(List<AppPermissionState> attention) async {
+    if (attention.isEmpty) {
       await Navigator.of(context).maybePop();
       return;
     }
@@ -196,9 +460,9 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
     final shouldClose = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            title: const Text('Нужны обязательные доступы'),
+            title: const Text('Доступы ещё не готовы'),
             content: Text(
-              'Без этих разрешений приложение не сможет корректно работать:\n\n${blocking.map((item) => '- ${item.definition.title}').join('\n')}',
+              'Эти пункты всё ещё требуют внимания:\n\n${attention.map((item) => '- ${item.definition.title}').join('\n')}\n\nЕсли Android открыл настройки, вернись сюда после ручного включения доступа.',
             ),
             actions: <Widget>[
               TextButton(
@@ -225,7 +489,7 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
       animation: widget.controller,
       builder: (context, _) {
         final permissions = widget.controller.currentFlowPermissions;
-        final blocking = permissions.where((item) => item.isBlocking).toList();
+        final attention = _guidedPermissions(permissions);
 
         return FractionallySizedBox(
           heightFactor: 0.92,
@@ -269,8 +533,8 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
                           const SizedBox(height: AppTokens.space12),
                           Text(
                             widget.firstRun
-                                ? 'Сначала приложение уже открылось, и только теперь мы безопасно проверяем системные права. Ниже перечислены все Android-доступы, без которых приложение не сможет корректно работать.'
-                                : 'Здесь показаны все системные доступы. Если обязательные права не выданы, приложение не сможет нормально работать, пока ты не включишь их в системных окнах или настройках.',
+                                ? 'Сейчас приложение объяснит, зачем нужны системные права, и по очереди откроет Android-окна выдачи. Если Android отправит в настройки, включи нужный доступ там и вернись обратно.'
+                                : 'Некоторые доступы отсутствуют или выданы частично. Пока они не включены, сбор GPS, Health Connect, BLE или уведомления могут работать неполно.',
                             style:
                                 Theme.of(context).textTheme.bodyLarge?.copyWith(
                                       color: AppTokens.textSoft,
@@ -278,15 +542,33 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
                                     ),
                           ),
                           const SizedBox(height: AppTokens.space14),
+                          _PermissionIntroCard(
+                            autoRequest: widget.autoRequest,
+                            attentionCount: attention.length,
+                            running: _guidedFlowRunning,
+                            onStart: attention.isEmpty
+                                ? null
+                                : () => unawaited(
+                                      _runGuidedFlow(resetAttempts: true),
+                                    ),
+                          ),
+                          if (_waitingForSystemReturn) ...<Widget>[
+                            const SizedBox(height: AppTokens.space12),
+                            _SystemReturnCard(
+                              permissionTitle:
+                                  _systemSurfacePermissionTitle(permissions),
+                            ),
+                          ],
+                          const SizedBox(height: AppTokens.space16),
                           Wrap(
                             spacing: AppTokens.space8,
                             runSpacing: AppTokens.space8,
                             children: <Widget>[
                               statusBadge(
-                                label: blocking.isEmpty
-                                    ? 'всё обязательное дано'
-                                    : '${blocking.length} missing',
-                                tone: blocking.isEmpty
+                                label: attention.isEmpty
+                                    ? 'доступы готовы'
+                                    : '${attention.length} нужно выдать',
+                                tone: attention.isEmpty
                                     ? AppBadgeTone.online
                                     : AppBadgeTone.critical,
                               ),
@@ -308,11 +590,11 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
                           const SizedBox(height: AppTokens.space8),
                           actionButton(
                             context: context,
-                            label: blocking.isEmpty
+                            label: attention.isEmpty
                                 ? 'Продолжить'
                                 : 'Продолжить без доступов',
                             tone: AppActionTone.secondary,
-                            onPressed: () => _handleContinue(blocking),
+                            onPressed: () => _handleContinue(attention),
                           ),
                         ],
                       ),
@@ -324,6 +606,179 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet> {
           ),
         );
       },
+    );
+  }
+}
+
+class _PermissionIntroCard extends StatelessWidget {
+  const _PermissionIntroCard({
+    required this.autoRequest,
+    required this.attentionCount,
+    required this.running,
+    required this.onStart,
+  });
+
+  final bool autoRequest;
+  final int attentionCount;
+  final bool running;
+  final VoidCallback? onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = attentionCount == 0
+        ? 'Все нужные доступы уже выглядят готовыми'
+        : 'Нужно пройти $attentionCount системных шагов';
+    final buttonLabel = running
+        ? 'Открываю системные окна...'
+        : attentionCount == 0
+            ? 'Доступы готовы'
+            : autoRequest
+                ? 'Запустить выдачу сейчас'
+                : 'Выдать всё по шагам';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppTokens.space16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3E8D7),
+        borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+        border: Border.all(color: AppTokens.lineStrong),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            title,
+            style: const TextStyle(
+              color: AppTokens.text,
+              fontWeight: FontWeight.w900,
+              fontSize: 16,
+            ),
+          ),
+          const SizedBox(height: AppTokens.space10),
+          const _PermissionIntroLine(
+            title: 'Health Connect',
+            text:
+                'Разреши чтение Heart Rate, Oxygen Saturation и Steps. Если Android дал только часть пунктов, приложение снова покажет, чего не хватает.',
+          ),
+          const _PermissionIntroLine(
+            title: 'Геолокация',
+            text:
+                'Для работы после сворачивания нужен режим "Разрешать всегда". На Android 11+ этот пункт часто включается только через настройки приложения.',
+          ),
+          const _PermissionIntroLine(
+            title: 'Уведомления и Bluetooth',
+            text:
+                'Уведомления нужны для тревог и статусов, Bluetooth нужен для часов и BLE-потока.',
+          ),
+          const SizedBox(height: AppTokens.space8),
+          Text(
+            autoRequest
+                ? 'Сейчас запросы запустятся автоматически. Если системный экран закроется или доступ останется частичным, при следующем запуске ты снова увидишь это окно.'
+                : 'Нажми кнопку ниже, чтобы пройти выдачу в правильном порядке. Если Android откроет настройки, включи доступ вручную и вернись в приложение.',
+            style: const TextStyle(
+              color: AppTokens.textSoft,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: AppTokens.space14),
+          actionButton(
+            context: context,
+            label: buttonLabel,
+            onPressed: running || attentionCount == 0 ? null : onStart,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PermissionIntroLine extends StatelessWidget {
+  const _PermissionIntroLine({
+    required this.title,
+    required this.text,
+  });
+
+  final String title;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppTokens.space8),
+      child: RichText(
+        text: TextSpan(
+          style: const TextStyle(
+            color: AppTokens.text,
+            height: 1.45,
+            fontSize: 14,
+          ),
+          children: <TextSpan>[
+            TextSpan(
+              text: '$title: ',
+              style: const TextStyle(fontWeight: FontWeight.w900),
+            ),
+            TextSpan(text: text),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SystemReturnCard extends StatelessWidget {
+  const _SystemReturnCard({
+    required this.permissionTitle,
+  });
+
+  final String permissionTitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppTokens.space14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7E7),
+        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        border: Border.all(color: AppTokens.warning.withOpacity(0.42)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.settings_rounded,
+              size: 20,
+              color: AppTokens.warning,
+            ),
+          ),
+          const SizedBox(width: AppTokens.space10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Ждём возврата из настроек: $permissionTitle',
+                  style: const TextStyle(
+                    color: AppTokens.text,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Включи нужный пункт в системном окне и вернись назад. Приложение само обновит список и продолжит выдачу следующих разрешений.',
+                  style: TextStyle(
+                    color: AppTokens.textSoft,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -378,23 +833,40 @@ class _PermissionCenterRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              permission.definition.title,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w900,
-                              ),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final title = Text(
+                            permission.definition.title,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
                             ),
-                          ),
-                          const SizedBox(width: AppTokens.space8),
-                          statusBadge(
+                          );
+                          final badge = statusBadge(
                             label: permission.statusLabel,
                             tone: badgeTone,
-                          ),
-                        ],
+                          );
+                          if (constraints.maxWidth < 260) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                title,
+                                const SizedBox(height: AppTokens.space8),
+                                badge,
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: <Widget>[
+                              Expanded(child: title),
+                              const SizedBox(width: AppTokens.space8),
+                              Flexible(
+                                flex: 0,
+                                child: badge,
+                              ),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: AppTokens.space8),
                       Text(

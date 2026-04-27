@@ -61,5 +61,5 @@ android {
 }
 
 dependencies {
-    implementation "androidx.health.connect:connect-client:1.0.0-alpha11"
+    implementation "androidx.health.connect:connect-client:1.1.0-alpha11"
 }

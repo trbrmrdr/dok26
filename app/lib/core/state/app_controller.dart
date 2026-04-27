@@ -293,6 +293,12 @@ class AppController extends ChangeNotifier {
   bool get isBluetoothEnabled => _platformRuntime.bluetoothEnabled;
   bool get areNotificationsEnabled => _platformRuntime.notificationsEnabled;
   bool get hasBlockingPermissions => blockingPermissions.isNotEmpty;
+  bool get hasPermissionAttentionItems => permissionAttentionItems.isNotEmpty;
+  int get permissionAttentionCount => permissionAttentionItems.length;
+  List<AppPermissionState> get permissionAttentionItems =>
+      currentFlowPermissions
+          .where(_permissionNeedsAttention)
+          .toList(growable: false);
   bool get isDemoModeEnabled => prefsState.settings.allowDemoData;
   bool get hasRealVitals => latestVitalRecord != null;
   bool get hasRealMetrics => latestMetricRecord != null;
@@ -428,7 +434,8 @@ class AppController extends ChangeNotifier {
   bool get canRequestHealthConnectPermissions =>
       _platformRuntime.isAndroid &&
       hasHealthConnectAvailable &&
-      !healthConnectPermissionsGranted;
+      (!healthConnectPermissionsGranted ||
+          missingHealthConnectPermissions.isNotEmpty);
 
   String get healthConnectMissingPermissionsLabel =>
       missingHealthConnectPermissions
@@ -451,6 +458,9 @@ class AppController extends ChangeNotifier {
     if (!healthConnectPermissionsGranted) {
       return 'no access';
     }
+    if (missingHealthConnectPermissions.isNotEmpty) {
+      return 'partial access';
+    }
     return hasHealthConnectPacket ? 'reading data' : 'ready';
   }
 
@@ -466,6 +476,10 @@ class AppController extends ChangeNotifier {
     }
     if (!hasHealthConnectAvailable) {
       return 'runtime off';
+    }
+    if (healthConnectPermissionsGranted &&
+        missingHealthConnectPermissions.isNotEmpty) {
+      return '${missingHealthConnectPermissions.length} missing';
     }
     return healthConnectPermissionsGranted
         ? 'all read-permissions granted'
@@ -508,6 +522,10 @@ class AppController extends ChangeNotifier {
           : 'Health Connect доступен, но нашему приложению ещё не выданы права на: $missing.';
     }
 
+    if (missingHealthConnectPermissions.isNotEmpty) {
+      return 'Health Connect подключён частично. Уже можно читать выданные типы данных; чтобы включить полный L1-поток, довыдай: $healthConnectMissingPermissionsLabel.';
+    }
+
     if (hasHealthConnectPacket) {
       final source = latestHealthSourceLabel;
       return source == null
@@ -535,6 +553,11 @@ class AppController extends ChangeNotifier {
 
     if (!hasHealthConnectAvailable) {
       return 'Health Connect ещё не готов к выдаче прав на этом устройстве.';
+    }
+
+    if (healthConnectPermissionsGranted &&
+        missingHealthConnectPermissions.isNotEmpty) {
+      return 'Read-доступы выданы частично. Не хватает: $healthConnectMissingPermissionsLabel.';
     }
 
     if (healthConnectPermissionsGranted) {
@@ -704,6 +727,17 @@ class AppController extends ChangeNotifier {
 
   List<AppPermissionState> get blockingPermissions =>
       PermissionsLayer.blockingPermissions(_permissionsLayerContext);
+
+  bool _permissionNeedsAttention(AppPermissionState permission) {
+    final permissionId = permission.definition.id;
+    if (permissionId == 'android.health_connect') {
+      return !permission.granted || missingHealthConnectPermissions.isNotEmpty;
+    }
+    if (permissionId == 'android.background_location') {
+      return !permission.granted;
+    }
+    return permission.isBlocking;
+  }
 
   PermissionsLayerContext get _permissionsLayerContext =>
       PermissionsLayerContext(
@@ -1005,6 +1039,9 @@ class AppController extends ChangeNotifier {
     }
     if (permissionId.endsWith('READ_TOTAL_CALORIES_BURNED')) {
       return 'total calories';
+    }
+    if (permissionId.endsWith('READ_HEALTH_DATA_IN_BACKGROUND')) {
+      return 'background health read';
     }
     return permissionId;
   }

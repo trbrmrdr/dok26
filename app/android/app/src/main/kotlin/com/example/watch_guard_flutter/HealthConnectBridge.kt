@@ -8,7 +8,9 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.aggregate.AggregateMetric
+import androidx.health.connect.client.feature.ExperimentalFeatureAvailabilityApi
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
@@ -27,13 +29,25 @@ object HealthConnectBridge {
     const val providerPackageName = "com.google.android.apps.healthdata"
     private const val logTag = "WG_HC"
     private const val rateLimitBackoffMinutes = 5L
+    private const val backgroundReadPermission =
+        "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
 
-    val requiredReadPermissions: Set<String> =
+    private val dataReadPermissions: Set<String> =
         setOf(
             HealthPermission.getReadPermission(HeartRateRecord::class),
             HealthPermission.getReadPermission(OxygenSaturationRecord::class),
             HealthPermission.getReadPermission(StepsRecord::class),
         )
+
+    fun requiredReadPermissions(context: Context): Set<String> =
+        dataReadPermissions
+
+    fun optionalBackgroundReadPermissions(context: Context): Set<String> =
+        if (backgroundReadAvailable(context)) {
+            setOf(backgroundReadPermission)
+        } else {
+            emptySet()
+        }
 
     data class RuntimeStatus(
         val available: Boolean,
@@ -149,6 +163,7 @@ object HealthConnectBridge {
             } else {
                 emptySet()
             }
+        val requestedPermissions = requiredReadPermissions(context)
         val installed =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 sdkStatus == HealthConnectClient.SDK_AVAILABLE
@@ -158,10 +173,16 @@ object HealthConnectBridge {
         val missingPermissions =
             when {
                 sdkStatus != HealthConnectClient.SDK_AVAILABLE -> emptyList()
-                resolveGrantedPermissions -> (requiredReadPermissions - grantedPermissions).sorted()
+                resolveGrantedPermissions -> (requestedPermissions - grantedPermissions).sorted()
                 cached.missingPermissions.isNotEmpty() -> cached.missingPermissions
-                else -> requiredReadPermissions.sorted()
+                else -> requestedPermissions.sorted()
             }
+        val hasAnyReadPermission =
+            grantedPermissions.any { permission -> permission in requestedPermissions }
+        Log.i(
+            logTag,
+            "runtimeStatus sdk=$sdkStatus resolve=$resolveGrantedPermissions requested=${requestedPermissions.sorted()} granted=${grantedPermissions.sorted()} missing=$missingPermissions",
+        )
         val status =
             RuntimeStatus(
             available = sdkStatus == HealthConnectClient.SDK_AVAILABLE,
@@ -172,7 +193,7 @@ object HealthConnectBridge {
                 if (sdkStatus != HealthConnectClient.SDK_AVAILABLE) {
                     false
                 } else if (resolveGrantedPermissions) {
-                    missingPermissions.isEmpty()
+                    hasAnyReadPermission
                 } else {
                     cached.permissionsGranted
                 },
@@ -203,6 +224,8 @@ object HealthConnectBridge {
         }
         return runCatching {
             client(context).permissionController.getGrantedPermissions()
+        }.onFailure {
+            Log.e(logTag, "getGrantedPermissions failed", it)
         }.getOrDefault(emptySet())
     }
 
@@ -333,8 +356,11 @@ object HealthConnectBridge {
             } else {
                 val client = client(context)
                 val grantedPermissions = grantedPermissions(context)
+                val requestedPermissions = requiredReadPermissions(context)
                 val missingPermissions =
-                    (requiredReadPermissions - grantedPermissions).sorted()
+                    (requestedPermissions - grantedPermissions).sorted()
+                val hasAnyReadPermission =
+                    grantedPermissions.any { permission -> permission in requestedPermissions }
                 val preferredSourcePackageName =
                     RuntimePrefs.healthConnectLastSourcePackageName(context)
                 val lookbackWindows =
@@ -443,14 +469,18 @@ object HealthConnectBridge {
                 RuntimePrefs.clearHealthConnectRateLimit(context)
                 MetricsPayload(
                     status =
-                        if (missingPermissions.isNotEmpty()) {
+                        if (!hasAnyReadPermission) {
                             "permissions_required"
+                        } else if (missingPermissions.isNotEmpty()) {
+                            "partial"
                         } else {
                             "partial"
                         },
                     message =
-                        if (missingPermissions.isNotEmpty()) {
+                        if (!hasAnyReadPermission) {
                             "Health Connect найден, но нашему приложению пока не даны все нужные доступы к Heart Rate / Oxygen / Steps."
+                        } else if (missingPermissions.isNotEmpty()) {
+                            "Health Connect подключён частично. Свежих данных по выданным правам за последние ${lookbackWindows.last()} ч не найдено; не выданы: ${missingPermissions.joinToString()}."
                         } else {
                             "Health Connect доступен, но за последние ${lookbackWindows.last()} ч свежих записей Heart Rate / Oxygen / Steps не найдено."
                         },
@@ -678,8 +708,20 @@ object HealthConnectBridge {
 
     private fun sdkStatus(context: Context): Int {
         return runCatching {
-            HealthConnectClient.sdkStatus(context, providerPackageName)
+            HealthConnectClient.getSdkStatus(context, providerPackageName)
         }.getOrDefault(HealthConnectClient.SDK_UNAVAILABLE)
+    }
+
+    @OptIn(ExperimentalFeatureAvailabilityApi::class)
+    private fun backgroundReadAvailable(context: Context): Boolean {
+        if (sdkStatus(context) != HealthConnectClient.SDK_AVAILABLE) {
+            return false
+        }
+        return runCatching {
+            client(context).features.getFeatureStatus(
+                HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND,
+            ) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+        }.getOrDefault(false)
     }
 
     private fun canResolveIntent(
