@@ -7,9 +7,9 @@
 - сервер делаем отдельным контекстом;
 - не блокируем мобильную разработку ожиданием backend;
 - сервер принимает уже подготовленные мобильной частью payload'ы.
-- текущий этап сервера: `skeleton + admin + db access layer`;
-- сейчас делаем `один общий router`, а не раскладываем бизнес-API по модулям;
-- финальную SQL-интеграцию и предметные route modules делаем позже.
+- текущий этап сервера: `skeleton + admin + db access layer + MVP ingest`;
+- предметные endpoints добавлены только под мобильный debug/ingest, без сложной auth-модели;
+- финальные миграции и полноценные route modules делаем позже.
 
 ## 0. Граница серверного контекста
 
@@ -38,12 +38,12 @@
 - [x] Поднять отдельную `react-admin` админку
 - [x] Подключить allowlist только для `dok26.*`
 - [ ] Вынести DB access patterns и logs в отдельные server services
-- [ ] После этого только добавлять предметные API routes
+- [x] Добавить минимальный MVP ingest API для телефона, GPS/health/log chunks
 
 ## 3. Что не делаем сейчас специально
 
 - [x] Не режем сервер сразу на `users/devices/sync/alerts/...`
-- [x] Не пишем пока полный ingestion flow
+- [x] Не пишем пока полный production ingestion flow
 - [x] Не вшиваем пока сложную auth-модель
 - [x] Не добиваем сейчас SQL до последней миграции
 - [x] Не строим пока отдельные background workers на сервере
@@ -59,20 +59,20 @@
 
 ## 5. Что сервер будет принимать позже, после skeleton-этапа
 
-- [ ] `phone_id`
-- [ ] `user_id`
-- [ ] `device_id`
-- [ ] `source_layer`
-- [ ] `measured_at`
-- [ ] `recorded_at_phone`
-- [ ] `value / unit`
-- [ ] `location + accuracy`
+- [x] `stable_device_key`
+- [x] `external_user_key`
+- [x] `device_id`
+- [x] `source_adapter_id`
+- [x] `recorded_start_at / recorded_end_at`
+- [x] `GPS chunk + accuracy + GeoJSON`
+- [x] `health chunk`
+- [x] `runtime log chunk`
 - [ ] `alert payload`
 
 ## 6. Переход к полноценному API
 
-- [ ] SQL стабилизирован
-- [ ] понятны минимальные payload'ы мобильной части
+- [x] SQL стабилизирован под chunk-based MVP
+- [x] понятны минимальные payload'ы мобильной части
 - [ ] готов `generic admin CRUD`
 - [ ] готов `health + diagnostics`
 - [ ] после этого режем API на предметные route modules

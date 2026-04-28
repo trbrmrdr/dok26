@@ -387,6 +387,50 @@ extension AppControllerRuntime on AppController {
   void restartCollectionLoopsImpl() {
     restartGpsPolicyLoopImpl();
     restartWatchRefreshLoopImpl();
+    restartUploadLoopImpl();
+  }
+
+  void restartUploadLoopImpl() {
+    _uploadTimer?.cancel();
+    if (kIsWeb) {
+      return;
+    }
+
+    unawaited(_runUploadTick());
+    _uploadTimer = Timer.periodic(
+      Duration(minutes: max(1, prefsState.settings.uploadIntervalMinutes)),
+      (_) => unawaited(_runUploadTick()),
+    );
+  }
+
+  Future<void> _runUploadTick({bool force = false}) async {
+    if (headlessRuntimeOwnsCollection) {
+      return;
+    }
+    final result = await UploadService.uploadDueChunks(
+      storageContext: _storageContext,
+      prefsState: prefsState,
+      deviceRuntime: deviceRuntime,
+      force: force,
+    );
+    runtimeLog('upload', result.message);
+    if (result.didUpload) {
+      await refreshLocalDatabaseStateImpl();
+      if (prefsState.settings.notifyUploadSuccess) {
+        await NotificationsLayer.notifyEventIfAllowed(
+          _notificationsLayerContext,
+          key: 'upload_success',
+          marker:
+              '${result.locationRows}:${result.healthRows}:${DateTime.now().toUtc().toIso8601String()}',
+          title: 'Watch Guard',
+          body:
+              'Сервер принял данные: GPS ${result.locationRows}, health ${result.healthRows}, state ${result.deviceStateRows}.',
+          notificationId: 8805,
+          minMinutes: 5,
+        );
+      }
+      _notify();
+    }
   }
 
   void restartWatchRefreshLoopImpl() {

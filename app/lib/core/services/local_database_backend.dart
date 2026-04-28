@@ -36,6 +36,30 @@ abstract class LocalDatabaseBackend {
     int limit = 24,
   });
 
+  Future<List<DeviceVitalRecord>> loadPendingVitals({
+    int limit = 30,
+  });
+
+  Future<List<DeviceMetricRecord>> loadPendingMetrics({
+    int limit = 30,
+  });
+
+  Future<List<DeviceLocationRecord>> loadPendingLocations({
+    int limit = 30,
+  });
+
+  Future<List<DeviceStateRecord>> loadPendingDeviceStates({
+    int limit = 30,
+  });
+
+  Future<void> markVitalsUploaded(List<String> ids);
+
+  Future<void> markMetricsUploaded(List<String> ids);
+
+  Future<void> markLocationsUploaded(List<String> ids);
+
+  Future<void> markDeviceStatesUploaded(List<String> ids);
+
   Future<LocalDatabaseSummary> loadSummary({
     String? wardId,
     String? deviceId,

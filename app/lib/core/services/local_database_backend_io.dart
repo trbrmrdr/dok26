@@ -126,6 +126,86 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<List<DeviceVitalRecord>> loadPendingVitals({int limit = 30}) async {
+    final rows = await _db.query(
+      'vital_samples',
+      where: 'upload_state != ?',
+      whereArgs: const <Object?>['uploaded'],
+      orderBy: 'measured_at_iso ASC',
+      limit: limit,
+    );
+    return rows
+        .map((item) => DeviceVitalRecord.fromMap(item))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<DeviceMetricRecord>> loadPendingMetrics({int limit = 30}) async {
+    final rows = await _db.query(
+      'metric_samples',
+      where: 'upload_state != ?',
+      whereArgs: const <Object?>['uploaded'],
+      orderBy: 'measured_at_iso ASC',
+      limit: limit,
+    );
+    return rows
+        .map((item) => DeviceMetricRecord.fromMap(item))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<DeviceLocationRecord>> loadPendingLocations({
+    int limit = 30,
+  }) async {
+    final rows = await _db.query(
+      'location_samples',
+      where: 'upload_state != ?',
+      whereArgs: const <Object?>['uploaded'],
+      orderBy: 'measured_at_iso ASC',
+      limit: limit,
+    );
+    return rows
+        .map((item) => DeviceLocationRecord.fromMap(item))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<DeviceStateRecord>> loadPendingDeviceStates({
+    int limit = 30,
+  }) async {
+    final rows = await _db.query(
+      'device_state_samples',
+      where: 'upload_state != ?',
+      whereArgs: const <Object?>['uploaded'],
+      orderBy: 'recorded_at_iso ASC',
+      limit: limit,
+    );
+    return rows
+        .map((item) => DeviceStateRecord.fromMap(item))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<void> markVitalsUploaded(List<String> ids) {
+    return _markUploaded(table: 'vital_samples', ids: ids);
+  }
+
+  @override
+  Future<void> markMetricsUploaded(List<String> ids) {
+    return _markUploaded(table: 'metric_samples', ids: ids);
+  }
+
+  @override
+  Future<void> markLocationsUploaded(List<String> ids) {
+    return _markUploaded(table: 'location_samples', ids: ids);
+  }
+
+  @override
+  Future<void> markDeviceStatesUploaded(List<String> ids) {
+    return _markUploaded(table: 'device_state_samples', ids: ids);
+  }
+
+  @override
   Future<LocalDatabaseSummary> loadSummary({
     String? wardId,
     String? deviceId,
@@ -303,6 +383,20 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
     );
     final first = rows.isEmpty ? null : rows.first['total'];
     return (first as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> _markUploaded({
+    required String table,
+    required List<String> ids,
+  }) async {
+    if (ids.isEmpty) {
+      return;
+    }
+    final placeholders = List<String>.filled(ids.length, '?').join(', ');
+    await _db.rawUpdate(
+      'UPDATE $table SET upload_state = ? WHERE id IN ($placeholders)',
+      <Object?>['uploaded', ...ids],
+    );
   }
 }
 

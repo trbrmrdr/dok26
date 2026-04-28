@@ -47,6 +47,15 @@ class ProfileScreen extends BaseScreen {
       int? gpsAccuracyTargetM,
       int? gpsRetryPoorAccuracyMinutes,
       int? gpsMinDistanceM,
+      bool? uploadEnabled,
+      String? serverBaseUrl,
+      String? serverIngestKey,
+      String? serverDeviceKey,
+      String? serverStableDeviceKey,
+      int? uploadIntervalMinutes,
+      int? uploadMaxBatchAgeMinutes,
+      int? uploadTargetChunkSize,
+      int? uploadMaxChunkSize,
       bool? notifyNewData,
       bool? notifyManualSyncNeeded,
       bool? notifyAppRestartedDev,
@@ -63,6 +72,15 @@ class ProfileScreen extends BaseScreen {
         gpsAccuracyTargetM: gpsAccuracyTargetM,
         gpsRetryPoorAccuracyMinutes: gpsRetryPoorAccuracyMinutes,
         gpsMinDistanceM: gpsMinDistanceM,
+        uploadEnabled: uploadEnabled,
+        serverBaseUrl: serverBaseUrl,
+        serverIngestKey: serverIngestKey,
+        serverDeviceKey: serverDeviceKey,
+        serverStableDeviceKey: serverStableDeviceKey,
+        uploadIntervalMinutes: uploadIntervalMinutes,
+        uploadMaxBatchAgeMinutes: uploadMaxBatchAgeMinutes,
+        uploadTargetChunkSize: uploadTargetChunkSize,
+        uploadMaxChunkSize: uploadMaxChunkSize,
         notifyNewData: notifyNewData,
         notifyManualSyncNeeded: notifyManualSyncNeeded,
         notifyAppRestartedDev: notifyAppRestartedDev,
@@ -80,6 +98,17 @@ class ProfileScreen extends BaseScreen {
     int clampToMin(int current, int delta, int min) {
       final next = current + delta;
       return next < min ? min : next;
+    }
+
+    int clampBetween(int current, int delta, int min, int max) {
+      final next = current + delta;
+      if (next < min) {
+        return min;
+      }
+      if (next > max) {
+        return max;
+      }
+      return next;
     }
 
     return Column(
@@ -479,6 +508,129 @@ class ProfileScreen extends BaseScreen {
               value: settings.allowDemoData,
               onChanged: (value) => controller.updateSettings(
                 mutateSettings(allowDemoData: value),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: AppTokens.space16),
+        layerSection(
+          context: context,
+          title: 'Серверная отправка',
+          subtitle:
+              'Локальная очередь выгружается чанками. Forced age — настраиваемый тайминг, по умолчанию 1 минута.',
+          child: layerGroup(<Widget>[
+            layerSwitchTile(
+              title: 'Upload enabled',
+              subtitle:
+                  'Если сервер не задан, сбор всё равно остаётся локальным.',
+              value: settings.uploadEnabled,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(uploadEnabled: value),
+              ),
+            ),
+            layerTextField(
+              label: 'Server URL',
+              initialValue: settings.serverBaseUrl,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(serverBaseUrl: value.trim()),
+              ),
+            ),
+            const SizedBox(height: AppTokens.space12),
+            layerTextField(
+              label: 'Ingest API key',
+              initialValue: settings.serverIngestKey,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(serverIngestKey: value.trim()),
+              ),
+            ),
+            const SizedBox(height: AppTokens.space12),
+            layerTextField(
+              label: 'Device key',
+              initialValue: settings.serverDeviceKey,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(serverDeviceKey: value.trim()),
+              ),
+            ),
+            const SizedBox(height: AppTokens.space12),
+            layerTextField(
+              label: 'Stable device key override',
+              initialValue: settings.serverStableDeviceKey,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(serverStableDeviceKey: value.trim()),
+              ),
+            ),
+            const SizedBox(height: AppTokens.space12),
+            layerStepperTile(
+              title: 'Upload interval',
+              subtitle: 'Как часто проверять локальную очередь.',
+              value: settings.uploadIntervalMinutes,
+              suffix: ' мин',
+              onDecrease: () => controller.updateSettings(
+                mutateSettings(
+                  uploadIntervalMinutes:
+                      clampToMin(settings.uploadIntervalMinutes, -1, 1),
+                ),
+              ),
+              onIncrease: () => controller.updateSettings(
+                mutateSettings(
+                  uploadIntervalMinutes: settings.uploadIntervalMinutes + 1,
+                ),
+              ),
+            ),
+            layerStepperTile(
+              title: 'Forced pending age',
+              subtitle:
+                  'Через сколько минут отправлять даже маленький пакет. Дефолт: 1 мин.',
+              value: settings.uploadMaxBatchAgeMinutes,
+              suffix: ' мин',
+              onDecrease: () => controller.updateSettings(
+                mutateSettings(
+                  uploadMaxBatchAgeMinutes:
+                      clampToMin(settings.uploadMaxBatchAgeMinutes, -1, 1),
+                ),
+              ),
+              onIncrease: () => controller.updateSettings(
+                mutateSettings(
+                  uploadMaxBatchAgeMinutes:
+                      settings.uploadMaxBatchAgeMinutes + 1,
+                ),
+              ),
+            ),
+            layerStepperTile(
+              title: 'Target chunk size',
+              subtitle:
+                  'При таком количестве pending-записей отправляем пачку.',
+              value: settings.uploadTargetChunkSize,
+              suffix: ' rec',
+              onDecrease: () => controller.updateSettings(
+                mutateSettings(
+                  uploadTargetChunkSize:
+                      clampBetween(settings.uploadTargetChunkSize, -1, 1, 30),
+                ),
+              ),
+              onIncrease: () => controller.updateSettings(
+                mutateSettings(
+                  uploadTargetChunkSize:
+                      clampBetween(settings.uploadTargetChunkSize, 1, 1, 30),
+                ),
+              ),
+            ),
+            layerStepperTile(
+              title: 'Max chunk size',
+              subtitle: 'Жёсткий максимум сервера сейчас 30 записей.',
+              value: settings.uploadMaxChunkSize,
+              suffix: ' rec',
+              onDecrease: () => controller.updateSettings(
+                mutateSettings(
+                  uploadMaxChunkSize:
+                      clampBetween(settings.uploadMaxChunkSize, -1, 1, 30),
+                ),
+              ),
+              onIncrease: () => controller.updateSettings(
+                mutateSettings(
+                  uploadMaxChunkSize:
+                      clampBetween(settings.uploadMaxChunkSize, 1, 1, 30),
+                ),
               ),
             ),
           ]),

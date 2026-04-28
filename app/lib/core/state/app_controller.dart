@@ -29,6 +29,7 @@ import '../services/device_scan_service.dart';
 import '../services/gps_policy_service.dart';
 import '../services/location_capture_service.dart';
 import '../services/platform_bridge_service.dart';
+import '../services/upload_service.dart';
 import '../sync/connector_adapter.dart';
 
 part 'app_controller_devices.dart';
@@ -100,6 +101,7 @@ class AppController extends ChangeNotifier {
   FlashMessage? _flash;
   Timer? _flashTimer;
   Timer? _watchRefreshTimer;
+  Timer? _uploadTimer;
   Future<void>? _runtimeInitializationFuture;
   bool _isSyncingWard = false;
   double _wardSyncProgress = 0;
@@ -1084,6 +1086,7 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _flashTimer?.cancel();
     _watchRefreshTimer?.cancel();
+    _uploadTimer?.cancel();
     _gpsPolicyService.stop();
     super.dispose();
   }

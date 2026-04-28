@@ -8,13 +8,15 @@ const SCHEMA_NAME = "dok26";
 
 const ALLOWED_TABLES = [
   "users",
-  "trust_links",
-  "wearable_devices",
-  "sync_states",
-  "sensor_samples",
-  "location_samples",
-  "alerts",
-  "medical_cards"
+  "devices",
+  "device_keys",
+  "sync_cursors",
+  "location_chunks",
+  "health_chunks",
+  "device_snapshots",
+  "runtime_log_chunks",
+  "device_map_latest",
+  "device_diagnostics_latest"
 ] as const;
 
 const columnsCache = new Map<string, ColumnMetadata[]>();

@@ -42,6 +42,7 @@ export const config = {
   serverPort: toInt(process.env.SERVER_PORT || process.env.PORT, 4100),
   adminUser: process.env.ADMIN_USER || "admin",
   adminPassword: process.env.ADMIN_PASSWORD || "230490admin",
+  ingestKey: process.env.WATCH_GUARD_INGEST_KEY || process.env.INGEST_KEY || "",
   corsOrigins,
   serverVersion: "0.1.0",
   schemaName: "dok26",

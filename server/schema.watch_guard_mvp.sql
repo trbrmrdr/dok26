@@ -39,211 +39,346 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- #################################################################################################################
--- Пользователи
+-- MVP users: минимальная сущность владельца/пациента. Старые поля оставлены совместимыми, core-key теперь external_user_key.
 -- #################################################################################################################
 CREATE TABLE IF NOT EXISTS dok26.users (
   id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
+  external_user_key TEXT,
   role VARCHAR(20) NOT NULL DEFAULT 'ward' CHECK (role IN ('ward','watcher','doctor','admin')),
-  first_name VARCHAR(255),
-  last_name VARCHAR(255),
-  display_name VARCHAR(255),
-  phone VARCHAR(32),
-  email VARCHAR(255),
-  telegram_id BIGINT UNIQUE,
+  display_name TEXT,
+  first_name TEXT,
+  last_name TEXT,
+  phone TEXT,
+  phone_label TEXT,
+  email TEXT,
+  telegram_id BIGINT,
   language_code VARCHAR(10) DEFAULT 'ru',
   status VARCHAR(20) NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled','blocked','pending')),
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE dok26.users ADD COLUMN IF NOT EXISTS external_user_key TEXT;
+ALTER TABLE dok26.users ADD COLUMN IF NOT EXISTS phone_label TEXT;
+ALTER TABLE dok26.users ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_external_user_key
+  ON dok26.users(external_user_key)
+  WHERE external_user_key IS NOT NULL;
+
+DROP TRIGGER IF EXISTS update_users_updated_at ON dok26.users;
 CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON dok26.users
   FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
 
 -- #################################################################################################################
--- Связи доверия
+-- Devices: телефон, часы, Health Connect virtual-device или vendor bridge. stable_device_key связывает переустановки/перепривязки.
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS dok26.trust_links (
-  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
-  subject_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
-  watcher_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
-  relation_type VARCHAR(20) NOT NULL CHECK (relation_type IN ('parent','guardian','doctor','trusted')),
-  can_view_vitals BOOLEAN DEFAULT TRUE,
-  can_view_location BOOLEAN DEFAULT TRUE,
-  can_receive_alerts BOOLEAN DEFAULT TRUE,
-  can_call BOOLEAN DEFAULT TRUE,
-  status VARCHAR(20) NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled','disabled','invited')),
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE (subject_user_id, watcher_user_id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_trust_links_subject_user_id ON dok26.trust_links(subject_user_id);
-CREATE INDEX IF NOT EXISTS idx_trust_links_watcher_user_id ON dok26.trust_links(watcher_user_id);
-
-CREATE TRIGGER update_trust_links_updated_at BEFORE UPDATE ON dok26.trust_links
-  FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
-
--- #################################################################################################################
--- Носимые устройства
--- #################################################################################################################
-CREATE TABLE IF NOT EXISTS dok26.wearable_devices (
+CREATE TABLE IF NOT EXISTS dok26.devices (
   id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
   owner_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
-  source_type VARCHAR(24) NOT NULL CHECK (source_type IN ('healthkit','health_connect','vendor_cloud','manual')),
-  vendor VARCHAR(64) NOT NULL,
-  model VARCHAR(128),
-  platform VARCHAR(20) CHECK (platform IN ('ios','android','wear_os','vendor_cloud','unknown')),
-  external_user_id TEXT,
-  external_device_id TEXT,
-  external_device_key TEXT,
-  sync_status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (sync_status IN ('pending','active','error','revoked','offline')),
-  battery_pct DECIMAL(5,2),
-  is_primary BOOLEAN DEFAULT FALSE,
-  last_seen_at TIMESTAMP,
-  last_sync_at TIMESTAMP,
-  meta JSONB DEFAULT '{}'::jsonb,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  device_kind VARCHAR(24) NOT NULL DEFAULT 'phone' CHECK (device_kind IN ('phone','watch','health_layer','vendor_bridge','unknown')),
+  platform VARCHAR(16) NOT NULL DEFAULT 'unknown' CHECK (platform IN ('android','ios','web','server','unknown')),
+  stable_device_key TEXT NOT NULL,
+  client_device_id TEXT,
+  app_install_id TEXT,
+  label TEXT,
+  vendor TEXT,
+  model TEXT,
+  os_version TEXT,
+  app_version TEXT,
+  package_name TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled','disabled','lost','debug')),
+  capabilities JSONB NOT NULL DEFAULT '{}'::jsonb,
+  permission_state JSONB NOT NULL DEFAULT '{}'::jsonb,
+  meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+  last_seen_at TIMESTAMPTZ,
+  last_location_at TIMESTAMPTZ,
+  last_health_at TIMESTAMPTZ,
+  last_log_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_wearable_devices_owner_user_id ON dok26.wearable_devices(owner_user_id);
-CREATE INDEX IF NOT EXISTS idx_wearable_devices_source_type ON dok26.wearable_devices(source_type);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_stable_device_key ON dok26.devices(stable_device_key);
+CREATE INDEX IF NOT EXISTS idx_devices_owner_user_id ON dok26.devices(owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_devices_last_seen_at ON dok26.devices(last_seen_at DESC);
 
-CREATE TRIGGER update_wearable_devices_updated_at BEFORE UPDATE ON dok26.wearable_devices
+DROP TRIGGER IF EXISTS update_devices_updated_at ON dok26.devices;
+CREATE TRIGGER update_devices_updated_at BEFORE UPDATE ON dok26.devices
+  FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
+
+COMMENT ON TABLE dok26.devices IS
+  'Единая таблица источников данных: телефон, часы, Health Connect virtual-device или vendor bridge.';
+COMMENT ON COLUMN dok26.devices.id IS
+  'Короткий серверный id. Его создаёт БД через dok26.short_id(); приложение не должно пытаться генерировать это значение.';
+COMMENT ON COLUMN dok26.devices.device_kind IS
+  'Классификатор источника данных: phone/watch/health_layer/vendor_bridge. Не участвует в уникальности и не является identity; нужен только для фильтров, диагностики и выбора обработчика.';
+COMMENT ON COLUMN dok26.devices.stable_device_key IS
+  'Стабильный ключ устройства внутри нашей системы. Можно передать явно или вывести как wgdev_ + sha256(watch_guard_device_v1|platform|package|vendor|model|appInstallId/clientDeviceId).';
+COMMENT ON COLUMN dok26.devices.app_install_id IS
+  'Локальный id установки приложения. Создаётся на первом запуске и хранится локально; это основной seed для stable_device_key, если физический device id недоступен.';
+COMMENT ON COLUMN dok26.devices.client_device_id IS
+  'Опциональный id устройства от клиента/ОС/vendor layer. Используется как fallback seed для stable_device_key.';
+
+-- #################################################################################################################
+-- Device keys: как сервер принимает dev/prod ключи телефона. key_hash хранит sha256, key_prefix нужен для удалённой диагностики.
+-- #################################################################################################################
+CREATE TABLE IF NOT EXISTS dok26.device_keys (
+  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
+  device_id TEXT NOT NULL REFERENCES dok26.devices(id) ON DELETE CASCADE,
+  key_type VARCHAR(20) NOT NULL DEFAULT 'install' CHECK (key_type IN ('install','dev_shared','api')),
+  key_prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled','revoked')),
+  last_used_at TIMESTAMPTZ,
+  meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (device_id, key_hash)
+);
+
+CREATE INDEX IF NOT EXISTS idx_device_keys_device_id ON dok26.device_keys(device_id);
+CREATE INDEX IF NOT EXISTS idx_device_keys_key_prefix ON dok26.device_keys(key_prefix);
+
+DROP TRIGGER IF EXISTS update_device_keys_updated_at ON dok26.device_keys;
+CREATE TRIGGER update_device_keys_updated_at BEFORE UPDATE ON dok26.device_keys
   FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
 
 -- #################################################################################################################
--- Состояния синхронизации
+-- Sync cursors: compact state по потокам upload/download, без отдельной строки на каждый sample.
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS dok26.sync_states (
+CREATE TABLE IF NOT EXISTS dok26.sync_cursors (
   id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
-  device_id TEXT NOT NULL REFERENCES dok26.wearable_devices(id) ON DELETE CASCADE,
-  sync_scope VARCHAR(24) NOT NULL CHECK (sync_scope IN ('vitals','location','sleep','activity','device')),
+  device_id TEXT NOT NULL REFERENCES dok26.devices(id) ON DELETE CASCADE,
+  sync_scope VARCHAR(24) NOT NULL CHECK (sync_scope IN ('location','health','runtime_logs','device_state','alerts')),
   cursor_value TEXT,
-  last_pulled_at TIMESTAMP,
-  last_pushed_at TIMESTAMP,
-  last_success_at TIMESTAMP,
+  pending_count INTEGER NOT NULL DEFAULT 0,
+  last_uploaded_at TIMESTAMPTZ,
+  last_success_at TIMESTAMPTZ,
   last_error TEXT,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (device_id, sync_scope)
 );
 
-CREATE INDEX IF NOT EXISTS idx_sync_states_device_id ON dok26.sync_states(device_id);
+CREATE INDEX IF NOT EXISTS idx_sync_cursors_device_id ON dok26.sync_cursors(device_id);
 
-CREATE TRIGGER update_sync_states_updated_at BEFORE UPDATE ON dok26.sync_states
+DROP TRIGGER IF EXISTS update_sync_cursors_updated_at ON dok26.sync_cursors;
+CREATE TRIGGER update_sync_cursors_updated_at BEFORE UPDATE ON dok26.sync_cursors
   FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
 
 -- #################################################################################################################
--- Замеры сенсоров
+-- GPS chunks: максимум 30 точек в одной записи. Для карты сервер отдаёт path_geojson и bbox без PostGIS-зависимости.
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS dok26.sensor_samples (
+CREATE TABLE IF NOT EXISTS dok26.location_chunks (
   id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
-  subject_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
-  device_id TEXT REFERENCES dok26.wearable_devices(id) ON DELETE SET NULL,
-  external_sample_id TEXT,
-  sample_type VARCHAR(32) NOT NULL CHECK (sample_type IN (
-    'heart_rate_bpm',
-    'spo2_pct',
-    'heart_rate_variability_ms',
-    'steps',
-    'battery_pct',
-    'device_online',
-    'fall_event',
-    'manual_event'
-  )),
-  measured_at TIMESTAMP NOT NULL,
-  value_num DECIMAL(12,4),
-  value_text VARCHAR(255),
-  value_unit VARCHAR(32),
-  sample_status VARCHAR(20) DEFAULT 'raw' CHECK (sample_status IN ('raw','derived','corrected')),
-  source_quality VARCHAR(20) DEFAULT 'normal' CHECK (source_quality IN ('normal','estimated','low_confidence')),
-  extra JSONB DEFAULT '{}'::jsonb,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  owner_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
+  device_id TEXT NOT NULL REFERENCES dok26.devices(id) ON DELETE CASCADE,
+  chunk_key TEXT NOT NULL,
+  source_adapter_id TEXT NOT NULL DEFAULT 'gps',
+  recorded_start_at TIMESTAMPTZ NOT NULL,
+  recorded_end_at TIMESTAMPTZ NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  point_count SMALLINT NOT NULL CHECK (point_count BETWEEN 1 AND 30),
+  first_latitude DECIMAL(10,7) NOT NULL,
+  first_longitude DECIMAL(10,7) NOT NULL,
+  last_latitude DECIMAL(10,7) NOT NULL,
+  last_longitude DECIMAL(10,7) NOT NULL,
+  min_accuracy_m DECIMAL(10,2),
+  max_accuracy_m DECIMAL(10,2),
+  bbox JSONB NOT NULL DEFAULT '{}'::jsonb,
+  path_geojson JSONB NOT NULL DEFAULT '{}'::jsonb,
+  points JSONB NOT NULL,
+  meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (device_id, chunk_key)
 );
 
-CREATE INDEX IF NOT EXISTS idx_sensor_samples_subject_type_time
-  ON dok26.sensor_samples(subject_user_id, sample_type, measured_at DESC);
+CREATE INDEX IF NOT EXISTS idx_location_chunks_device_time
+  ON dok26.location_chunks(device_id, recorded_end_at DESC);
+CREATE INDEX IF NOT EXISTS idx_location_chunks_owner_time
+  ON dok26.location_chunks(owner_user_id, recorded_end_at DESC);
 
-CREATE INDEX IF NOT EXISTS idx_sensor_samples_device_time
-  ON dok26.sensor_samples(device_id, measured_at DESC);
-
--- #################################################################################################################
--- Геолокационные точки
--- #################################################################################################################
-CREATE TABLE IF NOT EXISTS dok26.location_samples (
-  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
-  subject_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
-  device_id TEXT REFERENCES dok26.wearable_devices(id) ON DELETE SET NULL,
-  measured_at TIMESTAMP NOT NULL,
-  latitude DECIMAL(10,7) NOT NULL,
-  longitude DECIMAL(10,7) NOT NULL,
-  accuracy_m DECIMAL(10,2),
-  speed_mps DECIMAL(10,3),
-  altitude_m DECIMAL(10,2),
-  bearing_deg DECIMAL(10,2),
-  extra JSONB DEFAULT '{}'::jsonb,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_location_samples_subject_time
-  ON dok26.location_samples(subject_user_id, measured_at DESC);
-
-CREATE INDEX IF NOT EXISTS idx_location_samples_device_time
-  ON dok26.location_samples(device_id, measured_at DESC);
-
--- #################################################################################################################
--- Тревоги
--- #################################################################################################################
-CREATE TABLE IF NOT EXISTS dok26.alerts (
-  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
-  subject_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
-  device_id TEXT REFERENCES dok26.wearable_devices(id) ON DELETE SET NULL,
-  trust_link_id TEXT REFERENCES dok26.trust_links(id) ON DELETE SET NULL,
-  alert_type VARCHAR(32) NOT NULL CHECK (alert_type IN (
-    'sos',
-    'high_heart_rate',
-    'low_heart_rate',
-    'fall_detected',
-    'device_offline',
-    'battery_low',
-    'geofence_exit'
-  )),
-  severity VARCHAR(16) NOT NULL DEFAULT 'warn' CHECK (severity IN ('info','warn','critical')),
-  status VARCHAR(16) NOT NULL DEFAULT 'new' CHECK (status IN ('new','sent','acked','closed')),
-  title VARCHAR(255),
-  message TEXT,
-  payload JSONB DEFAULT '{}'::jsonb,
-  triggered_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  acked_at TIMESTAMP,
-  acked_by_user_id TEXT REFERENCES dok26.users(id) ON DELETE SET NULL,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_alerts_subject_status_time
-  ON dok26.alerts(subject_user_id, status, triggered_at DESC);
-
-CREATE TRIGGER update_alerts_updated_at BEFORE UPDATE ON dok26.alerts
+DROP TRIGGER IF EXISTS update_location_chunks_updated_at ON dok26.location_chunks;
+CREATE TRIGGER update_location_chunks_updated_at BEFORE UPDATE ON dok26.location_chunks
   FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
 
 -- #################################################################################################################
--- Медицинские карточки
+-- Health chunks: пульс/SpO2/steps/battery компактно, до 30 samples на передачу.
 -- #################################################################################################################
-CREATE TABLE IF NOT EXISTS dok26.medical_cards (
+CREATE TABLE IF NOT EXISTS dok26.health_chunks (
   id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
-  subject_user_id TEXT NOT NULL UNIQUE REFERENCES dok26.users(id) ON DELETE CASCADE,
-  birth_date DATE,
-  sex VARCHAR(16) CHECK (sex IN ('male','female','other','unknown')),
-  blood_type VARCHAR(8),
-  allergies TEXT,
-  diagnoses TEXT,
-  medicines TEXT,
-  doctor_name VARCHAR(255),
-  doctor_phone VARCHAR(32),
-  emergency_notes TEXT,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  owner_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
+  device_id TEXT NOT NULL REFERENCES dok26.devices(id) ON DELETE CASCADE,
+  chunk_key TEXT NOT NULL,
+  source_adapter_id TEXT NOT NULL DEFAULT 'health_connect',
+  recorded_start_at TIMESTAMPTZ NOT NULL,
+  recorded_end_at TIMESTAMPTZ NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  sample_count SMALLINT NOT NULL CHECK (sample_count BETWEEN 1 AND 30),
+  samples JSONB NOT NULL,
+  summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+  meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (device_id, chunk_key)
 );
 
-CREATE TRIGGER update_medical_cards_updated_at BEFORE UPDATE ON dok26.medical_cards
+CREATE INDEX IF NOT EXISTS idx_health_chunks_device_time
+  ON dok26.health_chunks(device_id, recorded_end_at DESC);
+CREATE INDEX IF NOT EXISTS idx_health_chunks_owner_time
+  ON dok26.health_chunks(owner_user_id, recorded_end_at DESC);
+
+DROP TRIGGER IF EXISTS update_health_chunks_updated_at ON dok26.health_chunks;
+CREATE TRIGGER update_health_chunks_updated_at BEFORE UPDATE ON dok26.health_chunks
   FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
+
+-- #################################################################################################################
+-- Device snapshots: permissions/runtime/build state для удалённой диагностики без чтения миллиона логов.
+-- #################################################################################################################
+CREATE TABLE IF NOT EXISTS dok26.device_snapshots (
+  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
+  owner_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
+  device_id TEXT NOT NULL REFERENCES dok26.devices(id) ON DELETE CASCADE,
+  snapshot_key TEXT NOT NULL,
+  recorded_at TIMESTAMPTZ NOT NULL,
+  runtime_state JSONB NOT NULL DEFAULT '{}'::jsonb,
+  permission_state JSONB NOT NULL DEFAULT '{}'::jsonb,
+  health_connect_state JSONB NOT NULL DEFAULT '{}'::jsonb,
+  location_state JSONB NOT NULL DEFAULT '{}'::jsonb,
+  app_state JSONB NOT NULL DEFAULT '{}'::jsonb,
+  raw JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (device_id, snapshot_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_device_snapshots_device_time
+  ON dok26.device_snapshots(device_id, recorded_at DESC);
+
+DROP TRIGGER IF EXISTS update_device_snapshots_updated_at ON dok26.device_snapshots;
+CREATE TRIGGER update_device_snapshots_updated_at BEFORE UPDATE ON dok26.device_snapshots
+  FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
+
+-- #################################################################################################################
+-- Runtime logs chunks: до 30 событий в записи, чтобы удалённо понимать permission/Health Connect/GPS failures.
+-- #################################################################################################################
+CREATE TABLE IF NOT EXISTS dok26.runtime_log_chunks (
+  id TEXT PRIMARY KEY DEFAULT dok26.short_id(),
+  owner_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE,
+  device_id TEXT NOT NULL REFERENCES dok26.devices(id) ON DELETE CASCADE,
+  chunk_key TEXT NOT NULL,
+  recorded_start_at TIMESTAMPTZ NOT NULL,
+  recorded_end_at TIMESTAMPTZ NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  event_count SMALLINT NOT NULL CHECK (event_count BETWEEN 1 AND 30),
+  max_level VARCHAR(12) NOT NULL DEFAULT 'info' CHECK (max_level IN ('debug','info','warn','error','fatal')),
+  scopes TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  events JSONB NOT NULL,
+  summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (device_id, chunk_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_runtime_log_chunks_device_time
+  ON dok26.runtime_log_chunks(device_id, recorded_end_at DESC);
+CREATE INDEX IF NOT EXISTS idx_runtime_log_chunks_owner_time
+  ON dok26.runtime_log_chunks(owner_user_id, recorded_end_at DESC);
+
+DROP TRIGGER IF EXISTS update_runtime_log_chunks_updated_at ON dok26.runtime_log_chunks;
+CREATE TRIGGER update_runtime_log_chunks_updated_at BEFORE UPDATE ON dok26.runtime_log_chunks
+  FOR EACH ROW EXECUTE FUNCTION dok26.update_updated_at_column();
+
+-- #################################################################################################################
+-- Map/diagnostic read models.
+-- #################################################################################################################
+CREATE OR REPLACE VIEW dok26.device_map_latest AS
+SELECT
+  d.id AS id,
+  d.id AS device_id,
+  d.owner_user_id,
+  u.external_user_key,
+  d.stable_device_key,
+  d.device_kind,
+  d.platform,
+  d.label,
+  d.vendor,
+  d.model,
+  d.app_version,
+  d.status,
+  d.permission_state,
+  d.last_seen_at,
+  lc.id AS latest_location_chunk_id,
+  lc.recorded_end_at AS latest_location_at,
+  lc.point_count AS latest_point_count,
+  lc.last_latitude,
+  lc.last_longitude,
+  lc.max_accuracy_m,
+  lc.bbox,
+  lc.path_geojson,
+  d.updated_at
+FROM dok26.devices d
+JOIN dok26.users u ON u.id = d.owner_user_id
+LEFT JOIN LATERAL (
+  SELECT *
+  FROM dok26.location_chunks item
+  WHERE item.device_id = d.id
+  ORDER BY item.recorded_end_at DESC
+  LIMIT 1
+) lc ON TRUE;
+
+CREATE OR REPLACE VIEW dok26.device_diagnostics_latest AS
+SELECT
+  d.id AS id,
+  d.id AS device_id,
+  d.owner_user_id,
+  d.stable_device_key,
+  d.device_kind,
+  d.platform,
+  d.label,
+  d.vendor,
+  d.model,
+  d.os_version,
+  d.app_version,
+  d.package_name,
+  d.status,
+  d.last_seen_at,
+  d.last_location_at,
+  d.last_health_at,
+  d.last_log_at,
+  ds.id AS latest_snapshot_id,
+  ds.recorded_at AS latest_snapshot_at,
+  ds.permission_state AS latest_permission_state,
+  ds.health_connect_state AS latest_health_connect_state,
+  ds.location_state AS latest_location_state,
+  ds.runtime_state AS latest_runtime_state,
+  hc.id AS latest_health_chunk_id,
+  hc.recorded_end_at AS latest_health_at,
+  hc.summary AS latest_health_summary,
+  rlc.id AS latest_log_chunk_id,
+  rlc.recorded_end_at AS latest_log_at,
+  rlc.max_level AS latest_log_level,
+  rlc.summary AS latest_log_summary,
+  d.updated_at
+FROM dok26.devices d
+LEFT JOIN LATERAL (
+  SELECT * FROM dok26.device_snapshots item
+  WHERE item.device_id = d.id
+  ORDER BY item.recorded_at DESC
+  LIMIT 1
+) ds ON TRUE
+LEFT JOIN LATERAL (
+  SELECT * FROM dok26.health_chunks item
+  WHERE item.device_id = d.id
+  ORDER BY item.recorded_end_at DESC
+  LIMIT 1
+) hc ON TRUE
+LEFT JOIN LATERAL (
+  SELECT * FROM dok26.runtime_log_chunks item
+  WHERE item.device_id = d.id
+  ORDER BY item.recorded_end_at DESC
+  LIMIT 1
+) rlc ON TRUE;

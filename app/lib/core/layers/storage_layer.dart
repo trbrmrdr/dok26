@@ -97,12 +97,14 @@ class StorageLayer {
   static Future<StorageUiStateSnapshot> loadUiState() =>
       _StoragePrefsStore.loadUiState();
 
-  static Future<AppPrefsState> loadPrefsState() => AppPrefsStore.loadPrefsState();
+  static Future<AppPrefsState> loadPrefsState() =>
+      AppPrefsStore.loadPrefsState();
 
   static Future<DeviceRuntimeState> loadDeviceRuntime() =>
       AppPrefsStore.loadDeviceRuntime();
 
-  static Future<UiSummaryState> loadUiSummary() => AppPrefsStore.loadUiSummary();
+  static Future<UiSummaryState> loadUiSummary() =>
+      AppPrefsStore.loadUiSummary();
 
   static Future<void> persistUiState({
     required AppPrefsState prefsState,
@@ -205,6 +207,62 @@ class StorageLayer {
       deviceId: deviceId,
       limit: limit,
     );
+  }
+
+  static Future<List<DeviceVitalRecord>> loadPendingVitals(
+    StorageLayerContext context, {
+    int limit = 30,
+  }) {
+    return context.localDatabase.loadPendingVitals(limit: limit);
+  }
+
+  static Future<List<DeviceMetricRecord>> loadPendingMetrics(
+    StorageLayerContext context, {
+    int limit = 30,
+  }) {
+    return context.localDatabase.loadPendingMetrics(limit: limit);
+  }
+
+  static Future<List<DeviceLocationRecord>> loadPendingLocations(
+    StorageLayerContext context, {
+    int limit = 30,
+  }) {
+    return context.localDatabase.loadPendingLocations(limit: limit);
+  }
+
+  static Future<List<DeviceStateRecord>> loadPendingDeviceStates(
+    StorageLayerContext context, {
+    int limit = 30,
+  }) {
+    return context.localDatabase.loadPendingDeviceStates(limit: limit);
+  }
+
+  static Future<void> markVitalsUploaded(
+    StorageLayerContext context,
+    List<String> ids,
+  ) {
+    return context.localDatabase.markVitalsUploaded(ids);
+  }
+
+  static Future<void> markMetricsUploaded(
+    StorageLayerContext context,
+    List<String> ids,
+  ) {
+    return context.localDatabase.markMetricsUploaded(ids);
+  }
+
+  static Future<void> markLocationsUploaded(
+    StorageLayerContext context,
+    List<String> ids,
+  ) {
+    return context.localDatabase.markLocationsUploaded(ids);
+  }
+
+  static Future<void> markDeviceStatesUploaded(
+    StorageLayerContext context,
+    List<String> ids,
+  ) {
+    return context.localDatabase.markDeviceStatesUploaded(ids);
   }
 
   static Future<void> insertVital(

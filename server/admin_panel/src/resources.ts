@@ -10,59 +10,75 @@ export const resources = [
     show: AutoShow
   },
   {
-    name: "dok26.trust_links",
-    label: "Trust Links",
+    name: "dok26.devices",
+    label: "Devices",
     list: AutoList,
     edit: AutoEdit,
     create: AutoCreate,
     show: AutoShow
   },
   {
-    name: "dok26.wearable_devices",
-    label: "Wearable Devices",
+    name: "dok26.device_keys",
+    label: "Device Keys",
     list: AutoList,
     edit: AutoEdit,
     create: AutoCreate,
     show: AutoShow
   },
   {
-    name: "dok26.sync_states",
-    label: "Sync States",
+    name: "dok26.sync_cursors",
+    label: "Sync Cursors",
     list: AutoList,
     edit: AutoEdit,
     create: AutoCreate,
     show: AutoShow
   },
   {
-    name: "dok26.sensor_samples",
-    label: "Sensor Samples",
+    name: "dok26.location_chunks",
+    label: "Location Chunks",
     list: AutoList,
     edit: AutoEdit,
     create: AutoCreate,
     show: AutoShow
   },
   {
-    name: "dok26.location_samples",
-    label: "Location Samples",
+    name: "dok26.health_chunks",
+    label: "Health Chunks",
     list: AutoList,
     edit: AutoEdit,
     create: AutoCreate,
     show: AutoShow
   },
   {
-    name: "dok26.alerts",
-    label: "Alerts",
+    name: "dok26.device_snapshots",
+    label: "Device Snapshots",
     list: AutoList,
     edit: AutoEdit,
     create: AutoCreate,
     show: AutoShow
   },
   {
-    name: "dok26.medical_cards",
-    label: "Medical Cards",
+    name: "dok26.runtime_log_chunks",
+    label: "Runtime Log Chunks",
     list: AutoList,
     edit: AutoEdit,
     create: AutoCreate,
+    show: AutoShow
+  },
+  {
+    name: "dok26.device_map_latest",
+    label: "Map Latest",
+    list: AutoList,
+    edit: undefined,
+    create: undefined,
+    show: AutoShow
+  },
+  {
+    name: "dok26.device_diagnostics_latest",
+    label: "Diagnostics Latest",
+    list: AutoList,
+    edit: undefined,
+    create: undefined,
     show: AutoShow
   }
 ] as const;

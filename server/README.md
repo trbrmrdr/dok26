@@ -63,3 +63,15 @@ npm run dev
 - health: `http://localhost:4100/api/health`
 - admin api: `http://localhost:4100/admin`
 - admin ui: `http://localhost:5174`
+
+## Новые MVP endpoints
+
+- `POST /api/devices/register` — регистрирует пользователя и телефон/часы по `stableDeviceKey`.
+- `POST /api/ingest/location-chunk` — сохраняет GPS chunk до 30 точек.
+- `POST /api/ingest/health-chunk` — сохраняет health chunk до 30 samples.
+- `POST /api/ingest/runtime-log-chunk` — сохраняет runtime/log chunk до 30 events.
+- `POST /api/ingest/device-snapshot` — сохраняет permission/runtime snapshot.
+- `GET /api/map/devices` — последние координаты/геометрия устройств для карты.
+- `GET /api/diagnostics/devices` — последние состояния устройств для удалённой диагностики.
+
+Подробный payload описан в [03_server_db_mvp.md](./03_server_db_mvp.md).

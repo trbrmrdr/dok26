@@ -1,275 +1,236 @@
 # Сервер и база данных для MVP
 
-## Как должен выглядеть сервер
+## Что поменялось
 
-Сервер для MVP должен быть маленьким и прямым, по стилю близким к `spi.ski`:
+Старое описание хранило GPS и health как одиночные строки `location_samples` / `sensor_samples`. Для текущей разработки это неудобно: много insert'ов, много запросов, сложно отлаживать удалённый телефон.
 
-- компактные REST routes;
-- `TEXT` id через `short_id()`;
-- `snake_case`;
-- минимальные `jsonb` только там, где реально нужна гибкость;
-- все наблюдаемые данные нормализуются на сервере;
-- сервер хранит историю, связи людей, устройства, синки и тревоги.
+Новая схема хранит потоковые данные чанками:
 
-## Минимальные серверные модули
+- `devices` — телефон, часы, Health Connect virtual-device или vendor bridge.
+- `device_keys` — короткий prefix и sha256 ключа устройства для диагностики и ingest.
+- `location_chunks` — до 30 GPS-точек в одной записи.
+- `health_chunks` — до 30 health samples в одной записи.
+- `device_snapshots` — compact snapshot разрешений/runtime/Health Connect/location.
+- `runtime_log_chunks` — до 30 runtime/log events в одной записи.
+- `sync_cursors` — последний загруженный cursor по потокам.
+- `device_map_latest` — read model для карты.
+- `device_diagnostics_latest` — read model для удалённой диагностики.
 
-- `routes/health.ts`
-- `routes/users.ts`
-- `routes/trust-links.ts`
-- `routes/devices.ts`
-- `routes/sync.ts`
-- `routes/alerts.ts`
-- `routes/wards.ts`
+## Почему чанки
 
-## Минимальное API
+Одна координата в одной строке быстро превращается в нечитаемую и дорогую историю. Для MVP телефон должен отправлять компактный пакет:
 
-### Публичное
+- 15-30 GPS-точек за интервал;
+- 15-30 health samples за интервал;
+- 15-30 runtime/log events за интервал.
 
-- `GET /api/health`
-- `POST /api/users/register`
-- `POST /api/users/login`
+Сервер делает `UPSERT` по `(device_id, chunk_key)`, поэтому повторная отправка одного и того же пакета не создаёт дубли.
 
-### Пользователь и профиль
+## Основные таблицы
 
-- `GET /api/users/profile`
-- `PATCH /api/users/profile`
+### users
 
-### Связи
-
-- `POST /api/trust-links`
-- `GET /api/trust-links`
-- `PATCH /api/trust-links/:id`
-
-### Устройства
-
-- `POST /api/devices/register`
-- `GET /api/devices`
-- `PATCH /api/devices/:id`
-
-### Синхронизация
-
-- `POST /api/sync/vitals/batch`
-- `POST /api/sync/location/batch`
-- `POST /api/sync/device-state`
-- `GET /api/sync/cursor/:device_id`
-
-### Тревоги
-
-- `POST /api/alerts/sos`
-- `GET /api/alerts`
-- `PATCH /api/alerts/:id/ack`
-
-### Дашборд
-
-- `GET /api/wards`
-- `GET /api/wards/:id/summary`
-- `GET /api/wards/:id/vitals`
-- `GET /api/wards/:id/location`
-- `GET /api/wards/:id/card`
-
-## Модель сущностей
-
-### 1. users
-
-Одна таблица аккаунтов для всех ролей.
+Минимальный пользователь или наблюдаемый человек.
 
 Ключевые поля:
 
-- `id`
-- `role`
-- `first_name`
-- `last_name`
-- `display_name`
-- `phone`
-- `email`
-- `telegram_id` optional
-- `language_code`
-- `status`
-- `created_at`
-- `updated_at`
+- `id` — короткий серверный id.
+- `external_user_key` — стабильный client/server key, если есть.
+- `display_name`, `phone`, `phone_label`.
+- `meta` — только расширения, не core filters.
 
-### 2. trust_links
+### devices
 
-Связь между наблюдаемым человеком и доверенным лицом.
+Телефон создаётся как отдельное устройство. Через `stable_device_key` сервер связывает установку приложения, повторные upload'ы и будущие перепривязки.
+
+`device_kind` не является ID и не участвует в уникальности. Это только классификатор источника данных: сейчас почти всегда можно слать `phone`, позже туда лягут `watch`, `health_layer`, `vendor_bridge`.
 
 Ключевые поля:
 
-- `id`
-- `subject_user_id`
-- `watcher_user_id`
-- `relation_type`
-- `can_view_vitals`
-- `can_view_location`
-- `can_receive_alerts`
-- `can_call`
-- `status`
-- `created_at`
-- `updated_at`
+- `id` — короткий серверный id.
+- `owner_user_id`.
+- `device_kind` — `phone`, `watch`, `health_layer`, `vendor_bridge`, `unknown`; только фильтр/диагностика, не identity.
+- `platform` — `android`, `ios`, `web`, `server`, `unknown`.
+- `stable_device_key` — главный ключ устройства внутри нашей системы. Его можно передать явно или сервер выведет его из `appInstallId` / `clientDeviceId`.
+- `client_device_id`, `app_install_id`.
+- `vendor`, `model`, `os_version`, `app_version`, `package_name`.
+- `capabilities`, `permission_state`, `meta`.
+- `last_seen_at`, `last_location_at`, `last_health_at`, `last_log_at`.
 
-### 3. wearable_devices
+### device_keys
 
-Логическая запись часов, браслета или phone bridge.
+Таблица показывает, как сервер принимает ключи телефона.
 
-Ключевые поля:
+- `device_id`.
+- `key_type` — сейчас `install`, `dev_shared`, `api`.
+- `key_prefix` — короткая видимая часть ключа.
+- `key_hash` — sha256 полного ключа.
+- `status`, `last_used_at`.
 
-- `id`
-- `owner_user_id`
-- `source_type`
-- `vendor`
-- `model`
-- `platform`
-- `external_user_id`
-- `external_device_id`
-- `external_device_key`
-- `sync_status`
-- `battery_pct`
-- `last_seen_at`
-- `last_sync_at`
-- `meta`
-- `created_at`
-- `updated_at`
+## Как делать уникальный device id
 
-### 4. sync_states
+Серверный `devices.id` генерируется БД через `dok26.short_id()`. Мобильное приложение его не придумывает.
 
-Хранит cursor и состояние конкретного потока синка.
+Мобильное приложение должно один раз создать и локально сохранить `appInstallId`, например UUID. При регистрации можно не передавать `stableDeviceKey`; сервер сам сделает mix:
 
-- `id`
-- `device_id`
-- `sync_scope`
-- `cursor_value`
-- `last_pulled_at`
-- `last_pushed_at`
-- `last_success_at`
-- `last_error`
-- `updated_at`
-
-### 5. sensor_samples
-
-Нормализованная таблица всех витальных и телеметрических значений.
-
-- `id`
-- `subject_user_id`
-- `device_id`
-- `external_sample_id`
-- `sample_type`
-- `measured_at`
-- `value_num`
-- `value_text`
-- `value_unit`
-- `sample_status`
-- `source_quality`
-- `extra`
-- `created_at`
-
-### 6. location_samples
-
-- `id`
-- `subject_user_id`
-- `device_id`
-- `measured_at`
-- `latitude`
-- `longitude`
-- `accuracy_m`
-- `speed_mps`
-- `altitude_m`
-- `bearing_deg`
-- `extra`
-- `created_at`
-
-### 7. alerts
-
-- `id`
-- `subject_user_id`
-- `device_id`
-- `trust_link_id`
-- `alert_type`
-- `severity`
-- `status`
-- `title`
-- `message`
-- `payload`
-- `triggered_at`
-- `acked_at`
-- `acked_by_user_id`
-- `created_at`
-- `updated_at`
-
-### 8. medical_cards
-
-Минимальная карточка наблюдаемого человека.
-
-- `id`
-- `subject_user_id`
-- `birth_date`
-- `sex`
-- `blood_type`
-- `allergies`
-- `diagnoses`
-- `medicines`
-- `doctor_name`
-- `doctor_phone`
-- `emergency_notes`
-- `created_at`
-- `updated_at`
-
-## Минимальные связи
-
-```mermaid
-erDiagram
-  users ||--o{ trust_links : "subject_user_id"
-  users ||--o{ trust_links : "watcher_user_id"
-  users ||--o{ wearable_devices : "owner_user_id"
-  users ||--o{ sensor_samples : "subject_user_id"
-  users ||--o{ location_samples : "subject_user_id"
-  users ||--o{ alerts : "subject_user_id"
-  users ||--|| medical_cards : "subject_user_id"
-  wearable_devices ||--o{ sync_states : "device_id"
-  wearable_devices ||--o{ sensor_samples : "device_id"
-  wearable_devices ||--o{ location_samples : "device_id"
-  wearable_devices ||--o{ alerts : "device_id"
-  trust_links ||--o{ alerts : "trust_link_id"
+```ts
+stableDeviceKey =
+  "wgdev_" + sha256(
+    "watch_guard_device_v1|platform|packageName|vendor|model|appInstallId"
+  ).slice(0, 32)
 ```
 
-## Минимальные типы sample
+Практическая строка без SQL `CREATE`:
 
-Для `sensor_samples.sample_type` на MVP достаточно:
+```text
+stable_device_key = wgdev_<sha256(watch_guard_device_v1|android|com.example.watch_guard_flutter|HONOR|VER-N49|appInstallId)[0:32]>
+```
 
-- `heart_rate_bpm`
-- `spo2_pct`
-- `heart_rate_variability_ms`
-- `steps`
-- `battery_pct`
-- `device_online`
-- `fall_event`
-- `manual_event`
+Если приложение переустановили и `appInstallId` потерян, это будет новая установка и новый `stable_device_key`. Если нужен именно физический телефон через переустановки, позже можно добавить Android ID / vendor ID как `clientDeviceId`, но сырой ID лучше не хранить, только hash-mix.
 
-## Типы тревог
+### location_chunks
 
-- `sos`
-- `high_heart_rate`
-- `low_heart_rate`
-- `fall_detected`
-- `device_offline`
-- `battery_low`
-- `geofence_exit`
+GPS хранится не отдельными координатами, а чанком.
 
-## Рекомендация по auth
+- `chunk_key` — идемпотентный ключ пакета.
+- `recorded_start_at`, `recorded_end_at`.
+- `point_count` — 1-30.
+- `first_latitude`, `first_longitude`.
+- `last_latitude`, `last_longitude`.
+- `min_accuracy_m`, `max_accuracy_m`.
+- `bbox`.
+- `path_geojson` — готовая геометрия для карты.
+- `points` — compact JSON array: `t`, `lat`, `lon`, `acc`, `p`, `sp`, `alt`, `bearing`.
 
-Если хочешь опереться на текущий стек `spi.ski`, можно сохранить:
+### health_chunks
 
-- `telegram_id` optional in `users`;
-- Telegram как вторичный канал уведомлений;
-- web auth отдельно, без жёсткой зависимости от Telegram.
+Health Connect / BLE / vendor cloud данные чанками.
 
-Это даст:
+- `chunk_key`.
+- `recorded_start_at`, `recorded_end_at`.
+- `sample_count` — 1-30.
+- `samples` — compact JSON array: `t`, `hr`, `spo2`, `steps`, `battery`, `source`, `pkg`.
+- `summary` — latest values и counts для быстрого просмотра.
 
-- web-first продукт;
-- быстрый fallback-канал уведомлений;
-- минимум лишней сложности в MVP.
+### device_snapshots
 
-## Следующий шаг по серверу
+Состояние телефона для удалённого debug.
 
-1. Зафиксировать точный список из 3 моделей часов.
-2. Утвердить `source_type` для каждой модели.
-3. Подтвердить минимальные пороги тревог.
-4. После этого уже писать реальный каркас сервера и миграцию схемы.
+- `runtime_state`.
+- `permission_state`.
+- `health_connect_state`.
+- `location_state`.
+- `app_state`.
+- `raw`.
+
+### runtime_log_chunks
+
+Runtime logs для понимания проблем на телефоне без adb.
+
+- `event_count` — 1-30.
+- `max_level`.
+- `scopes`.
+- `events` — compact JSON array: `t`, `level`, `scope`, `message`, `context`.
+- `summary`.
+
+## API
+
+### Регистрация телефона
+
+`POST /api/devices/register`
+
+```json
+{
+  "user": {
+    "externalUserKey": "local-user-001",
+    "displayName": "Alexandr"
+  },
+  "device": {
+    "appInstallId": "local-install-uuid-created-on-first-launch",
+    "deviceKind": "phone",
+    "platform": "android",
+    "vendor": "HONOR",
+    "model": "VER-N49",
+    "osVersion": "Android 16",
+    "appVersion": "1.0.1+2",
+    "packageName": "com.example.watch_guard_flutter",
+    "permissionState": {
+      "location": true,
+      "backgroundLocation": true,
+      "healthConnect": "partial"
+    }
+  },
+  "deviceKey": "dev-local-secret"
+}
+```
+
+### GPS chunk
+
+`POST /api/ingest/location-chunk`
+
+```json
+{
+  "stableDeviceKey": "honor-ver-n49-alexandr-main",
+  "deviceKey": "dev-local-secret",
+  "chunkKey": "gps-20260427-1430-0001",
+  "points": [
+    { "t": "2026-04-27T14:30:00Z", "lat": 59.9403, "lon": 30.62947, "acc": 600, "p": "gps_only" }
+  ]
+}
+```
+
+### Health chunk
+
+`POST /api/ingest/health-chunk`
+
+```json
+{
+  "stableDeviceKey": "honor-ver-n49-alexandr-main",
+  "deviceKey": "dev-local-secret",
+  "chunkKey": "hc-20260427-1430-0001",
+  "sourceAdapterId": "health_connect",
+  "samples": [
+    { "t": "2026-04-27T14:30:00Z", "hr": 82, "spo2": 97, "steps": 1400, "source": "Health Connect" }
+  ]
+}
+```
+
+### Runtime logs
+
+`POST /api/ingest/runtime-log-chunk`
+
+```json
+{
+  "stableDeviceKey": "honor-ver-n49-alexandr-main",
+  "deviceKey": "dev-local-secret",
+  "chunkKey": "runtime-20260427-1430-0001",
+  "events": [
+    { "t": "2026-04-27T14:30:00Z", "level": "warn", "scope": "perm", "message": "Health Connect partial: READ_HEART_RATE only" }
+  ]
+}
+```
+
+### Snapshot
+
+`POST /api/ingest/device-snapshot`
+
+Сюда отправляются текущие permission/runtime/Health Connect states после запуска, resume, ошибки или смены разрешений.
+
+### Read API
+
+- `GET /api/map/devices`
+- `GET /api/map/devices/:deviceId/location-chunks`
+- `GET /api/diagnostics/devices`
+- `GET /api/diagnostics/devices/:deviceId`
+
+## Админка
+
+React-admin показывает новые таблицы и views:
+
+- `dok26.devices`
+- `dok26.location_chunks`
+- `dok26.health_chunks`
+- `dok26.device_snapshots`
+- `dok26.runtime_log_chunks`
+- `dok26.device_map_latest`
+- `dok26.device_diagnostics_latest`

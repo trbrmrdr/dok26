@@ -245,12 +245,15 @@ const ColumnsLoader = ({
 };
 
 export const AutoList = () => {
+  const resource = useResourceContext();
+  const rowClick = resource?.endsWith("_latest") ? "show" : "edit";
+
   return (
     <List perPage={25} sort={{ field: "updated_at", order: "DESC" }}>
       <ColumnsLoader>
         {(columns) => {
           const visibleColumns = columns.slice(0, 8);
-          return <Datagrid rowClick="edit">{visibleColumns.map(renderField)}</Datagrid>;
+          return <Datagrid rowClick={rowClick}>{visibleColumns.map(renderField)}</Datagrid>;
         }}
       </ColumnsLoader>
     </List>

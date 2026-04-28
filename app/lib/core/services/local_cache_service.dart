@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
+import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +23,7 @@ class AppPrefsStore {
       'watch_guard.permission_center.v1';
   static const String _notificationMarksKey =
       'watch_guard.notification_marks.v1';
+  static const String _appInstallIdKey = 'watch_guard.app_install_id.v1';
   static const String _legacySnapshotKey = 'watch_guard.snapshot.v1';
 
   static Future<AppPrefsState> loadPrefsState() async {
@@ -126,6 +128,25 @@ class AppPrefsStore {
       permissionId: true,
     };
     await prefs.setString(_permissionLifecycleKey, jsonEncode(next));
+  }
+
+  static Future<String> loadOrCreateAppInstallId() async {
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getString(_appInstallIdKey);
+    if (existing != null && existing.trim().isNotEmpty) {
+      return existing.trim();
+    }
+
+    final random = Random();
+    const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    final suffix = List<String>.generate(
+      18,
+      (_) => alphabet[random.nextInt(alphabet.length)],
+    ).join();
+    final next =
+        'install-${DateTime.now().toUtc().microsecondsSinceEpoch}-$suffix';
+    await prefs.setString(_appInstallIdKey, next);
+    return next;
   }
 
   static Future<bool> hasShownPermissionCenter() async {

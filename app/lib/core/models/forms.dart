@@ -137,6 +137,15 @@ class AppSettings {
     required this.gpsAccuracyTargetM,
     required this.gpsRetryPoorAccuracyMinutes,
     required this.gpsMinDistanceM,
+    required this.uploadEnabled,
+    required this.serverBaseUrl,
+    required this.serverIngestKey,
+    required this.serverDeviceKey,
+    required this.serverStableDeviceKey,
+    required this.uploadIntervalMinutes,
+    required this.uploadMaxBatchAgeMinutes,
+    required this.uploadTargetChunkSize,
+    required this.uploadMaxChunkSize,
     required this.notifyNewData,
     required this.notifyUploadSuccess,
     required this.notifyManualSyncNeeded,
@@ -155,6 +164,15 @@ class AppSettings {
   final int gpsAccuracyTargetM;
   final int gpsRetryPoorAccuracyMinutes;
   final int gpsMinDistanceM;
+  final bool uploadEnabled;
+  final String serverBaseUrl;
+  final String serverIngestKey;
+  final String serverDeviceKey;
+  final String serverStableDeviceKey;
+  final int uploadIntervalMinutes;
+  final int uploadMaxBatchAgeMinutes;
+  final int uploadTargetChunkSize;
+  final int uploadMaxChunkSize;
   final bool notifyNewData;
   final bool notifyUploadSuccess;
   final bool notifyManualSyncNeeded;
@@ -173,6 +191,15 @@ class AppSettings {
     int? gpsAccuracyTargetM,
     int? gpsRetryPoorAccuracyMinutes,
     int? gpsMinDistanceM,
+    bool? uploadEnabled,
+    String? serverBaseUrl,
+    String? serverIngestKey,
+    String? serverDeviceKey,
+    String? serverStableDeviceKey,
+    int? uploadIntervalMinutes,
+    int? uploadMaxBatchAgeMinutes,
+    int? uploadTargetChunkSize,
+    int? uploadMaxChunkSize,
     bool? notifyNewData,
     bool? notifyUploadSuccess,
     bool? notifyManualSyncNeeded,
@@ -192,6 +219,19 @@ class AppSettings {
       gpsRetryPoorAccuracyMinutes:
           gpsRetryPoorAccuracyMinutes ?? this.gpsRetryPoorAccuracyMinutes,
       gpsMinDistanceM: gpsMinDistanceM ?? this.gpsMinDistanceM,
+      uploadEnabled: uploadEnabled ?? this.uploadEnabled,
+      serverBaseUrl: serverBaseUrl ?? this.serverBaseUrl,
+      serverIngestKey: serverIngestKey ?? this.serverIngestKey,
+      serverDeviceKey: serverDeviceKey ?? this.serverDeviceKey,
+      serverStableDeviceKey:
+          serverStableDeviceKey ?? this.serverStableDeviceKey,
+      uploadIntervalMinutes:
+          uploadIntervalMinutes ?? this.uploadIntervalMinutes,
+      uploadMaxBatchAgeMinutes:
+          uploadMaxBatchAgeMinutes ?? this.uploadMaxBatchAgeMinutes,
+      uploadTargetChunkSize:
+          uploadTargetChunkSize ?? this.uploadTargetChunkSize,
+      uploadMaxChunkSize: uploadMaxChunkSize ?? this.uploadMaxChunkSize,
       notifyNewData: notifyNewData ?? this.notifyNewData,
       notifyUploadSuccess: notifyUploadSuccess ?? this.notifyUploadSuccess,
       notifyManualSyncNeeded:
@@ -214,6 +254,15 @@ class AppSettings {
         'gpsAccuracyTargetM': gpsAccuracyTargetM,
         'gpsRetryPoorAccuracyMinutes': gpsRetryPoorAccuracyMinutes,
         'gpsMinDistanceM': gpsMinDistanceM,
+        'uploadEnabled': uploadEnabled,
+        'serverBaseUrl': serverBaseUrl,
+        'serverIngestKey': serverIngestKey,
+        'serverDeviceKey': serverDeviceKey,
+        'serverStableDeviceKey': serverStableDeviceKey,
+        'uploadIntervalMinutes': uploadIntervalMinutes,
+        'uploadMaxBatchAgeMinutes': uploadMaxBatchAgeMinutes,
+        'uploadTargetChunkSize': uploadTargetChunkSize,
+        'uploadMaxChunkSize': uploadMaxChunkSize,
         'notifyNewData': notifyNewData,
         'notifyUploadSuccess': notifyUploadSuccess,
         'notifyManualSyncNeeded': notifyManualSyncNeeded,
@@ -234,6 +283,15 @@ class AppSettings {
         gpsRetryPoorAccuracyMinutes:
             json['gpsRetryPoorAccuracyMinutes'] as int? ?? 3,
         gpsMinDistanceM: json['gpsMinDistanceM'] as int? ?? 50,
+        uploadEnabled: json['uploadEnabled'] as bool? ?? true,
+        serverBaseUrl: json['serverBaseUrl'] as String? ?? '',
+        serverIngestKey: json['serverIngestKey'] as String? ?? '',
+        serverDeviceKey: json['serverDeviceKey'] as String? ?? '',
+        serverStableDeviceKey: json['serverStableDeviceKey'] as String? ?? '',
+        uploadIntervalMinutes: json['uploadIntervalMinutes'] as int? ?? 1,
+        uploadMaxBatchAgeMinutes: json['uploadMaxBatchAgeMinutes'] as int? ?? 1,
+        uploadTargetChunkSize: json['uploadTargetChunkSize'] as int? ?? 15,
+        uploadMaxChunkSize: json['uploadMaxChunkSize'] as int? ?? 30,
         notifyNewData: json['notifyNewData'] as bool? ?? true,
         notifyUploadSuccess: json['notifyUploadSuccess'] as bool? ?? false,
         notifyManualSyncNeeded: json['notifyManualSyncNeeded'] as bool? ?? true,
@@ -319,6 +377,15 @@ class AppPrefsState {
           gpsAccuracyTargetM: 150,
           gpsRetryPoorAccuracyMinutes: 3,
           gpsMinDistanceM: 50,
+          uploadEnabled: true,
+          serverBaseUrl: '',
+          serverIngestKey: '',
+          serverDeviceKey: '',
+          serverStableDeviceKey: '',
+          uploadIntervalMinutes: 1,
+          uploadMaxBatchAgeMinutes: 1,
+          uploadTargetChunkSize: 15,
+          uploadMaxChunkSize: 30,
           notifyNewData: true,
           notifyUploadSuccess: false,
           notifyManualSyncNeeded: true,
@@ -567,14 +634,12 @@ class DeviceRuntimeState {
                 (json['deviceBinding'] as Map<dynamic, dynamic>)
                     .cast<String, dynamic>(),
               );
-        final connected = ((json['connectedDevices'] as List<dynamic>? ??
-                <dynamic>[])
-            .map(
-              (item) => DeviceBinding.fromJson(
-                (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
-              ),
-            ))
-            .toList();
+        final connected =
+            ((json['connectedDevices'] as List<dynamic>? ?? <dynamic>[]).map(
+          (item) => DeviceBinding.fromJson(
+            (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
+          ),
+        )).toList();
         final fallbackConnected = connected.isEmpty && binding != null
             ? <DeviceBinding>[binding]
             : connected;
@@ -584,10 +649,10 @@ class DeviceRuntimeState {
               json['selectedAdapterId'] as String? ?? 'vendor_sdk',
           activeDeviceId:
               json['activeDeviceId'] as String? ?? binding?.deviceId,
-          permissionGrants:
-              ((json['permissionGrants'] as Map<dynamic, dynamic>? ??
-                      <dynamic, dynamic>{})
-                  .map((key, value) => MapEntry(key.toString(), value == true))),
+          permissionGrants: ((json['permissionGrants']
+                      as Map<dynamic, dynamic>? ??
+                  <dynamic, dynamic>{})
+              .map((key, value) => MapEntry(key.toString(), value == true))),
           connectedDevices: fallbackConnected,
           deviceBinding: binding,
         );

@@ -16,6 +16,7 @@ import '../services/browser_notification_service.dart';
 import '../services/device_scan_service.dart';
 import '../services/location_capture_service.dart';
 import '../services/platform_bridge_service.dart';
+import '../services/upload_service.dart';
 
 class BackgroundRuntime {
   static const Duration _healthConnectRateLimitBackoff = Duration(minutes: 5);
@@ -81,6 +82,12 @@ class BackgroundRuntime {
         deviceRuntime: deviceRuntime,
         activeDevice: activeDevice,
       );
+
+      final latestDeviceRuntime = await StorageLayer.loadDeviceRuntime();
+      await _uploadDueChunks(
+        prefsState: prefsState,
+        deviceRuntime: latestDeviceRuntime,
+      );
     } catch (error, stackTrace) {
       runtimeLog(
         'bg',
@@ -90,6 +97,24 @@ class BackgroundRuntime {
       );
     } finally {
       _tickInFlight = false;
+    }
+  }
+
+  static Future<void> _uploadDueChunks({
+    required AppPrefsState prefsState,
+    required DeviceRuntimeState deviceRuntime,
+  }) async {
+    final context = _storageContext;
+    if (context == null) {
+      return;
+    }
+    final result = await UploadService.uploadDueChunks(
+      storageContext: context,
+      prefsState: prefsState,
+      deviceRuntime: deviceRuntime,
+    );
+    if (result.didUpload || result.status == 'failed') {
+      runtimeLog('upload', 'Background ${result.message}');
     }
   }
 

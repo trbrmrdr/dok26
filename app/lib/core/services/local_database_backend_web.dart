@@ -132,6 +132,90 @@ class _WebLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<List<DeviceVitalRecord>> loadPendingVitals({int limit = 30}) async {
+    return _pendingOldestFirst<DeviceVitalRecord>(
+      _vitals,
+      limit: limit,
+      readIso: (item) => item.measuredAtIso,
+    );
+  }
+
+  @override
+  Future<List<DeviceMetricRecord>> loadPendingMetrics({int limit = 30}) async {
+    return _pendingOldestFirst<DeviceMetricRecord>(
+      _metrics,
+      limit: limit,
+      readIso: (item) => item.measuredAtIso,
+    );
+  }
+
+  @override
+  Future<List<DeviceLocationRecord>> loadPendingLocations({
+    int limit = 30,
+  }) async {
+    return _pendingOldestFirst<DeviceLocationRecord>(
+      _locations,
+      limit: limit,
+      readIso: (item) => item.measuredAtIso,
+    );
+  }
+
+  @override
+  Future<List<DeviceStateRecord>> loadPendingDeviceStates({
+    int limit = 30,
+  }) async {
+    return _pendingOldestFirst<DeviceStateRecord>(
+      _deviceStates,
+      limit: limit,
+      readIso: (item) => item.recordedAtIso,
+    );
+  }
+
+  @override
+  Future<void> markVitalsUploaded(List<String> ids) async {
+    _markUploaded<DeviceVitalRecord>(
+      _vitals,
+      ids,
+      readId: (item) => item.id,
+      update: (item) => item.copyWith(uploadState: 'uploaded'),
+    );
+    await _persistVitals();
+  }
+
+  @override
+  Future<void> markMetricsUploaded(List<String> ids) async {
+    _markUploaded<DeviceMetricRecord>(
+      _metrics,
+      ids,
+      readId: (item) => item.id,
+      update: (item) => item.copyWith(uploadState: 'uploaded'),
+    );
+    await _persistMetrics();
+  }
+
+  @override
+  Future<void> markLocationsUploaded(List<String> ids) async {
+    _markUploaded<DeviceLocationRecord>(
+      _locations,
+      ids,
+      readId: (item) => item.id,
+      update: (item) => item.copyWith(uploadState: 'uploaded'),
+    );
+    await _persistLocations();
+  }
+
+  @override
+  Future<void> markDeviceStatesUploaded(List<String> ids) async {
+    _markUploaded<DeviceStateRecord>(
+      _deviceStates,
+      ids,
+      readId: (item) => item.id,
+      update: (item) => item.copyWith(uploadState: 'uploaded'),
+    );
+    await _persistDeviceStates();
+  }
+
+  @override
   Future<LocalDatabaseSummary> loadSummary({
     String? wardId,
     String? deviceId,
@@ -243,6 +327,52 @@ class _WebLocalDatabaseBackend implements LocalDatabaseBackend {
     records.insert(0, next);
     if (records.length > _maxRecordsPerBucket) {
       records.removeRange(_maxRecordsPerBucket, records.length);
+    }
+  }
+
+  List<T> _pendingOldestFirst<T>(
+    Iterable<T> records, {
+    required int limit,
+    required String Function(T item) readIso,
+  }) {
+    final items = records
+        .where((item) => _readUploadState(item) != 'uploaded')
+        .toList(growable: true);
+    items.sort((left, right) => readIso(left).compareTo(readIso(right)));
+    return items.take(limit).toList(growable: false);
+  }
+
+  String _readUploadState(Object? item) {
+    if (item is DeviceVitalRecord) {
+      return item.uploadState;
+    }
+    if (item is DeviceMetricRecord) {
+      return item.uploadState;
+    }
+    if (item is DeviceLocationRecord) {
+      return item.uploadState;
+    }
+    if (item is DeviceStateRecord) {
+      return item.uploadState;
+    }
+    return '';
+  }
+
+  void _markUploaded<T>(
+    List<T> records,
+    List<String> ids, {
+    required String Function(T item) readId,
+    required T Function(T item) update,
+  }) {
+    if (ids.isEmpty) {
+      return;
+    }
+    final idSet = ids.toSet();
+    for (var index = 0; index < records.length; index += 1) {
+      final item = records[index];
+      if (idSet.contains(readId(item))) {
+        records[index] = update(item);
+      }
     }
   }
 

@@ -2,11 +2,13 @@ import { Router } from "express";
 import config from "../config";
 import { ensureDatabaseConnection } from "../middleware/error-handler";
 import healthRouter from "./health";
+import ingestRouter from "./ingest";
 
 const router = Router();
 
 router.use("/health", healthRouter);
 router.use(ensureDatabaseConnection);
+router.use(ingestRouter);
 
 router.get("/hello", (_req, res) => {
   res.json({

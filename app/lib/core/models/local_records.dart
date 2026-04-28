@@ -27,6 +27,25 @@ class DeviceVitalRecord {
   final String sourceLabel;
   final String uploadState;
 
+  DeviceVitalRecord copyWith({
+    String? uploadState,
+  }) {
+    return DeviceVitalRecord(
+      id: id,
+      wardId: wardId,
+      deviceId: deviceId,
+      sourceAdapterId: sourceAdapterId,
+      measuredAtIso: measuredAtIso,
+      receivedAtIso: receivedAtIso,
+      pulse: pulse,
+      spo2: spo2,
+      batteryPct: batteryPct,
+      sourcePackageName: sourcePackageName,
+      sourceLabel: sourceLabel,
+      uploadState: uploadState ?? this.uploadState,
+    );
+  }
+
   Map<String, Object?> toMap() => <String, Object?>{
         'id': id,
         'ward_id': wardId,
@@ -94,6 +113,28 @@ class DeviceMetricRecord {
   final String sourcePackageName;
   final String sourceLabel;
   final String uploadState;
+
+  DeviceMetricRecord copyWith({
+    String? uploadState,
+  }) {
+    return DeviceMetricRecord(
+      id: id,
+      wardId: wardId,
+      deviceId: deviceId,
+      sourceAdapterId: sourceAdapterId,
+      metricKey: metricKey,
+      unit: unit,
+      measuredAtIso: measuredAtIso,
+      receivedAtIso: receivedAtIso,
+      valueInt: valueInt,
+      valueDouble: valueDouble,
+      windowStartIso: windowStartIso,
+      windowEndIso: windowEndIso,
+      sourcePackageName: sourcePackageName,
+      sourceLabel: sourceLabel,
+      uploadState: uploadState ?? this.uploadState,
+    );
+  }
 
   Map<String, Object?> toMap() => <String, Object?>{
         'id': id,
@@ -164,6 +205,24 @@ class DeviceLocationRecord {
   String get coordinateLabel =>
       '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}';
 
+  DeviceLocationRecord copyWith({
+    String? uploadState,
+  }) {
+    return DeviceLocationRecord(
+      id: id,
+      wardId: wardId,
+      deviceId: deviceId,
+      sourceAdapterId: sourceAdapterId,
+      measuredAtIso: measuredAtIso,
+      receivedAtIso: receivedAtIso,
+      latitude: latitude,
+      longitude: longitude,
+      accuracyM: accuracyM,
+      provider: provider,
+      uploadState: uploadState ?? this.uploadState,
+    );
+  }
+
   Map<String, Object?> toMap() => <String, Object?>{
         'id': id,
         'ward_id': wardId,
@@ -225,6 +284,26 @@ class DeviceStateRecord {
   final int gattServiceCount;
   final int gattCharacteristicCount;
   final String uploadState;
+
+  DeviceStateRecord copyWith({
+    String? uploadState,
+  }) {
+    return DeviceStateRecord(
+      id: id,
+      wardId: wardId,
+      deviceId: deviceId,
+      sourceAdapterId: sourceAdapterId,
+      recordedAtIso: recordedAtIso,
+      receivedAtIso: receivedAtIso,
+      isConnected: isConnected,
+      batteryPct: batteryPct,
+      syncState: syncState,
+      statusText: statusText,
+      gattServiceCount: gattServiceCount,
+      gattCharacteristicCount: gattCharacteristicCount,
+      uploadState: uploadState ?? this.uploadState,
+    );
+  }
 
   Map<String, Object?> toMap() => <String, Object?>{
         'id': id,
