@@ -1,0 +1,388 @@
+import db from "../database/connection";
+import { ApiError } from "../middleware/error-handler";
+import { deriveStableDeviceKey, hashText, keyPrefix } from "../utils/ids";
+import {
+  asObject,
+  cleanText,
+  clampDeviceKind,
+  clampPlatform,
+  jsonbParam,
+  JsonObject,
+  numberOrNull,
+  textOr
+} from "../utils/json";
+
+export const MAX_CHUNK_ITEMS = 30;
+
+export type UserRow = {
+  id: string;
+  external_user_key: string | null;
+  display_name: string | null;
+};
+
+export type DeviceRow = {
+  id: string;
+  owner_user_id: string;
+  stable_device_key: string;
+  label: string | null;
+};
+
+const requireStableDeviceKey = (payload: JsonObject): string => {
+  const key = deriveStableDeviceKey(payload);
+  if (!key) {
+    throw new ApiError("Provide device.appInstallId, device.clientDeviceId or device.stableDeviceKey", 400);
+  }
+  return key;
+};
+
+const optionalDeviceKind = (payload: JsonObject): string | null => {
+  if (payload.deviceKind == null && payload.device_kind == null && payload.kind == null) {
+    return null;
+  }
+  return clampDeviceKind(payload.deviceKind ?? payload.device_kind ?? payload.kind);
+};
+
+const optionalPlatform = (payload: JsonObject): string | null => {
+  if (payload.platform == null) {
+    return null;
+  }
+  return clampPlatform(payload.platform);
+};
+
+export const upsertUser = async (payload: JsonObject, fallbackStableDeviceKey: string): Promise<UserRow> => {
+  const externalUserKey = textOr(
+    payload.externalUserKey ?? payload.external_user_key ?? payload.id,
+    `local:${fallbackStableDeviceKey}`
+  );
+  const displayName = cleanText(payload.displayName ?? payload.display_name) ?? "Watch Guard user";
+  const rows = await db.query<UserRow>(
+    `INSERT INTO users (external_user_key, display_name, first_name, last_name, phone, phone_label, email, language_code, meta)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, 'ru'), $9::jsonb)
+     ON CONFLICT (external_user_key) WHERE external_user_key IS NOT NULL
+     DO UPDATE SET
+       display_name = COALESCE(EXCLUDED.display_name, users.display_name),
+       first_name = COALESCE(EXCLUDED.first_name, users.first_name),
+       last_name = COALESCE(EXCLUDED.last_name, users.last_name),
+       phone = COALESCE(EXCLUDED.phone, users.phone),
+       phone_label = COALESCE(EXCLUDED.phone_label, users.phone_label),
+       email = COALESCE(EXCLUDED.email, users.email),
+       language_code = COALESCE(EXCLUDED.language_code, users.language_code),
+       meta = users.meta || EXCLUDED.meta,
+       updated_at = CURRENT_TIMESTAMP
+     RETURNING id, external_user_key, display_name`,
+    [
+      externalUserKey,
+      displayName,
+      cleanText(payload.firstName ?? payload.first_name),
+      cleanText(payload.lastName ?? payload.last_name),
+      cleanText(payload.phone),
+      cleanText(payload.phoneLabel ?? payload.phone_label),
+      cleanText(payload.email),
+      cleanText(payload.languageCode ?? payload.language_code),
+      jsonbParam(asObject(payload.meta))
+    ]
+  );
+  return rows[0];
+};
+
+export const upsertDevice = async (ownerUserId: string, payload: JsonObject): Promise<DeviceRow> => {
+  const stableDeviceKey = requireStableDeviceKey(payload);
+
+  const rows = await db.query<DeviceRow>(
+    `INSERT INTO devices (
+       owner_user_id, device_kind, platform, stable_device_key, client_device_id, app_install_id,
+       label, vendor, model, os_version, app_version, package_name,
+       capabilities, permission_state, meta, last_seen_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb, CURRENT_TIMESTAMP)
+     ON CONFLICT (stable_device_key)
+     DO UPDATE SET
+       owner_user_id = EXCLUDED.owner_user_id,
+       device_kind = EXCLUDED.device_kind,
+       platform = EXCLUDED.platform,
+       client_device_id = COALESCE(EXCLUDED.client_device_id, devices.client_device_id),
+       app_install_id = COALESCE(EXCLUDED.app_install_id, devices.app_install_id),
+       label = COALESCE(EXCLUDED.label, devices.label),
+       vendor = COALESCE(EXCLUDED.vendor, devices.vendor),
+       model = COALESCE(EXCLUDED.model, devices.model),
+       os_version = COALESCE(EXCLUDED.os_version, devices.os_version),
+       app_version = COALESCE(EXCLUDED.app_version, devices.app_version),
+       package_name = COALESCE(EXCLUDED.package_name, devices.package_name),
+       capabilities = devices.capabilities || EXCLUDED.capabilities,
+       permission_state = devices.permission_state || EXCLUDED.permission_state,
+       meta = devices.meta || EXCLUDED.meta,
+       last_seen_at = CURRENT_TIMESTAMP,
+       updated_at = CURRENT_TIMESTAMP
+     RETURNING id, owner_user_id, stable_device_key, label`,
+    [
+      ownerUserId,
+      clampDeviceKind(payload.deviceKind ?? payload.device_kind ?? payload.kind),
+      clampPlatform(payload.platform),
+      stableDeviceKey,
+      cleanText(payload.clientDeviceId ?? payload.client_device_id),
+      cleanText(payload.appInstallId ?? payload.app_install_id),
+      cleanText(payload.label),
+      cleanText(payload.vendor),
+      cleanText(payload.model),
+      cleanText(payload.osVersion ?? payload.os_version),
+      cleanText(payload.appVersion ?? payload.app_version),
+      cleanText(payload.packageName ?? payload.package_name),
+      jsonbParam(asObject(payload.capabilities)),
+      jsonbParam(asObject(payload.permissionState ?? payload.permission_state)),
+      jsonbParam(asObject(payload.meta))
+    ]
+  );
+  return rows[0];
+};
+
+export const storeDeviceKey = async (deviceId: string, rawKey: unknown): Promise<string | null> => {
+  const value = cleanText(rawKey);
+  if (!value) {
+    return null;
+  }
+  const prefix = keyPrefix(value);
+  await db.query(
+    `INSERT INTO device_keys (device_id, key_type, key_prefix, key_hash, last_used_at)
+     VALUES ($1, 'install', $2, $3, CURRENT_TIMESTAMP)
+     ON CONFLICT (device_id, key_hash)
+     DO UPDATE SET last_used_at = CURRENT_TIMESTAMP, status = 'enabled', updated_at = CURRENT_TIMESTAMP`,
+    [deviceId, prefix, hashText(value)]
+  );
+  return prefix;
+};
+
+export const registerDevice = async (payload: JsonObject): Promise<{
+  user: UserRow;
+  device: DeviceRow;
+  keyPrefix: string | null;
+  limits: { maxChunkItems: number };
+}> => {
+  const devicePayload = asObject(payload.device ?? payload);
+  const stableDeviceKey = requireStableDeviceKey(devicePayload);
+  const user = await upsertUser(asObject(payload.user), stableDeviceKey);
+  const device = await upsertDevice(user.id, devicePayload);
+  const prefix = await storeDeviceKey(device.id, payload.deviceKey ?? payload.device_key);
+
+  return {
+    user,
+    device,
+    keyPrefix: prefix,
+    limits: { maxChunkItems: MAX_CHUNK_ITEMS }
+  };
+};
+
+export const resolveDevice = async (payload: JsonObject): Promise<DeviceRow> => {
+  const deviceId = cleanText(payload.deviceId ?? payload.device_id);
+  const stableDeviceKey = deriveStableDeviceKey(payload);
+  const rows = await db.query<DeviceRow>(
+    `SELECT id, owner_user_id, stable_device_key, label
+     FROM devices
+     WHERE ($1::text IS NOT NULL AND id = $1)
+        OR ($2::text IS NOT NULL AND stable_device_key = $2)
+     LIMIT 1`,
+    [deviceId, stableDeviceKey]
+  );
+  if (!rows[0]) {
+    throw new ApiError("Device is not registered", 404);
+  }
+  return rows[0];
+};
+
+export const verifyDeviceKeyIfConfigured = async (deviceId: string, rawKey: unknown): Promise<void> => {
+  const key = cleanText(rawKey);
+  if (!key) {
+    return;
+  }
+  const rows = await db.query<{ id: string }>(
+    `UPDATE device_keys
+     SET last_used_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+     WHERE device_id = $1 AND key_hash = $2 AND status = 'enabled'
+     RETURNING id`,
+    [deviceId, hashText(key)]
+  );
+  if (!rows[0]) {
+    throw new ApiError("Invalid device key", 401);
+  }
+};
+
+export const getDeviceBootstrap = async (deviceId: string): Promise<JsonObject> => {
+  const devices = await db.query(
+    `SELECT d.*, u.external_user_key, u.display_name
+     FROM devices d
+     JOIN users u ON u.id = d.owner_user_id
+     WHERE d.id = $1 OR d.stable_device_key = $1
+     LIMIT 1`,
+    [deviceId]
+  );
+  const device = devices[0];
+  if (!device) {
+    throw new ApiError("Device not found", 404);
+  }
+
+  const [cursors, latestSnapshot, latestLocationChunk, latestHealthChunk, latestRuntimeLogChunk] = await Promise.all([
+    db.query(
+      `SELECT sync_scope, cursor_value, pending_count, last_uploaded_at, last_success_at, last_error, meta, updated_at
+       FROM sync_cursors
+       WHERE device_id = $1
+       ORDER BY sync_scope ASC`,
+      [device.id]
+    ),
+    db.query(
+      `SELECT id, snapshot_key, recorded_at, runtime_state, permission_state, health_connect_state, location_state, app_state
+       FROM device_snapshots
+       WHERE device_id = $1
+       ORDER BY recorded_at DESC
+       LIMIT 1`,
+      [device.id]
+    ),
+    db.query(
+      `SELECT id, chunk_key, recorded_end_at, point_count
+       FROM location_chunks
+       WHERE device_id = $1
+       ORDER BY recorded_end_at DESC
+       LIMIT 1`,
+      [device.id]
+    ),
+    db.query(
+      `SELECT id, chunk_key, recorded_end_at, sample_count, summary
+       FROM health_chunks
+       WHERE device_id = $1
+       ORDER BY recorded_end_at DESC
+       LIMIT 1`,
+      [device.id]
+    ),
+    db.query(
+      `SELECT id, chunk_key, recorded_end_at, event_count, max_level, summary
+       FROM runtime_log_chunks
+       WHERE device_id = $1
+       ORDER BY recorded_end_at DESC
+       LIMIT 1`,
+      [device.id]
+    )
+  ]);
+
+  return {
+    device,
+    cursors,
+    latest: {
+      snapshot: latestSnapshot[0] ?? null,
+      locationChunk: latestLocationChunk[0] ?? null,
+      healthChunk: latestHealthChunk[0] ?? null,
+      runtimeLogChunk: latestRuntimeLogChunk[0] ?? null
+    },
+    limits: { maxChunkItems: MAX_CHUNK_ITEMS }
+  };
+};
+
+export const updateDeviceState = async (deviceId: string, payload: JsonObject): Promise<JsonObject> => {
+  const body = asObject(payload.device ?? payload);
+  const status = cleanText(body.status);
+  const rows = await db.query<JsonObject>(
+    `UPDATE devices
+     SET
+       device_kind = COALESCE($2, device_kind),
+       platform = COALESCE($3, platform),
+       label = COALESCE($4, label),
+       vendor = COALESCE($5, vendor),
+       model = COALESCE($6, model),
+       os_version = COALESCE($7, os_version),
+       app_version = COALESCE($8, app_version),
+       package_name = COALESCE($9, package_name),
+       status = COALESCE($10, status),
+       capabilities = capabilities || $11::jsonb,
+       permission_state = permission_state || $12::jsonb,
+       meta = meta || $13::jsonb,
+       last_seen_at = CURRENT_TIMESTAMP,
+       updated_at = CURRENT_TIMESTAMP
+     WHERE id = $1 OR stable_device_key = $1
+     RETURNING *`,
+    [
+      deviceId,
+      optionalDeviceKind(body),
+      optionalPlatform(body),
+      cleanText(body.label),
+      cleanText(body.vendor),
+      cleanText(body.model),
+      cleanText(body.osVersion ?? body.os_version),
+      cleanText(body.appVersion ?? body.app_version),
+      cleanText(body.packageName ?? body.package_name),
+      status && ["enabled", "disabled", "lost", "debug"].includes(status) ? status : null,
+      jsonbParam(asObject(body.capabilities)),
+      jsonbParam(asObject(body.permissionState ?? body.permission_state)),
+      jsonbParam(asObject(body.meta ?? body.deviceMeta ?? body.device_meta))
+    ]
+  );
+  if (!rows[0]) {
+    throw new ApiError("Device not found", 404);
+  }
+  return rows[0];
+};
+
+export const listMapDevices = async (limitValue: unknown): Promise<unknown[]> => {
+  const limit = Math.min(numberOrNull(limitValue) ?? 100, 500);
+  return db.query(
+    `SELECT * FROM device_map_latest
+     ORDER BY COALESCE(latest_location_at, last_seen_at, updated_at) DESC
+     LIMIT $1`,
+    [limit]
+  );
+};
+
+export const listMapLocationChunks = async (deviceId: string, limitValue: unknown): Promise<unknown[]> => {
+  const limit = Math.min(numberOrNull(limitValue) ?? 50, 200);
+  return db.query(
+    `SELECT id, chunk_key, recorded_start_at, recorded_end_at, point_count, bbox, path_geojson, points, meta, updated_at
+     FROM location_chunks
+     WHERE device_id = $1 OR owner_user_id = $1
+     ORDER BY recorded_end_at DESC
+     LIMIT $2`,
+    [deviceId, limit]
+  );
+};
+
+export const listDiagnosticsDevices = async (limitValue: unknown): Promise<unknown[]> => {
+  const limit = Math.min(numberOrNull(limitValue) ?? 100, 500);
+  return db.query(
+    `SELECT * FROM device_diagnostics_latest
+     ORDER BY COALESCE(latest_snapshot_at, latest_log_at, last_seen_at, updated_at) DESC
+     LIMIT $1`,
+    [limit]
+  );
+};
+
+export const getDeviceDiagnostics = async (deviceId: string): Promise<JsonObject> => {
+  const deviceRows = await db.query(
+    `SELECT * FROM device_diagnostics_latest WHERE device_id = $1 LIMIT 1`,
+    [deviceId]
+  );
+  if (!deviceRows[0]) {
+    throw new ApiError("Device not found", 404);
+  }
+
+  const [snapshots, healthChunks, logChunks, locationChunks] = await Promise.all([
+    db.query(
+      `SELECT * FROM device_snapshots WHERE device_id = $1 ORDER BY recorded_at DESC LIMIT 10`,
+      [deviceId]
+    ),
+    db.query(
+      `SELECT * FROM health_chunks WHERE device_id = $1 ORDER BY recorded_end_at DESC LIMIT 20`,
+      [deviceId]
+    ),
+    db.query(
+      `SELECT * FROM runtime_log_chunks WHERE device_id = $1 ORDER BY recorded_end_at DESC LIMIT 20`,
+      [deviceId]
+    ),
+    db.query(
+      `SELECT id, chunk_key, recorded_start_at, recorded_end_at, point_count, bbox, path_geojson, points, meta
+       FROM location_chunks WHERE device_id = $1 ORDER BY recorded_end_at DESC LIMIT 20`,
+      [deviceId]
+    )
+  ]);
+
+  return {
+    device: deviceRows[0],
+    snapshots,
+    healthChunks,
+    logChunks,
+    locationChunks
+  };
+};

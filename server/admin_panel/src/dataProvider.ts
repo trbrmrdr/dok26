@@ -1,5 +1,5 @@
 import { DataProvider } from "react-admin";
-import { adminApiUrl, adminHttpClient, parseResource } from "./utils/adminApi";
+import { adminApiUrl, adminHttpClient, getResourcePath } from "./utils/adminApi";
 
 const mapRecord = <T extends Record<string, unknown>>(record: T): T & { id: string } => {
   if ("id" in record && record.id != null) {
@@ -33,21 +33,33 @@ const getTotal = (headers: Headers, dataLength: number): number => {
   return dataLength;
 };
 
+const appendFilters = (query: URLSearchParams, filter: Record<string, unknown> = {}) => {
+  Object.entries(filter).forEach(([key, value]) => {
+    if (value == null || value === "") {
+      return;
+    }
+    query.set(`filter[${key}]`, value instanceof Date ? value.toISOString() : String(value));
+  });
+};
+
+const buildListQuery = (params: any): URLSearchParams => {
+  const query = new URLSearchParams({
+    page: String(params.pagination.page),
+    perPage: String(params.pagination.perPage),
+    sort: params.sort.field,
+    order: params.sort.order
+  });
+  appendFilters(query, params.filter || {});
+  return query;
+};
+
 export const dataProvider = {
   getList: async (resource: string, params: any) => {
-    const [schema, table] = parseResource(resource);
-    const query = new URLSearchParams({
-      _page: String(params.pagination.page),
-      _limit: String(params.pagination.perPage),
-      _sort: params.sort.field,
-      _order: params.sort.order,
-      ...Object.fromEntries(
-        Object.entries(params.filter || {}).map(([key, value]) => [key, String(value)])
-      )
-    });
+    const resourcePath = getResourcePath(resource);
+    const query = buildListQuery(params);
 
     const { json, headers } = await adminHttpClient(
-      `${adminApiUrl}/${schema}/${table}?${query.toString()}`
+      `${adminApiUrl}/resources/${resourcePath}?${query.toString()}`
     );
 
     return {
@@ -57,16 +69,16 @@ export const dataProvider = {
   },
 
   getOne: async (resource: string, params: any) => {
-    const [schema, table] = parseResource(resource);
-    const { json } = await adminHttpClient(`${adminApiUrl}/${schema}/${table}/${params.id}`);
+    const resourcePath = getResourcePath(resource);
+    const { json } = await adminHttpClient(`${adminApiUrl}/resources/${resourcePath}/${params.id}`);
     return { data: mapRecord(json as Record<string, unknown>) };
   },
 
   getMany: async (resource: string, params: any) => {
-    const [schema, table] = parseResource(resource);
+    const resourcePath = getResourcePath(resource);
     const settled = await Promise.allSettled(
       params.ids.map(async (id: string | number) => {
-        const { json } = await adminHttpClient(`${adminApiUrl}/${schema}/${table}/${id}`);
+        const { json } = await adminHttpClient(`${adminApiUrl}/resources/${resourcePath}/${id}`);
         return mapRecord(json as Record<string, unknown>);
       })
     );
@@ -79,20 +91,14 @@ export const dataProvider = {
   },
 
   getManyReference: async (resource: string, params: any) => {
-    const [schema, table] = parseResource(resource);
-    const query = new URLSearchParams({
-      _page: String(params.pagination.page),
-      _limit: String(params.pagination.perPage),
-      _sort: params.sort.field,
-      _order: params.sort.order,
-      [params.target]: String(params.id),
-      ...Object.fromEntries(
-        Object.entries(params.filter || {}).map(([key, value]) => [key, String(value)])
-      )
+    const resourcePath = getResourcePath(resource);
+    const query = buildListQuery({
+      ...params,
+      filter: { ...(params.filter || {}), [params.target]: params.id }
     });
 
     const { json, headers } = await adminHttpClient(
-      `${adminApiUrl}/${schema}/${table}?${query.toString()}`
+      `${adminApiUrl}/resources/${resourcePath}?${query.toString()}`
     );
 
     return {
@@ -102,9 +108,9 @@ export const dataProvider = {
   },
 
   update: async (resource: string, params: any) => {
-    const [schema, table] = parseResource(resource);
-    const { json } = await adminHttpClient(`${adminApiUrl}/${schema}/${table}/${params.id}`, {
-      method: "PUT",
+    const resourcePath = getResourcePath(resource);
+    const { json } = await adminHttpClient(`${adminApiUrl}/resources/${resourcePath}/${params.id}`, {
+      method: "PATCH",
       body: JSON.stringify(params.data)
     });
     return { data: mapRecord(json as Record<string, unknown>) };
@@ -125,8 +131,8 @@ export const dataProvider = {
   },
 
   create: async (resource: string, params: any) => {
-    const [schema, table] = parseResource(resource);
-    const { json } = await adminHttpClient(`${adminApiUrl}/${schema}/${table}`, {
+    const resourcePath = getResourcePath(resource);
+    const { json } = await adminHttpClient(`${adminApiUrl}/resources/${resourcePath}`, {
       method: "POST",
       body: JSON.stringify(params.data)
     });
@@ -134,16 +140,16 @@ export const dataProvider = {
   },
 
   delete: async (resource: string, params: any) => {
-    const [schema, table] = parseResource(resource);
-    await adminHttpClient(`${adminApiUrl}/${schema}/${table}/${params.id}`, {
+    const resourcePath = getResourcePath(resource);
+    await adminHttpClient(`${adminApiUrl}/resources/${resourcePath}/${params.id}`, {
       method: "DELETE"
     });
     return { data: { id: params.id } };
   },
 
   deleteMany: async (resource: string, params: any) => {
-    const [schema, table] = parseResource(resource);
-    const { json } = await adminHttpClient(`${adminApiUrl}/${schema}/${table}`, {
+    const resourcePath = getResourcePath(resource);
+    const { json } = await adminHttpClient(`${adminApiUrl}/resources/${resourcePath}`, {
       method: "DELETE",
       body: JSON.stringify({ ids: params.ids })
     });

@@ -30,6 +30,10 @@ export class SchemaUtils {
     return [...ALLOWED_TABLES];
   }
 
+  static getRequiredRelations(): string[] {
+    return ALLOWED_TABLES.map((table) => `${SCHEMA_NAME}.${table}`);
+  }
+
   static getSetSchemaSQL(): string {
     return `SET search_path TO ${SCHEMA_NAME}, public`;
   }

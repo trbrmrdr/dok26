@@ -19,6 +19,7 @@ extension AppControllerRuntime on AppController {
     await ensureBackgroundRuntimeImpl(reason: 'bootstrap');
     await refreshLocalDatabaseStateImpl();
     restartCollectionLoopsImpl();
+    await refreshServerReachabilityImpl(notify: false);
     await restoreAfterBootIfNeeded();
     await tryAutoRefreshAfterResume();
     await persistStateImpl();
@@ -388,6 +389,7 @@ extension AppControllerRuntime on AppController {
     restartGpsPolicyLoopImpl();
     restartWatchRefreshLoopImpl();
     restartUploadLoopImpl();
+    restartServerReachabilityLoopImpl();
   }
 
   void restartUploadLoopImpl() {
@@ -403,6 +405,40 @@ extension AppControllerRuntime on AppController {
     );
   }
 
+  void restartServerReachabilityLoopImpl() {
+    _serverHealthTimer?.cancel();
+    unawaited(refreshServerReachabilityImpl());
+    _serverHealthTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => unawaited(refreshServerReachabilityImpl()),
+    );
+  }
+
+  Future<void> refreshServerReachabilityImpl({bool notify = true}) async {
+    final previousAvailable = _serverSyncState.serverAvailable;
+    _serverSyncState = await UploadService.checkServerReachability(settings);
+    if (notify || previousAvailable != _serverSyncState.serverAvailable) {
+      _notify();
+    }
+  }
+
+  Future<void> checkServerConnectionImpl() async {
+    final result = await UploadService.checkServerConnection(
+      prefsState: prefsState,
+      deviceRuntime: deviceRuntime,
+    );
+    _serverSyncState = await StorageLayer.loadServerSyncState();
+    await refreshServerReachabilityImpl(notify: false);
+    runtimeLog('upload', result.message);
+    setFlash(
+      FlashMessage(
+        tone: result.isSuccess ? FlashTone.success : FlashTone.danger,
+        text: result.message,
+      ),
+    );
+    _notify();
+  }
+
   Future<void> _runUploadTick({bool force = false}) async {
     if (headlessRuntimeOwnsCollection) {
       return;
@@ -414,6 +450,7 @@ extension AppControllerRuntime on AppController {
       force: force,
     );
     runtimeLog('upload', result.message);
+    _serverSyncState = await StorageLayer.loadServerSyncState();
     if (result.didUpload) {
       await refreshLocalDatabaseStateImpl();
       if (prefsState.settings.notifyUploadSuccess) {
@@ -429,6 +466,8 @@ extension AppControllerRuntime on AppController {
           minMinutes: 5,
         );
       }
+      _notify();
+    } else if (result.status == 'failed') {
       _notify();
     }
   }
@@ -603,6 +642,7 @@ extension AppControllerRuntime on AppController {
     _recentMetricRecords = nextLocalState.recentMetricRecords;
     _recentLocationRecords = nextLocalState.recentLocationRecords;
     _recentDeviceStateRecords = nextLocalState.recentDeviceStateRecords;
+    _serverSyncState = await StorageLayer.loadServerSyncState();
     rebuildSelectedWardFromLocalSummaryImpl();
   }
 

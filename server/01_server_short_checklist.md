@@ -29,5 +29,12 @@
 - [x] Подключить SQL под chunk-based MVP
 - [x] Подключить реальные CRUD к новым `dok26.*`
 - [x] Подключить минимальные предметные API endpoints для mobile ingest
-- [ ] Подключить Flutter upload-клиент к `/api/ingest/*`
+- [ ] Разнести mobile API по отдельным route modules
+- [ ] Разнести admin API по отдельным route modules
+- [ ] Доработать admin UI: фильтры, сортировка, редактирование, графики, GPS-карта
+- [ ] Подключить Flutter upload-клиент к mobile API
 - [ ] Применить SQL на серверной БД
+
+## Передача в следующий контекст
+
+- [x] Подготовлен план: `server/04_server_next_context_tasks.md`

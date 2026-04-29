@@ -6,31 +6,29 @@
 - [x] `DB access layer`
 - [x] `generic admin CRUD`
 - [x] `react-admin` админка
-- [ ] предметные API routes и финальная SQL-интеграция
+- [x] chunk-based SQL MVP
+- [ ] разнести mobile/admin API по отдельным routes
 
 Почему так:
 
 - сейчас нужно быстро получить рабочий backend-контур;
 - нужен инструмент для проектирования и ручной работы с базой;
-- мобильное API ещё будет уточняться по мере стабилизации payload'ов.
+- mobile API и admin API дальше нужно разделить, чтобы один файл routes не разрастался.
 
 Текущее правило этапа:
 
-- один общий router;
-- одна точка входа в API;
-- один admin router;
-- минимум сущностей и минимум файлов;
-- структура и прогресс фиксируются в `server/rules/` и checklists.
+- текущий ingest пока работает как MVP;
+- следующий этап описан в `04_server_next_context_tasks.md`;
+- база применяется пользователем отдельно.
 
 Ключевые документы:
 
 - [00_server_separate_checklist.md](./00_server_separate_checklist.md)
 - [01_server_short_checklist.md](./01_server_short_checklist.md)
 - [03_server_db_mvp.md](./03_server_db_mvp.md)
+- [04_server_next_context_tasks.md](./04_server_next_context_tasks.md)
 - [schema.watch_guard_mvp.sql](./schema.watch_guard_mvp.sql)
 - [server_mvp_rules.md](./server_mvp_rules.md)
-- [rules/00_server_project_structure.md](./rules/00_server_project_structure.md)
-- [rules/01_server_current_phase_rules.md](./rules/01_server_current_phase_rules.md)
 
 ## Что уже поднимается
 

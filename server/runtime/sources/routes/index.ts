@@ -3,11 +3,13 @@ import config from "../config";
 import { ensureDatabaseConnection } from "../middleware/error-handler";
 import healthRouter from "./health";
 import ingestRouter from "./ingest";
+import mobileRouter from "./mobile";
 
 const router = Router();
 
 router.use("/health", healthRouter);
 router.use(ensureDatabaseConnection);
+router.use("/mobile", mobileRouter);
 router.use(ingestRouter);
 
 router.get("/hello", (_req, res) => {

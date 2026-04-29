@@ -234,3 +234,12 @@ React-admin показывает новые таблицы и views:
 - `dok26.runtime_log_chunks`
 - `dok26.device_map_latest`
 - `dok26.device_diagnostics_latest`
+
+## Следующий контекст
+
+Порядок реализации вынесен в `04_server_next_context_tasks.md`.
+
+Две большие задачи:
+
+- разнести mobile API по отдельным route modules и подключить Flutter upload;
+- сделать полноценный admin API/admin UI с фильтрами, сортировкой, пагинацией, графиками health/GPS и картой.

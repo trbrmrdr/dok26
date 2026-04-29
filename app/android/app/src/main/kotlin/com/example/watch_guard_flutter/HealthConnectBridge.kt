@@ -244,8 +244,7 @@ object HealthConnectBridge {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             if (canResolveIntent(context, marketIntent)) {
-                context.startActivity(marketIntent)
-                return true
+                return startActivitySafely(context, marketIntent)
             }
         }
 
@@ -254,8 +253,7 @@ object HealthConnectBridge {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         if (canResolveIntent(context, settingsIntent)) {
-            context.startActivity(settingsIntent)
-            return true
+            return startActivitySafely(context, settingsIntent)
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -264,8 +262,7 @@ object HealthConnectBridge {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             if (canResolveIntent(context, fallbackIntent)) {
-                context.startActivity(fallbackIntent)
-                return true
+                return startActivitySafely(context, fallbackIntent)
             }
         }
         return false
@@ -279,8 +276,7 @@ object HealthConnectBridge {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             if (canResolveIntent(context, manageIntent)) {
-                context.startActivity(manageIntent)
-                return true
+                return startActivitySafely(context, manageIntent)
             }
         }
         return openSettings(context)
@@ -729,6 +725,18 @@ object HealthConnectBridge {
         intent: Intent,
     ): Boolean {
         return intent.resolveActivity(packageManager(context)) != null
+    }
+
+    private fun startActivitySafely(
+        context: Context,
+        intent: Intent,
+    ): Boolean {
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.onFailure {
+            Log.w(logTag, "startActivitySafely failed action=${intent.action}", it)
+        }.getOrDefault(false)
     }
 
     private fun isPackageInstalled(

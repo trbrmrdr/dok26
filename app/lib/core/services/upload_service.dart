@@ -8,6 +8,9 @@ import 'package:http/http.dart' as http;
 import '../layers/storage_layer.dart';
 import '../models/forms.dart';
 import '../models/local_records.dart';
+import '../models/server_sync_state.dart';
+import '../runtime/runtime_log.dart';
+import 'app_environment.dart';
 import 'local_cache_service.dart';
 
 class UploadRunResult {
@@ -17,6 +20,10 @@ class UploadRunResult {
     required this.locationRows,
     required this.healthRows,
     required this.deviceStateRows,
+    this.serverDeviceId,
+    this.lastError,
+    this.bootstrapStatus,
+    this.lastUploadedChunkKeys = const <String>[],
   });
 
   final String status;
@@ -24,6 +31,10 @@ class UploadRunResult {
   final int locationRows;
   final int healthRows;
   final int deviceStateRows;
+  final String? serverDeviceId;
+  final String? lastError;
+  final String? bootstrapStatus;
+  final List<String> lastUploadedChunkKeys;
 
   bool get didUpload =>
       locationRows > 0 || healthRows > 0 || deviceStateRows > 0;
@@ -37,17 +48,81 @@ class UploadRunResult {
         deviceStateRows: 0,
       );
 
-  factory UploadRunResult.failed(String message) => UploadRunResult(
+  factory UploadRunResult.failed(
+    String message, {
+    String? serverDeviceId,
+    String? lastError,
+    int locationRows = 0,
+    int healthRows = 0,
+    int deviceStateRows = 0,
+    List<String> lastUploadedChunkKeys = const <String>[],
+  }) =>
+      UploadRunResult(
         status: 'failed',
         message: message,
-        locationRows: 0,
-        healthRows: 0,
-        deviceStateRows: 0,
+        locationRows: locationRows,
+        healthRows: healthRows,
+        deviceStateRows: deviceStateRows,
+        serverDeviceId: serverDeviceId,
+        lastError: lastError,
+        lastUploadedChunkKeys: lastUploadedChunkKeys,
       );
 }
 
 class UploadService {
   UploadService._();
+
+  static Future<UploadRunResult> checkServerConnection({
+    required AppPrefsState prefsState,
+    required DeviceRuntimeState deviceRuntime,
+  }) async {
+    final settings = prefsState.settings;
+    final serverBaseUrl =
+        AppEnvironment.effectiveServerBaseUrl(settings.serverBaseUrl);
+    if (serverBaseUrl.isEmpty) {
+      return UploadRunResult.failed(
+        'Server URL is empty.',
+        lastError: 'Server URL is empty.',
+      );
+    }
+
+    try {
+      final registered = await _registerAndBootstrapDevice(
+        serverBaseUrl: serverBaseUrl,
+        headers: _headers(settings),
+        prefsState: prefsState,
+        deviceRuntime: deviceRuntime,
+      );
+      final state = registered.serverSyncState;
+      return UploadRunResult(
+        status: 'ok',
+        message: 'Server check ok. Device ${state.serverDeviceId} registered.',
+        locationRows: 0,
+        healthRows: 0,
+        deviceStateRows: 0,
+        serverDeviceId: state.serverDeviceId,
+        bootstrapStatus: state.lastBootstrapStatus,
+      );
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'upload',
+        'Server check failed.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      await _updateServerSyncState(
+        (state) => state.copyWith(
+          lastUploadStatus: 'failed',
+          lastUploadError: 'Server check failed: $error',
+          lastUploadAtIso: _nowIso(),
+        ),
+      );
+      return UploadRunResult.failed(
+        'Server check failed: $error',
+        lastError: '$error',
+      );
+    }
+  }
 
   static Future<UploadRunResult> uploadDueChunks({
     required StorageLayerContext storageContext,
@@ -56,7 +131,8 @@ class UploadService {
     bool force = false,
   }) async {
     final settings = prefsState.settings;
-    final serverBaseUrl = settings.serverBaseUrl.trim();
+    final serverBaseUrl =
+        AppEnvironment.effectiveServerBaseUrl(settings.serverBaseUrl);
     if (!settings.uploadEnabled) {
       return UploadRunResult.skipped('Upload disabled by local settings.');
     }
@@ -71,6 +147,12 @@ class UploadService {
       effectiveMaxChunkSize,
       _bounded(settings.uploadTargetChunkSize, minValue: 1),
     );
+
+    var uploadedLocations = 0;
+    var uploadedHealth = 0;
+    var uploadedDeviceStates = 0;
+    var serverDeviceId = '';
+    final uploadedChunkKeys = <String>[];
 
     try {
       final locations = await StorageLayer.loadPendingLocations(
@@ -118,34 +200,31 @@ class UploadService {
         return UploadRunResult.skipped('No chunk is due yet.');
       }
 
-      final appInstallId = await AppPrefsStore.loadOrCreateAppInstallId();
-      final stableDeviceKey = _stableDeviceKey(settings, appInstallId);
       final deviceKey = settings.serverDeviceKey.trim();
       final headers = _headers(settings);
 
-      await _registerDevice(
+      final registered = await _registerAndBootstrapDevice(
         serverBaseUrl: serverBaseUrl,
         headers: headers,
         prefsState: prefsState,
         deviceRuntime: deviceRuntime,
-        stableDeviceKey: stableDeviceKey,
-        appInstallId: appInstallId,
-        deviceKey: deviceKey,
       );
-
-      var uploadedLocations = 0;
-      var uploadedHealth = 0;
-      var uploadedDeviceStates = 0;
+      serverDeviceId = registered.serverSyncState.serverDeviceId;
+      if (serverDeviceId.isEmpty) {
+        throw StateError('Server registration did not return device.id');
+      }
 
       if (locationDue && locations.isNotEmpty) {
         final chunk =
             locations.take(effectiveMaxChunkSize).toList(growable: false);
+        final chunkKey = _locationChunkKey(chunk);
         await _postJson(
           serverBaseUrl: serverBaseUrl,
-          path: '/ingest/location-chunk',
+          path: '/mobile/location/chunks',
           headers: headers,
           body: <String, Object?>{
-            'stableDeviceKey': stableDeviceKey,
+            'deviceId': serverDeviceId,
+            'chunkKey': chunkKey,
             if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
             'sourceAdapterId': _sourceAdapterId(chunk),
             'points': chunk.map(_locationPoint).toList(growable: false),
@@ -156,17 +235,29 @@ class UploadService {
           chunk.map((item) => item.id).toList(growable: false),
         );
         uploadedLocations = chunk.length;
+        uploadedChunkKeys.add(chunkKey);
+        await _recordAcceptedChunk(
+          scope: 'location',
+          chunkKey: chunkKey,
+          pendingCount: max(0, locations.length - chunk.length),
+          serverBaseUrl: serverBaseUrl,
+          headers: headers,
+          deviceKey: deviceKey,
+          deviceId: serverDeviceId,
+        );
       }
 
       if (healthDue && healthItems.isNotEmpty) {
         final chunk =
             healthItems.take(effectiveMaxChunkSize).toList(growable: false);
+        final chunkKey = _healthChunkKey(chunk);
         await _postJson(
           serverBaseUrl: serverBaseUrl,
-          path: '/ingest/health-chunk',
+          path: '/mobile/health/chunks',
           headers: headers,
           body: <String, Object?>{
-            'stableDeviceKey': stableDeviceKey,
+            'deviceId': serverDeviceId,
+            'chunkKey': chunkKey,
             if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
             'sourceAdapterId': _healthSourceAdapterId(chunk),
             'samples': chunk.map((item) => item.sample).toList(growable: false),
@@ -187,6 +278,16 @@ class UploadService {
               .toList(growable: false),
         );
         uploadedHealth = chunk.length;
+        uploadedChunkKeys.add(chunkKey);
+        await _recordAcceptedChunk(
+          scope: 'health',
+          chunkKey: chunkKey,
+          pendingCount: max(0, healthItems.length - chunk.length),
+          serverBaseUrl: serverBaseUrl,
+          headers: headers,
+          deviceKey: deviceKey,
+          deviceId: serverDeviceId,
+        );
       }
 
       if (deviceStateDue && deviceStates.isNotEmpty) {
@@ -195,10 +296,10 @@ class UploadService {
         for (final state in chunk) {
           await _postJson(
             serverBaseUrl: serverBaseUrl,
-            path: '/ingest/device-snapshot',
+            path: '/mobile/snapshots',
             headers: headers,
             body: _deviceSnapshotBody(
-              stableDeviceKey: stableDeviceKey,
+              deviceId: serverDeviceId,
               deviceKey: deviceKey,
               prefsState: prefsState,
               deviceRuntime: deviceRuntime,
@@ -211,7 +312,27 @@ class UploadService {
           chunk.map((item) => item.id).toList(growable: false),
         );
         uploadedDeviceStates = chunk.length;
+        uploadedChunkKeys.addAll(chunk.map((item) => item.id));
+        await _recordAcceptedChunk(
+          scope: 'device_state',
+          chunkKey: chunk.last.id,
+          pendingCount: max(0, deviceStates.length - chunk.length),
+          serverBaseUrl: serverBaseUrl,
+          headers: headers,
+          deviceKey: deviceKey,
+          deviceId: serverDeviceId,
+        );
       }
+
+      final uploadedAtIso = _nowIso();
+      await _updateServerSyncState(
+        (state) => state.copyWith(
+          lastUploadStatus: 'ok',
+          lastUploadError: '',
+          lastUploadAtIso: uploadedAtIso,
+          lastSuccessfulUploadAtIso: uploadedAtIso,
+        ),
+      );
 
       return UploadRunResult(
         status: 'ok',
@@ -220,9 +341,68 @@ class UploadService {
         locationRows: uploadedLocations,
         healthRows: uploadedHealth,
         deviceStateRows: uploadedDeviceStates,
+        serverDeviceId: serverDeviceId,
+        bootstrapStatus: registered.serverSyncState.lastBootstrapStatus,
+        lastUploadedChunkKeys: uploadedChunkKeys,
       );
-    } catch (error) {
-      return UploadRunResult.failed('Upload failed: $error');
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'upload',
+        'Upload failed.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      await _updateServerSyncState(
+        (state) => state.copyWith(
+          lastUploadStatus: 'failed',
+          lastUploadError: '$error',
+          lastUploadAtIso: _nowIso(),
+        ),
+      );
+      return UploadRunResult.failed(
+        'Upload failed: $error',
+        serverDeviceId: serverDeviceId.isEmpty ? null : serverDeviceId,
+        lastError: '$error',
+        locationRows: uploadedLocations,
+        healthRows: uploadedHealth,
+        deviceStateRows: uploadedDeviceStates,
+        lastUploadedChunkKeys: uploadedChunkKeys,
+      );
+    }
+  }
+
+  static Future<ServerSyncState> checkServerReachability(
+    AppSettings settings,
+  ) async {
+    final serverBaseUrl =
+        AppEnvironment.effectiveServerBaseUrl(settings.serverBaseUrl);
+    try {
+      await _getJson(
+        serverBaseUrl: serverBaseUrl,
+        path: '/health/ready',
+        headers: _headers(settings),
+      );
+      return _updateServerSyncState(
+        (state) => state.copyWith(
+          serverAvailable: true,
+          lastReachabilityStatus: 'ok',
+          lastReachabilityAtIso: _nowIso(),
+        ),
+      );
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'upload',
+        'Server reachability check failed.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return _updateServerSyncState(
+        (state) => state.copyWith(
+          serverAvailable: false,
+          lastReachabilityStatus: 'unavailable: $error',
+          lastReachabilityAtIso: _nowIso(),
+        ),
+      );
     }
   }
 
@@ -251,37 +431,37 @@ class UploadService {
         Duration(minutes: maxAgeMinutes);
   }
 
-  static Future<void> _registerDevice({
+  static Future<_RegistrationBootstrapResult> _registerAndBootstrapDevice({
     required String serverBaseUrl,
     required Map<String, String> headers,
     required AppPrefsState prefsState,
     required DeviceRuntimeState deviceRuntime,
-    required String stableDeviceKey,
-    required String appInstallId,
-    required String deviceKey,
-  }) {
+  }) async {
+    final appInstallId = await AppPrefsStore.loadOrCreateAppInstallId();
+    final deviceKey = prefsState.settings.serverDeviceKey.trim();
     final binding = _activeDevice(deviceRuntime);
     final control = prefsState.controlForm;
-    return _postJson(
+    final stableOverride = prefsState.settings.serverStableDeviceKey.trim();
+    final watchModel = (binding?.watchModel ?? control.watchModel).trim();
+    final registration = await _postJson(
       serverBaseUrl: serverBaseUrl,
-      path: '/devices/register',
+      path: '/mobile/devices/register',
       headers: headers,
       body: <String, Object?>{
         'user': <String, Object?>{
-          'externalUserKey': 'local:$stableDeviceKey',
+          'externalUserKey': 'local:$appInstallId',
           'displayName': control.fullName.trim().isEmpty
               ? 'Watch Guard user'
               : control.fullName.trim(),
           if (control.phone.trim().isNotEmpty) 'phone': control.phone.trim(),
         },
         'device': <String, Object?>{
-          'stableDeviceKey': stableDeviceKey,
+          if (stableOverride.isNotEmpty) 'stableDeviceKey': stableOverride,
           'appInstallId': appInstallId,
           'clientDeviceId': binding?.deviceId,
           'deviceKind': 'phone',
           'platform': _platformName(),
-          'label': binding?.watchModel ?? control.watchModel,
-          'model': binding?.watchModel ?? control.watchModel,
+          if (watchModel.isNotEmpty) 'label': watchModel,
           'capabilities': <String, Object?>{
             'gps': true,
             'healthChunks': true,
@@ -289,13 +469,61 @@ class UploadService {
             'adapter': binding?.adapterId ?? control.sourceType,
           },
           'permissionState': deviceRuntime.permissionGrants,
+          if (watchModel.isNotEmpty)
+            'meta': <String, Object?>{
+              'watchModel': watchModel,
+              'adapterId': binding?.adapterId ?? control.sourceType,
+            },
         },
         if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
       },
     );
+
+    final device = _objectValue(registration['device']);
+    final registeredDeviceId = _textValue(device['id']);
+    if (registeredDeviceId.isEmpty) {
+      throw StateError('Device registration response is missing device.id');
+    }
+    final nowIso = _nowIso();
+    var nextState = (await StorageLayer.loadServerSyncState()).copyWith(
+      serverDeviceId: registeredDeviceId,
+      serverStableDeviceKey:
+          _textValue(device['stable_device_key'] ?? device['stableDeviceKey']),
+      registeredAtIso: nowIso,
+      lastBootstrapStatus: 'pending',
+      lastUploadError: '',
+    );
+    await StorageLayer.saveServerSyncState(nextState);
+
+    try {
+      final bootstrap = await _getJson(
+        serverBaseUrl: serverBaseUrl,
+        path: '/mobile/devices/${nextState.serverDeviceId}/bootstrap',
+        headers: headers,
+      );
+      nextState = _applyBootstrapResponse(nextState, bootstrap);
+      await StorageLayer.saveServerSyncState(nextState);
+      return _RegistrationBootstrapResult(serverSyncState: nextState);
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'upload',
+        'Device bootstrap failed after registration.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      nextState = nextState.copyWith(
+        lastBootstrapStatus: 'failed: $error',
+        lastBootstrapAtIso: _nowIso(),
+      );
+      await StorageLayer.saveServerSyncState(nextState);
+      return _RegistrationBootstrapResult(
+        serverSyncState: nextState,
+        bootstrapError: error,
+      );
+    }
   }
 
-  static Future<void> _postJson({
+  static Future<Map<String, dynamic>> _postJson({
     required String serverBaseUrl,
     required String path,
     required Map<String, String> headers,
@@ -313,6 +541,37 @@ class UploadService {
         'HTTP ${response.statusCode}: ${response.body}',
       );
     }
+    return _decodeResponseBody(response.body);
+  }
+
+  static Future<Map<String, dynamic>> _getJson({
+    required String serverBaseUrl,
+    required String path,
+    required Map<String, String> headers,
+  }) async {
+    final response = await http
+        .get(
+          _apiUri(serverBaseUrl, path),
+          headers: headers,
+        )
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(
+        'HTTP ${response.statusCode}: ${response.body}',
+      );
+    }
+    return _decodeResponseBody(response.body);
+  }
+
+  static Map<String, dynamic> _decodeResponseBody(String raw) {
+    if (raw.trim().isEmpty) {
+      return <String, dynamic>{};
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) {
+      return decoded.cast<String, dynamic>();
+    }
+    return <String, dynamic>{'value': decoded};
   }
 
   static Uri _apiUri(String serverBaseUrl, String path) {
@@ -322,22 +581,190 @@ class UploadService {
   }
 
   static Map<String, String> _headers(AppSettings settings) {
-    final ingestKey = settings.serverIngestKey.trim();
+    final ingestKey =
+        AppEnvironment.effectiveServerIngestKey(settings.serverIngestKey);
     return <String, String>{
       'Content-Type': 'application/json',
       if (ingestKey.isNotEmpty) 'X-Watch-Guard-Key': ingestKey,
     };
   }
 
-  static String _stableDeviceKey(AppSettings settings, String appInstallId) {
-    final override = settings.serverStableDeviceKey.trim();
-    if (override.isNotEmpty) {
-      return override;
+  static Future<void> _recordAcceptedChunk({
+    required String scope,
+    required String chunkKey,
+    required int pendingCount,
+    required String serverBaseUrl,
+    required Map<String, String> headers,
+    required String deviceKey,
+    required String deviceId,
+  }) async {
+    final acceptedAtIso = _nowIso();
+    await _updateServerSyncState((state) {
+      return switch (scope) {
+        'location' => state.copyWith(
+            lastAcceptedLocationChunkKey: chunkKey,
+            lastUploadStatus: 'accepted_location',
+            lastUploadAtIso: acceptedAtIso,
+            lastSuccessfulUploadAtIso: acceptedAtIso,
+          ),
+        'health' => state.copyWith(
+            lastAcceptedHealthChunkKey: chunkKey,
+            lastUploadStatus: 'accepted_health',
+            lastUploadAtIso: acceptedAtIso,
+            lastSuccessfulUploadAtIso: acceptedAtIso,
+          ),
+        'device_state' => state.copyWith(
+            lastAcceptedDeviceStateKey: chunkKey,
+            lastUploadStatus: 'accepted_device_state',
+            lastUploadAtIso: acceptedAtIso,
+            lastSuccessfulUploadAtIso: acceptedAtIso,
+          ),
+        'runtime_logs' => state.copyWith(
+            lastAcceptedRuntimeLogChunkKey: chunkKey,
+            lastUploadStatus: 'accepted_runtime_logs',
+            lastUploadAtIso: acceptedAtIso,
+            lastSuccessfulUploadAtIso: acceptedAtIso,
+          ),
+        _ => state.copyWith(
+            lastUploadStatus: 'accepted',
+            lastUploadAtIso: acceptedAtIso,
+            lastSuccessfulUploadAtIso: acceptedAtIso,
+          ),
+      };
+    });
+
+    try {
+      await _postJson(
+        serverBaseUrl: serverBaseUrl,
+        path: '/mobile/sync/ack',
+        headers: headers,
+        body: <String, Object?>{
+          'deviceId': deviceId,
+          'syncScope': scope,
+          'cursorValue': chunkKey,
+          'pendingCount': pendingCount,
+          if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
+        },
+      );
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'upload',
+        'Sync ack failed for $scope/$chunkKey.',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
-    final safeInstallId =
-        appInstallId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-    return 'wgdev_$safeInstallId';
   }
+
+  static Future<ServerSyncState> _updateServerSyncState(
+    ServerSyncState Function(ServerSyncState state) mutate,
+  ) async {
+    final current = await StorageLayer.loadServerSyncState();
+    final next = mutate(current);
+    await StorageLayer.saveServerSyncState(next);
+    return next;
+  }
+
+  static ServerSyncState _applyBootstrapResponse(
+    ServerSyncState base,
+    Map<String, dynamic> response,
+  ) {
+    final latest = _objectValue(response['latest']);
+    final location = _objectValue(
+      latest['locationChunk'] ?? latest['location_chunk'],
+    );
+    final health = _objectValue(
+      latest['healthChunk'] ?? latest['health_chunk'],
+    );
+    final deviceState = _objectValue(
+      latest['snapshot'] ?? latest['deviceState'] ?? latest['device_state'],
+    );
+    final runtimeLogs = _objectValue(
+      latest['runtimeLogChunk'] ?? latest['runtime_log_chunk'],
+    );
+
+    return base.copyWith(
+      lastBootstrapStatus: 'ok',
+      lastBootstrapAtIso: _nowIso(),
+      lastAcceptedLocationChunkKey: _firstNotEmpty(<String>[
+        _textValue(location['chunk_key'] ?? location['chunkKey']),
+        _cursorValue(response, 'location'),
+        base.lastAcceptedLocationChunkKey,
+      ]),
+      lastAcceptedHealthChunkKey: _firstNotEmpty(<String>[
+        _textValue(health['chunk_key'] ?? health['chunkKey']),
+        _cursorValue(response, 'health'),
+        base.lastAcceptedHealthChunkKey,
+      ]),
+      lastAcceptedDeviceStateKey: _firstNotEmpty(<String>[
+        _textValue(deviceState['snapshot_key'] ?? deviceState['snapshotKey']),
+        _cursorValue(response, 'device_state'),
+        base.lastAcceptedDeviceStateKey,
+      ]),
+      lastAcceptedRuntimeLogChunkKey: _firstNotEmpty(<String>[
+        _textValue(runtimeLogs['chunk_key'] ?? runtimeLogs['chunkKey']),
+        _cursorValue(response, 'runtime_logs'),
+        base.lastAcceptedRuntimeLogChunkKey,
+      ]),
+    );
+  }
+
+  static String _cursorValue(Map<String, dynamic> response, String scope) {
+    final rawCursors = response['cursors'];
+    if (rawCursors is List) {
+      for (final item in rawCursors) {
+        final cursor = _objectValue(item);
+        if (_textValue(cursor['sync_scope'] ?? cursor['syncScope']) == scope) {
+          return _textValue(cursor['cursor_value'] ?? cursor['cursorValue']);
+        }
+      }
+    }
+    if (rawCursors is Map) {
+      final cursor = _objectValue(rawCursors[scope]);
+      return _textValue(cursor['cursor_value'] ?? cursor['cursorValue']);
+    }
+    return '';
+  }
+
+  static String _locationChunkKey(List<DeviceLocationRecord> chunk) {
+    if (chunk.isEmpty) {
+      return 'loc:empty';
+    }
+    return 'loc:${chunk.first.id}:${chunk.last.id}:${chunk.length}';
+  }
+
+  static String _healthChunkKey(List<_HealthPendingItem> chunk) {
+    if (chunk.isEmpty) {
+      return 'health:empty';
+    }
+    return 'health:${chunk.first.localKey}:${chunk.last.localKey}:'
+        '${chunk.length}';
+  }
+
+  static Map<String, dynamic> _objectValue(Object? value) {
+    if (value is Map) {
+      return value.cast<String, dynamic>();
+    }
+    return <String, dynamic>{};
+  }
+
+  static String _textValue(Object? value) {
+    if (value == null) {
+      return '';
+    }
+    return value.toString().trim();
+  }
+
+  static String _firstNotEmpty(List<String> values) {
+    for (final value in values) {
+      if (value.trim().isNotEmpty) {
+        return value.trim();
+      }
+    }
+    return '';
+  }
+
+  static String _nowIso() => DateTime.now().toUtc().toIso8601String();
 
   static int _bounded(int value, {required int minValue}) {
     return value < minValue ? minValue : value;
@@ -388,7 +815,7 @@ class UploadService {
   }
 
   static Map<String, Object?> _deviceSnapshotBody({
-    required String stableDeviceKey,
+    required String deviceId,
     required String deviceKey,
     required AppPrefsState prefsState,
     required DeviceRuntimeState deviceRuntime,
@@ -396,7 +823,7 @@ class UploadService {
   }) {
     final settings = prefsState.settings;
     return <String, Object?>{
-      'stableDeviceKey': stableDeviceKey,
+      'deviceId': deviceId,
       if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
       'snapshotKey': state.id,
       'recordedAt': state.recordedAtIso,
@@ -414,6 +841,9 @@ class UploadService {
         'activeDeviceId': deviceRuntime.activeDeviceId,
       },
       'permissionState': deviceRuntime.permissionGrants,
+      'healthConnectState': <String, Object?>{
+        'selectedAdapterId': deviceRuntime.selectedAdapterId,
+      },
       'locationState': <String, Object?>{
         'gpsIntervalMinutes': settings.gpsIntervalMinutes,
         'gpsAccuracyTargetM': settings.gpsAccuracyTargetM,
@@ -441,6 +871,7 @@ class UploadService {
     final items = <_HealthPendingItem>[
       ...vitals.map(
         (item) => _HealthPendingItem(
+          localKey: 'vital:${item.id}',
           measuredAtIso: item.measuredAtIso,
           sourceAdapterId: item.sourceAdapterId,
           vitalId: item.id,
@@ -458,6 +889,7 @@ class UploadService {
       ),
       ...metrics.where(_isUploadableMetric).map(
             (item) => _HealthPendingItem(
+              localKey: 'metric:${item.id}',
               measuredAtIso: item.measuredAtIso,
               sourceAdapterId: item.sourceAdapterId,
               vitalId: null,
@@ -497,8 +929,19 @@ class UploadService {
   }
 }
 
+class _RegistrationBootstrapResult {
+  const _RegistrationBootstrapResult({
+    required this.serverSyncState,
+    this.bootstrapError,
+  });
+
+  final ServerSyncState serverSyncState;
+  final Object? bootstrapError;
+}
+
 class _HealthPendingItem {
   const _HealthPendingItem({
+    required this.localKey,
     required this.measuredAtIso,
     required this.sourceAdapterId,
     required this.vitalId,
@@ -506,6 +949,7 @@ class _HealthPendingItem {
     required this.sample,
   });
 
+  final String localKey;
   final String measuredAtIso;
   final String sourceAdapterId;
   final String? vitalId;

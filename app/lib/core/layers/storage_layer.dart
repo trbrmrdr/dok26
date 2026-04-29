@@ -2,6 +2,7 @@ import 'dart:developer' as developer;
 
 import '../models/forms.dart';
 import '../models/local_records.dart';
+import '../models/server_sync_state.dart';
 import '../models/ward.dart';
 import '../services/local_cache_service.dart';
 import '../services/local_database_backend.dart';
@@ -25,11 +26,13 @@ class StorageUiStateSnapshot {
     required this.prefsState,
     required this.deviceRuntime,
     required this.uiSummary,
+    required this.serverSyncState,
   });
 
   final AppPrefsState prefsState;
   final DeviceRuntimeState deviceRuntime;
   final UiSummaryState uiSummary;
+  final ServerSyncState serverSyncState;
 }
 
 class StorageLocalStateSnapshot {
@@ -105,6 +108,12 @@ class StorageLayer {
 
   static Future<UiSummaryState> loadUiSummary() =>
       AppPrefsStore.loadUiSummary();
+
+  static Future<ServerSyncState> loadServerSyncState() =>
+      AppPrefsStore.loadServerSyncState();
+
+  static Future<void> saveServerSyncState(ServerSyncState state) =>
+      AppPrefsStore.saveServerSyncState(state);
 
   static Future<void> persistUiState({
     required AppPrefsState prefsState,
@@ -315,10 +324,12 @@ class _StoragePrefsStore {
     final prefsState = await AppPrefsStore.loadPrefsState();
     final deviceRuntime = await AppPrefsStore.loadDeviceRuntime();
     final uiSummary = await AppPrefsStore.loadUiSummary();
+    final serverSyncState = await AppPrefsStore.loadServerSyncState();
     return StorageUiStateSnapshot(
       prefsState: prefsState,
       deviceRuntime: deviceRuntime,
       uiSummary: uiSummary,
+      serverSyncState: serverSyncState,
     );
   }
 

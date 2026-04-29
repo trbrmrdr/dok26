@@ -25,9 +25,10 @@
 - [x] Есть `server/schema.watch_guard_mvp.sql`
 - [x] Есть `server/server_mvp_rules.md`
 - [x] Есть общее понимание минимальных сущностей
-- [x] Есть новый план: сначала `Express skeleton + admin`
-- [x] Создана папка `server/rules`
+- [x] Есть новый план: `mobile API routes` отдельно и `admin/admin API` отдельно
+- [x] Убраны дублирующие `server/rules`, чтобы не держать несколько источников правды
 - [x] Создана краткая дорожная карта в `server/01_server_short_checklist.md`
+- [x] Создан файл передачи в следующий контекст `server/04_server_next_context_tasks.md`
 
 ## 2. Что осталось
 
@@ -39,6 +40,9 @@
 - [x] Подключить allowlist только для `dok26.*`
 - [ ] Вынести DB access patterns и logs в отдельные server services
 - [x] Добавить минимальный MVP ingest API для телефона, GPS/health/log chunks
+- [ ] Разнести mobile API по отдельным routes
+- [ ] Разнести admin API по отдельным routes
+- [ ] Доработать admin UI: фильтры, сортировки, пагинация, графики, карта
 
 ## 3. Что не делаем сейчас специально
 
@@ -75,4 +79,4 @@
 - [x] понятны минимальные payload'ы мобильной части
 - [ ] готов `generic admin CRUD`
 - [ ] готов `health + diagnostics`
-- [ ] после этого режем API на предметные route modules
+- [ ] следующий шаг: выполнить `server/04_server_next_context_tasks.md`

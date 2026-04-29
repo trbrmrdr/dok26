@@ -49,7 +49,13 @@ class DatabaseConnection {
   async healthCheck(): Promise<boolean> {
     try {
       await this.query("SELECT 1");
-      return true;
+      const missing = await this.query<{ relation_name: string }>(
+        `SELECT relation_name
+         FROM unnest($1::text[]) AS relation_name
+         WHERE to_regclass(relation_name) IS NULL`,
+        [SchemaUtils.getRequiredRelations()]
+      );
+      return missing.length === 0;
     } catch (error) {
       this.isConnected = false;
       return false;

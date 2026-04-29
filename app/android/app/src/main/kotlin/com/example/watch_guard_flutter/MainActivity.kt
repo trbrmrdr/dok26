@@ -523,10 +523,14 @@ class MainActivity : FlutterActivity() {
                 resolveGrantedPermissions = true,
             )
         if (!healthConnectStatus.available) {
-            if (healthConnectStatus.settingsAvailable) {
-                HealthConnectBridge.openSettings(this)
-            }
-            result.success(lightweightRuntimeSnapshot())
+            Log.i(
+                HEALTH_LOG_TAG,
+                "requestHealthConnectPermission skipped because provider is not available yet. updateRequired=${healthConnectStatus.providerUpdateRequired}",
+            )
+            resolveRuntimeSnapshotAsync(
+                result,
+                resolveHealthConnectPermissions = true,
+            )
             return
         }
         if (healthConnectStatus.permissionsGranted &&

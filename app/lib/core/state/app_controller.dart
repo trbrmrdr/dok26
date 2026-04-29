@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../helpers/time_helper.dart';
 import '../models/app_permission.dart';
@@ -14,6 +15,7 @@ import '../models/flash_message.dart';
 import '../models/forms.dart';
 import '../models/local_records.dart';
 import '../models/platform_bridge_models.dart';
+import '../models/server_sync_state.dart';
 import '../models/ward.dart';
 import '../layers/boot_layer.dart';
 import '../layers/gps_layer.dart';
@@ -23,6 +25,7 @@ import '../layers/profile_layer.dart';
 import '../layers/storage_layer.dart';
 import '../layers/watch_layer.dart';
 import '../runtime/runtime_log.dart';
+import '../services/app_environment.dart';
 import '../services/browser_notification_service.dart';
 import '../services/device_lab_service.dart';
 import '../services/device_scan_service.dart';
@@ -58,6 +61,8 @@ class AppController extends ChangeNotifier {
     required List<DeviceMetricRecord> recentMetricRecords,
     required List<DeviceLocationRecord> recentLocationRecords,
     required List<DeviceStateRecord> recentDeviceStateRecords,
+    required ServerSyncState serverSyncState,
+    required String appVersionLabel,
   })  : _storageContext = storageContext,
         _locationCaptureService = locationCaptureService,
         _platformBridgeService = platformBridgeService,
@@ -72,7 +77,9 @@ class AppController extends ChangeNotifier {
         _recentVitalRecords = recentVitalRecords,
         _recentMetricRecords = recentMetricRecords,
         _recentLocationRecords = recentLocationRecords,
-        _recentDeviceStateRecords = recentDeviceStateRecords;
+        _recentDeviceStateRecords = recentDeviceStateRecords,
+        _serverSyncState = serverSyncState,
+        _appVersionLabel = appVersionLabel;
 
   final StorageLayerContext _storageContext;
   final LocationCaptureService _locationCaptureService;
@@ -90,6 +97,8 @@ class AppController extends ChangeNotifier {
   List<DeviceMetricRecord> _recentMetricRecords;
   List<DeviceLocationRecord> _recentLocationRecords;
   List<DeviceStateRecord> _recentDeviceStateRecords;
+  ServerSyncState _serverSyncState;
+  final String _appVersionLabel;
   LocationAccessSnapshot _locationAccess = const LocationAccessSnapshot(
     serviceEnabled: false,
     permissionGranted: false,
@@ -102,10 +111,37 @@ class AppController extends ChangeNotifier {
   Timer? _flashTimer;
   Timer? _watchRefreshTimer;
   Timer? _uploadTimer;
+  Timer? _serverHealthTimer;
   Future<void>? _runtimeInitializationFuture;
   bool _isSyncingWard = false;
   double _wardSyncProgress = 0;
   String _wardSyncStatus = 'Ожидание синхронизации.';
+
+  static Future<String> _loadAppVersionLabel() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final version = info.version.trim();
+      final buildNumber = info.buildNumber.trim();
+      if (version.isEmpty && buildNumber.isEmpty) {
+        return 'v?';
+      }
+      if (buildNumber.isEmpty) {
+        return 'v$version';
+      }
+      if (version.isEmpty) {
+        return 'build $buildNumber';
+      }
+      return 'v$version+$buildNumber';
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'app',
+        'Failed to load package version.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return 'v?';
+    }
+  }
 
   static Future<AppController> bootstrap() async {
     _bootLog('controller.bootstrap: start');
@@ -120,6 +156,7 @@ class AppController extends ChangeNotifier {
     final prefsState = storageBootstrap.uiState.prefsState;
     final loadedRuntime = storageBootstrap.uiState.deviceRuntime;
     final uiSummary = storageBootstrap.uiState.uiSummary;
+    final appVersionLabel = await _loadAppVersionLabel();
     final deviceRuntime = loadedRuntime.copyWith(
       permissionGrants: <String, bool>{
         ...deviceLab.defaultPermissionGrants,
@@ -144,6 +181,8 @@ class AppController extends ChangeNotifier {
       recentLocationRecords: storageBootstrap.localState.recentLocationRecords,
       recentDeviceStateRecords:
           storageBootstrap.localState.recentDeviceStateRecords,
+      serverSyncState: storageBootstrap.uiState.serverSyncState,
+      appVersionLabel: appVersionLabel,
     );
     _bootLog('controller.bootstrap: controller constructed');
     return controller;
@@ -168,6 +207,23 @@ class AppController extends ChangeNotifier {
       _recentLocationRecords;
   List<DeviceStateRecord> get recentDeviceStateRecords =>
       _recentDeviceStateRecords;
+  ServerSyncState get serverSyncState => _serverSyncState;
+  String get appVersionLabel => _appVersionLabel;
+  String get effectiveServerBaseUrl =>
+      AppEnvironment.effectiveServerBaseUrl(settings.serverBaseUrl);
+  bool get showServerUnavailableBadge => !_serverSyncState.serverAvailable;
+  String get serverUnavailableLabel {
+    final checkedAt = formatTimestampLabel(
+      _serverSyncState.lastReachabilityAtIso,
+    );
+    return checkedAt.trim().isEmpty
+        ? 'Сервер недоступен'
+        : 'Сервер недоступен · $checkedAt';
+  }
+
+  String get lastSuccessfulServerSyncIso =>
+      _serverSyncState.lastSuccessfulUploadAtIso;
+
   DeviceVitalRecord? get latestVitalRecord =>
       _recentVitalRecords.isEmpty ? null : _recentVitalRecords.first;
   DeviceLocationRecord? get latestLocationRecord =>
@@ -941,6 +997,12 @@ class AppController extends ChangeNotifier {
     ProfileLayer.updateSettings(_profileLayerContext, next);
   }
 
+  Future<void> checkServerConnection() =>
+      AppControllerRuntime(this).checkServerConnectionImpl();
+
+  Future<void> refreshServerReachability() =>
+      AppControllerRuntime(this).refreshServerReachabilityImpl();
+
   List<int> pulseSeriesForSelectedWard({int fallbackLimit = 7}) {
     final wardId = currentWardStorageId;
     final deviceId = activeDevice?.deviceId ?? '';
@@ -1087,6 +1149,7 @@ class AppController extends ChangeNotifier {
     _flashTimer?.cancel();
     _watchRefreshTimer?.cancel();
     _uploadTimer?.cancel();
+    _serverHealthTimer?.cancel();
     _gpsPolicyService.stop();
     super.dispose();
   }

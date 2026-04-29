@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/forms.dart';
+import '../models/server_sync_state.dart';
 import '../models/ward.dart';
 
 void _bootLog(String message) {
@@ -24,6 +25,12 @@ class AppPrefsStore {
   static const String _notificationMarksKey =
       'watch_guard.notification_marks.v1';
   static const String _appInstallIdKey = 'watch_guard.app_install_id.v1';
+  static const String _serverSyncStateKey = 'watch_guard.server_sync_state.v1';
+  static const String _serverDeviceIdKey = 'watch_guard.server_device_id.v1';
+  static const String _serverStableDeviceKey =
+      'watch_guard.server_stable_device_key.v1';
+  static const String _serverRegisteredAtIsoKey =
+      'watch_guard.server_registered_at_iso.v1';
   static const String _legacySnapshotKey = 'watch_guard.snapshot.v1';
 
   static Future<AppPrefsState> loadPrefsState() async {
@@ -101,6 +108,40 @@ class AppPrefsStore {
   static Future<void> saveUiSummary(UiSummaryState state) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_uiSummaryKey, jsonEncode(state.toJson()));
+  }
+
+  static Future<ServerSyncState> loadServerSyncState() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_serverSyncStateKey);
+    if (raw != null && raw.isNotEmpty) {
+      return ServerSyncState.fromJson(_decode(raw));
+    }
+
+    final legacyDeviceId = prefs.getString(_serverDeviceIdKey) ?? '';
+    final legacyStableKey = prefs.getString(_serverStableDeviceKey) ?? '';
+    final legacyRegisteredAt = prefs.getString(_serverRegisteredAtIsoKey) ?? '';
+    if (legacyDeviceId.isNotEmpty ||
+        legacyStableKey.isNotEmpty ||
+        legacyRegisteredAt.isNotEmpty) {
+      return ServerSyncState.empty().copyWith(
+        serverDeviceId: legacyDeviceId,
+        serverStableDeviceKey: legacyStableKey,
+        registeredAtIso: legacyRegisteredAt,
+      );
+    }
+
+    return ServerSyncState.empty();
+  }
+
+  static Future<void> saveServerSyncState(ServerSyncState state) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_serverSyncStateKey, jsonEncode(state.toJson()));
+    await prefs.setString(_serverDeviceIdKey, state.serverDeviceId);
+    await prefs.setString(
+      _serverStableDeviceKey,
+      state.serverStableDeviceKey,
+    );
+    await prefs.setString(_serverRegisteredAtIsoKey, state.registeredAtIso);
   }
 
   static Future<Map<String, bool>> loadRequestedPermissionMap() async {

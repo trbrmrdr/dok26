@@ -30,7 +30,10 @@ class DataScreen extends BaseScreen {
   @override
   Widget buildBody(BuildContext context, AppController controller) {
     final summary = controller.localDatabaseSummary;
+    final serverSync = controller.serverSyncState;
     final recentTimeline = controller.recentTimelineEntries;
+
+    String valueOrDash(String value) => value.trim().isEmpty ? '-' : value;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -71,6 +74,36 @@ class DataScreen extends BaseScreen {
             layerTile(
               title: 'Storage split',
               subtitle: controller.cacheStatus,
+            ),
+          ]),
+        ),
+        const SizedBox(height: AppTokens.space16),
+        layerSection(
+          context: context,
+          title: 'Server sync summary',
+          subtitle:
+              'Диагностический срез по тому, что сервер уже принял от этого клиента.',
+          child: layerGroup(<Widget>[
+            layerTile(
+              title: 'Server device',
+              subtitle:
+                  '${controller.effectiveServerBaseUrl}\n${valueOrDash(serverSync.serverDeviceId)}',
+              trailing: serverSync.isRegistered ? 'registered' : 'нет',
+            ),
+            layerTile(
+              title: 'Accepted chunks',
+              subtitle:
+                  'GPS: ${valueOrDash(serverSync.lastAcceptedLocationChunkKey)}\nHealth: ${valueOrDash(serverSync.lastAcceptedHealthChunkKey)}\nDevice state: ${valueOrDash(serverSync.lastAcceptedDeviceStateKey)}',
+            ),
+            layerTile(
+              title: 'Pending local rows',
+              subtitle: controller.localQueueStatusLabel,
+              trailing: 'outbox',
+            ),
+            layerTile(
+              title: 'Last upload status',
+              subtitle:
+                  'Status: ${valueOrDash(serverSync.lastUploadStatus)}\nAt: ${valueOrDash(controller.formatTimestampLabel(serverSync.lastUploadAtIso))}\nError: ${valueOrDash(serverSync.lastUploadError)}',
             ),
           ]),
         ),

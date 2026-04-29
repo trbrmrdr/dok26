@@ -73,7 +73,7 @@ sync_server() {
 sync_admin() {
   echo "Build admin -> ${ADMIN_DOMAIN}"
   cd "$ADMIN_DIR"
-  VITE_ADMIN_API_URL="${SERVER_DOMAIN}/admin" npm run build
+  VITE_ADMIN_API_URL="${SERVER_DOMAIN}/admin-api" npm run build
   ensure_remote
   rsync -rlptDz --progress --no-owner --no-group "$ADMIN_DIR/dist/" "$SERVER:$REMOTE_ADMIN_DIR/"
   bash "$DOCKER_SCRIPT" --dok26-admin

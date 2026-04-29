@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/design/app_tokens.dart';
 import '../../core/models/forms.dart';
+import '../../core/services/app_environment.dart';
 import '../../core/state/app_controller.dart';
 import '../base/base_screen.dart';
 import '../widgets/layer_ui.dart';
@@ -33,6 +34,7 @@ class ProfileScreen extends BaseScreen {
     final control = controller.controlForm;
     final trust = controller.trustForm;
     final settings = controller.settings;
+    final serverSync = controller.serverSyncState;
     final permissions = controller.currentFlowPermissions;
     final showPermissionController = !controller.isViewerOnlyMode;
 
@@ -110,6 +112,10 @@ class ProfileScreen extends BaseScreen {
       }
       return next;
     }
+
+    String valueOrDash(String value) => value.trim().isEmpty ? '-' : value;
+    final configuredServerUrl = settings.serverBaseUrl.trim();
+    final effectiveServerUrl = controller.effectiveServerBaseUrl;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -530,10 +536,18 @@ class ProfileScreen extends BaseScreen {
             ),
             layerTextField(
               label: 'Server URL',
-              initialValue: settings.serverBaseUrl,
+              initialValue: configuredServerUrl.isEmpty
+                  ? AppEnvironment.defaultServerBaseUrl
+                  : configuredServerUrl,
               onChanged: (value) => controller.updateSettings(
                 mutateSettings(serverBaseUrl: value.trim()),
               ),
+            ),
+            const SizedBox(height: AppTokens.space12),
+            layerTile(
+              title: 'Effective server URL',
+              subtitle: effectiveServerUrl,
+              trailing: configuredServerUrl.isEmpty ? 'auto' : 'manual',
             ),
             const SizedBox(height: AppTokens.space12),
             layerTextField(
@@ -558,6 +572,29 @@ class ProfileScreen extends BaseScreen {
               onChanged: (value) => controller.updateSettings(
                 mutateSettings(serverStableDeviceKey: value.trim()),
               ),
+            ),
+            const SizedBox(height: AppTokens.space12),
+            layerTile(
+              title: 'Server registration',
+              subtitle:
+                  'Device id: ${valueOrDash(serverSync.serverDeviceId)}\nStable key: ${valueOrDash(serverSync.serverStableDeviceKey)}\nRegistered: ${valueOrDash(controller.formatTimestampLabel(serverSync.registeredAtIso))}',
+              trailing: serverSync.isRegistered ? 'ok' : 'нет',
+            ),
+            layerTile(
+              title: 'Bootstrap',
+              subtitle:
+                  'Status: ${valueOrDash(serverSync.lastBootstrapStatus)}\nLast check: ${valueOrDash(controller.formatTimestampLabel(serverSync.lastBootstrapAtIso))}',
+            ),
+            layerTile(
+              title: 'Last upload',
+              subtitle:
+                  'Status: ${valueOrDash(serverSync.lastUploadStatus)}\nLast run: ${valueOrDash(controller.formatTimestampLabel(serverSync.lastUploadAtIso))}\nError: ${valueOrDash(serverSync.lastUploadError)}',
+            ),
+            const SizedBox(height: AppTokens.space12),
+            layerActionButton(
+              label: 'Проверить сервер',
+              onPressed: () => controller.checkServerConnection(),
+              tone: LayerButtonTone.outline,
             ),
             const SizedBox(height: AppTokens.space12),
             layerStepperTile(

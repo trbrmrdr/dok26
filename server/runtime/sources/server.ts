@@ -10,6 +10,7 @@ import { ensureDatabaseConnection, errorHandler } from "./middleware/error-handl
 import requestLogger from "./middleware/logger";
 import apiRouter from "./routes/index";
 import adminRouter from "./routes/admin";
+import adminApiRouter from "./routes/admin-api";
 
 const app = express();
 
@@ -48,6 +49,7 @@ app.use(
 );
 
 app.use("/api", apiRouter);
+app.use("/admin-api", adminBasicAuth, ensureDatabaseConnection, adminApiRouter);
 app.use("/admin", adminBasicAuth, ensureDatabaseConnection, adminRouter);
 
 app.get("/", (_req, res) => {

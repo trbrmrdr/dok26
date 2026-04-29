@@ -1,8 +1,9 @@
 import { AutoCreate, AutoEdit, AutoList, AutoShow } from "./components/AutoResource";
+import { DeviceShow } from "./components/DeviceDetail";
 
 export const resources = [
   {
-    name: "dok26.users",
+    name: "users",
     label: "Users",
     list: AutoList,
     edit: AutoEdit,
@@ -10,15 +11,15 @@ export const resources = [
     show: AutoShow
   },
   {
-    name: "dok26.devices",
+    name: "devices",
     label: "Devices",
     list: AutoList,
     edit: AutoEdit,
     create: AutoCreate,
-    show: AutoShow
+    show: DeviceShow
   },
   {
-    name: "dok26.device_keys",
+    name: "device_keys",
     label: "Device Keys",
     list: AutoList,
     edit: AutoEdit,
@@ -26,7 +27,7 @@ export const resources = [
     show: AutoShow
   },
   {
-    name: "dok26.sync_cursors",
+    name: "sync_cursors",
     label: "Sync Cursors",
     list: AutoList,
     edit: AutoEdit,
@@ -34,7 +35,7 @@ export const resources = [
     show: AutoShow
   },
   {
-    name: "dok26.location_chunks",
+    name: "location_chunks",
     label: "Location Chunks",
     list: AutoList,
     edit: AutoEdit,
@@ -42,7 +43,7 @@ export const resources = [
     show: AutoShow
   },
   {
-    name: "dok26.health_chunks",
+    name: "health_chunks",
     label: "Health Chunks",
     list: AutoList,
     edit: AutoEdit,
@@ -50,7 +51,7 @@ export const resources = [
     show: AutoShow
   },
   {
-    name: "dok26.device_snapshots",
+    name: "device_snapshots",
     label: "Device Snapshots",
     list: AutoList,
     edit: AutoEdit,
@@ -58,7 +59,7 @@ export const resources = [
     show: AutoShow
   },
   {
-    name: "dok26.runtime_log_chunks",
+    name: "runtime_log_chunks",
     label: "Runtime Log Chunks",
     list: AutoList,
     edit: AutoEdit,
@@ -66,7 +67,7 @@ export const resources = [
     show: AutoShow
   },
   {
-    name: "dok26.device_map_latest",
+    name: "device_map_latest",
     label: "Map Latest",
     list: AutoList,
     edit: undefined,
@@ -74,7 +75,7 @@ export const resources = [
     show: AutoShow
   },
   {
-    name: "dok26.device_diagnostics_latest",
+    name: "device_diagnostics_latest",
     label: "Diagnostics Latest",
     list: AutoList,
     edit: undefined,

@@ -15,6 +15,7 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -229,7 +230,7 @@ class RuntimeForegroundService : Service() {
                 "Локальный runtime активен: GPS policy, headless collector и BLE recovery удерживаются без UI. Причина: $reason.",
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification)
+            startForeground(NOTIFICATION_ID, notification, foregroundServiceTypes())
         } else {
             @Suppress("DEPRECATION")
             startForeground(NOTIFICATION_ID, notification)
@@ -241,6 +242,29 @@ class RuntimeForegroundService : Service() {
         ensureHeadlessEngine()
         return START_STICKY
     }
+
+    private fun foregroundServiceTypes(): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return 0
+        }
+
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        if (hasBackgroundLocationPermission()) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        }
+        return types
+    }
+
+    private fun hasBackgroundLocationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        return hasPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    }
+
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     override fun onDestroy() {
         handler.removeCallbacks(heartbeatRunnable)

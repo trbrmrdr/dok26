@@ -443,6 +443,41 @@ abstract class BaseScreen extends StatelessWidget {
                                           ),
                                         ),
                                       ),
+                                    Positioned(
+                                      top: showPreviewChrome ? 64 : 10,
+                                      right: showPreviewChrome ? 22 : 14,
+                                      child: IgnorePointer(
+                                        child: _AppVersionBadge(
+                                          label: controller.appVersionLabel,
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      left: showPreviewChrome ? 22 : 14,
+                                      bottom: showPreviewChrome ? 48 : 42,
+                                      child: _ServerSyncBadge(
+                                        isAvailable: !controller
+                                            .showServerUnavailableBadge,
+                                        compactLabel: controller
+                                                .showServerUnavailableBadge
+                                            ? 'сервер off'
+                                            : _compactSyncLabel(
+                                                controller
+                                                    .lastSuccessfulServerSyncIso,
+                                              ),
+                                        expandedLabel: controller
+                                                .showServerUnavailableBadge
+                                            ? controller.serverUnavailableLabel
+                                            : _expandedSyncLabel(
+                                                controller
+                                                    .lastSuccessfulServerSyncIso,
+                                                controller.serverSyncState
+                                                    .lastUploadStatus,
+                                              ),
+                                        onTap: controller
+                                            .refreshServerReachability,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -454,6 +489,132 @@ abstract class BaseScreen extends StatelessWidget {
                   ],
                 );
               },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _compactSyncLabel(String isoString) {
+  final parsed = DateTime.tryParse(isoString);
+  if (parsed == null) {
+    return 'sync --';
+  }
+  final local = parsed.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return 'sync ${two(local.day)}.${two(local.month)} ${two(local.hour)}:${two(local.minute)}';
+}
+
+String _expandedSyncLabel(String isoString, String status) {
+  final parsed = DateTime.tryParse(isoString);
+  if (parsed == null) {
+    return 'Синхронизации ещё не было';
+  }
+  final local = parsed.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  final date =
+      '${two(local.day)}.${two(local.month)}.${local.year} ${two(local.hour)}:${two(local.minute)}';
+  final trimmedStatus = status.trim();
+  if (trimmedStatus.isEmpty) {
+    return 'Синхронизация: $date';
+  }
+  return 'Синхронизация: $date · $trimmedStatus';
+}
+
+class _AppVersionBadge extends StatelessWidget {
+  const _AppVersionBadge({
+    required this.label,
+  });
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.72),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppTokens.line.withOpacity(0.75)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: Text(
+          label,
+          style: const TextStyle(
+            color: AppTokens.textSoft,
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.2,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ServerSyncBadge extends StatefulWidget {
+  const _ServerSyncBadge({
+    required this.isAvailable,
+    required this.compactLabel,
+    required this.expandedLabel,
+    required this.onTap,
+  });
+
+  final bool isAvailable;
+  final String compactLabel;
+  final String expandedLabel;
+  final VoidCallback onTap;
+
+  @override
+  State<_ServerSyncBadge> createState() => _ServerSyncBadgeState();
+}
+
+class _ServerSyncBadgeState extends State<_ServerSyncBadge> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final background = widget.isAvailable
+        ? Colors.white.withOpacity(0.76)
+        : AppTokens.signal.withOpacity(0.95);
+    final foreground = widget.isAvailable ? AppTokens.textSoft : Colors.white;
+    final borderColor = widget.isAvailable
+        ? AppTokens.line.withOpacity(0.72)
+        : Colors.white.withOpacity(0.28);
+
+    return Material(
+      color: background,
+      borderRadius: BorderRadius.circular(999),
+      elevation: widget.isAvailable ? 0 : 8,
+      child: InkWell(
+        onTap: () {
+          setState(() => _expanded = !_expanded);
+          if (!widget.isAvailable) {
+            widget.onTap();
+          }
+        },
+        borderRadius: BorderRadius.circular(999),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          constraints: BoxConstraints(maxWidth: _expanded ? 260 : 112),
+          padding: EdgeInsets.symmetric(
+            horizontal: _expanded ? 11 : 8,
+            vertical: _expanded ? 8 : 5,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: borderColor),
+          ),
+          child: Text(
+            _expanded ? widget.expandedLabel : widget.compactLabel,
+            overflow: TextOverflow.ellipsis,
+            maxLines: 1,
+            style: TextStyle(
+              color: foreground,
+              fontSize: _expanded ? 11 : 10,
+              fontWeight: FontWeight.w800,
             ),
           ),
         ),
