@@ -247,8 +247,11 @@ class AppController extends ChangeNotifier {
     };
   }
 
-  String get currentPlatformLabel =>
-      currentPlatform == DebugPlatform.ios ? 'iOS' : 'Android';
+  String get currentPlatformLabel => kIsWeb
+      ? 'Web'
+      : currentPlatform == DebugPlatform.ios
+          ? 'iOS'
+          : 'Android';
 
   List<DebugHostDevice> get hostRuntimeDevices => hostDevices
       .where(
@@ -391,26 +394,26 @@ class AppController extends ChangeNotifier {
   }
 
   String get nextGpsCheckLabel =>
-      _nextDueLabel(latestLocationRecord?.measuredAtIso, _gpsDueMinutes);
+      _nextDueLabel(latestLocationRecord?.measuredAtIso, _gpsDueSeconds);
   String get gpsRetryStateLabel {
     final latest = latestLocationRecord;
     if (latest == null) {
       return 'ещё нет точки, ждём первый capture';
     }
     if (latest.accuracyM > settings.gpsAccuracyTargetM) {
-      return 'poor accuracy retry активен: повтор через ${max(1, settings.gpsRetryPoorAccuracyMinutes)} мин';
+      return 'poor accuracy retry активен: повтор через ${max(1, settings.gpsRetryPoorAccuracySeconds)} сек';
     }
-    return 'retry idle, работаем по обычному интервалу ${max(1, settings.gpsIntervalMinutes)} мин';
+    return 'retry idle, работаем по обычному интервалу ${max(1, settings.gpsIntervalSeconds)} сек';
   }
 
   String get nextRuntimeSyncLabel => _nextDueLabel(
         latestDeviceStateRecord?.recordedAtIso ?? activeDevice?.lastSyncAtIso,
-        max(1, settings.latestSyncMinutes),
+        max(1, settings.latestSyncSeconds),
       );
   String get localQueueStatusLabel =>
       'vitals ${localDatabaseSummary.pendingVitalCount} · metrics ${localDatabaseSummary.pendingMetricCount} · GPS ${localDatabaseSummary.pendingLocationCount} · device ${localDatabaseSummary.pendingDeviceStateCount}';
   bool get isSelectedDataStale =>
-      _isIsoOlderThan(_freshnessReferenceIso, settings.latestSyncMinutes);
+      _isIsoOlderThan(_freshnessReferenceIso, settings.latestSyncSeconds);
   bool get needsManualSync =>
       activeDevice != null &&
       ((!hasRealVitals && !hasRealMetrics) || isSelectedDataStale);
@@ -735,23 +738,23 @@ class AppController extends ChangeNotifier {
       latestLocationRecord?.measuredAtIso ??
       activeDevice?.lastSyncAtIso;
 
-  bool _isIsoOlderThan(String? isoString, int minutes) {
-    return TimeHelper.isIsoOlderThanMinutes(isoString, minutes);
+  bool _isIsoOlderThan(String? isoString, int seconds) {
+    return TimeHelper.isIsoOlderThanSeconds(isoString, seconds);
   }
 
-  int get _gpsDueMinutes {
+  int get _gpsDueSeconds {
     final latest = latestLocationRecord;
     if (latest == null) {
-      return max(1, settings.gpsIntervalMinutes);
+      return max(1, settings.gpsIntervalSeconds);
     }
     if (latest.accuracyM > settings.gpsAccuracyTargetM) {
-      return max(1, settings.gpsRetryPoorAccuracyMinutes);
+      return max(1, settings.gpsRetryPoorAccuracySeconds);
     }
-    return max(1, settings.gpsIntervalMinutes);
+    return max(1, settings.gpsIntervalSeconds);
   }
 
-  String _nextDueLabel(String? isoString, int minutes) {
-    return TimeHelper.formatNextDueLabel(isoString, minutes);
+  String _nextDueLabel(String? isoString, int seconds) {
+    return TimeHelper.formatNextDueLabelSeconds(isoString, seconds);
   }
 
   String _formatRuntimeLabel(String? isoString) =>
@@ -801,6 +804,7 @@ class AppController extends ChangeNotifier {
       PermissionsLayerContext(
         deviceLab: _deviceLab,
         platformBridgeService: _platformBridgeService,
+        browserNotificationService: _browserNotificationService,
         locationCaptureService: _locationCaptureService,
         readCurrentPlatform: () => currentPlatform,
         readSelectedAdapterId: () => deviceRuntime.selectedAdapterId,
@@ -949,15 +953,17 @@ class AppController extends ChangeNotifier {
         notify: notify,
         resolveHealthConnectPermissions: resolveHealthConnectPermissions,
       );
-  Future<void> handlePermissionAction(String permissionId) =>
+  Future<AppPermissionActionOutcome> handlePermissionAction(
+    String permissionId,
+  ) =>
       AppControllerRuntime(this).handlePermissionActionImpl(permissionId);
-  Future<void> openAppSettings() =>
+  Future<AppPermissionActionOutcome> openAppSettings() =>
       AppControllerRuntime(this).openAppSettingsImpl();
-  Future<void> openLocationSettings() =>
+  Future<AppPermissionActionOutcome> openLocationSettings() =>
       AppControllerRuntime(this).openLocationSettingsImpl();
-  Future<void> openHealthConnectSettings() =>
+  Future<AppPermissionActionOutcome> openHealthConnectSettings() =>
       AppControllerRuntime(this).openHealthConnectSettingsImpl();
-  Future<void> openHealthConnectManageAccess() =>
+  Future<AppPermissionActionOutcome> openHealthConnectManageAccess() =>
       AppControllerRuntime(this).openHealthConnectManageAccessImpl();
   Future<bool> hasShownPermissionCenter() =>
       StorageLayer.hasShownPermissionCenter();

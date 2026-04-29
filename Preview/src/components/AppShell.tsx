@@ -29,7 +29,7 @@ export default function AppShell({
   children,
 }: AppShellProps) {
   const location = useLocation();
-  const { flash } = useAppState();
+  const { flash, serverSyncStatus } = useAppState();
 
   return (
     <main className={`app-shell app-shell--${branch}`}>
@@ -85,8 +85,10 @@ export default function AppShell({
             })}
           </nav>
         </div>
+        {!serverSyncStatus.available ? (
+          <div className="app-server-badge">{serverSyncStatus.label}</div>
+        ) : null}
       </div>
     </main>
   );
 }
-

@@ -1,105 +1,101 @@
-# App Upload Phase Rules
+# Правила этапа: сбор и отправка данных приложения
 
-## 1. Goal
+## 1. Главная модель
 
-Current app phase: make local collection continuously useful for server ingest.
+Приложение должно работать как постоянный сервис сбора и отправки данных. UI только показывает состояние, даёт настройки и запускает permission-flow.
 
-The app must:
+Правила:
 
-- collect GPS and watch/health data locally first;
-- keep data in SQLite while network or server is unavailable;
-- upload compact chunks when policy says they are ready;
-- mark local rows as uploaded only after the server accepts the chunk;
-- keep collection and upload as separate loops.
+- сервис стартует на запуске приложения и продолжает работать, даже если часть разрешений ещё не выдана;
+- каждый модуль работает независимо: GPS, Health Connect, BLE/часы, device state, upload;
+- если разрешение для модуля появилось, этот модуль включается сразу, без ожидания остальных разрешений;
+- все реальные данные сначала пишутся в локальную базу;
+- серверная отправка читает только локальную очередь pending;
+- при отсутствии сети или сервера данные остаются pending и уходят позже;
+- web-версия должна сохранять общую структуру настроек и отправки, но платформенные модули без нужных API просто пропускаются.
 
-## 2. Upload Policy
+## 2. Текущие дефолты настроек
 
-Upload policy is stored in app settings, not hardcoded inside upload code.
+Настройки хранятся на телефоне. Позже они будут переопределяться конфигом с сервера.
 
-Default policy:
+Дефолты:
 
-- upload interval: `1 minute`;
-- forced pending age: `1 minute`;
-- target chunk size: `15 records`;
-- max chunk size: `30 records`.
+- свежесть runtime/watch/health данных: `180 секунд`;
+- GPS interval: `120 секунд`;
+- GPS target accuracy: `150 метров`;
+- poor accuracy retry: `60 секунд`;
+- GPS min distance for save: `50 метров`;
+- upload interval: `30 секунд`;
+- upload max chunk size: `30 записей`;
+- upload enabled: `true`.
 
-Rules:
+Удалённые или неиспользуемые настройки:
 
-- if pending count reaches target chunk size, upload immediately on the next upload tick;
-- if the oldest pending record is older than forced pending age, upload even one or two records;
-- never wait for a full 15-30 record chunk forever;
-- max server chunk size stays `30`, because current ingest endpoints enforce that limit;
-- the forced age must stay configurable for future server-controlled policy.
+- `historySyncMinutes` не управляет текущим сбором и не должен оставаться в UI как runtime-настройка;
+- `uploadMaxBatchAgeMinutes` не нужен, потому что ближайший upload tick отправляет даже одну pending-запись;
+- `uploadTargetChunkSize` не нужен, потому что мы не ждём целевой размер пачки.
 
-## 3. GPS Collection
+## 3. Upload policy
 
-GPS collection should be frequent, but writing and uploading must avoid useless noise.
+Chunking нужен для защиты сервера от частых потоковых данных, а не для задержки отправки.
 
-Rules:
+Правила:
 
-- GPS interval, target accuracy, poor-accuracy retry, min distance, and upload age are independent settings;
-- poor accuracy should trigger faster retry;
-- good accuracy uses the normal GPS interval;
-- upload code must not block GPS collection;
-- if only two coordinates arrive over a long time, upload them as a valid small chunk.
+- если pending-данные есть, ближайший upload tick пытается отправить их сразу;
+- если pending только одна GPS-точка или один health sample, это валидный маленький chunk;
+- если pending много, отправляем пачками до `uploadMaxChunkSize`, сейчас максимум `30`;
+- разные типы данных отправляются независимо: сбой health не должен блокировать GPS, и наоборот;
+- строка помечается uploaded только после успешного ответа сервера по соответствующему chunk;
+- пустые health-строки без `hr`, `spo2`, `steps` или `battery` не отправляются на сервер и не должны бесконечно блокировать pending-очередь.
 
-## 4. Health And Watch Collection
+## 4. Регистрация и identity
 
-Health Connect, BLE, and future SDK/vendor data all enter local storage before upload.
+Регистрация устройства не является частью каждого upload.
 
-Rules:
+Правила:
 
-- Health Connect / BLE samples are uploaded as `health_chunks`;
-- samples may contain partial fields: heart rate, SpO2, steps, or battery;
-- partial data is still useful and must not block waiting for a complete health packet;
-- Health Connect rate-limit/backoff remains separate from server upload policy.
+- `deviceId` сервера должен создаваться и храниться отдельным identity-слоем при старте приложения или сервиса;
+- upload использует сохранённый `serverDeviceId`;
+- если `serverDeviceId` отсутствует, upload может один раз самовосстановиться через register/bootstrap;
+- нельзя выполнять register/bootstrap перед каждой отправкой данных.
 
-## 5. Local Outbox Contract
+## 5. GPS
 
-Local rows are the outbox.
+GPS управляется локальными настройками, затем этими же полями будет управлять серверный конфиг.
 
-Required local upload fields:
+Правила:
 
-- local row id;
-- measured/recorded time;
-- received time;
-- source adapter id;
-- upload state: `queued`, `uploading`, `uploaded`, `failed`;
-- future fields: attempts, last error, last attempt time, uploaded time.
+- нормальный запрос GPS идёт по `gpsIntervalSeconds`;
+- если последняя точка хуже `gpsAccuracyTargetM`, следующий запрос идёт по `gpsRetryPoorAccuracySeconds`;
+- `gpsMinDistanceM` ограничивает лишнюю запись почти одинаковых точек;
+- GPS не ждёт health/watch данных;
+- после выдачи location permission GPS должен стартовать сразу, если платформа это поддерживает.
 
-Current implementation may start with `upload_state`, but new upload code must be written so those future fields can be added without changing server payloads.
+## 6. Health Connect, BLE и часы
 
-## 6. Server Contract
+Health/часы пишут данные в локальную базу независимо от GPS и upload.
 
-Use existing MVP endpoints:
+Правила:
 
-- `POST /api/devices/register`;
-- `POST /api/ingest/location-chunk`;
-- `POST /api/ingest/health-chunk`;
-- `POST /api/ingest/runtime-log-chunk`;
-- `POST /api/ingest/device-snapshot`.
+- Health Connect, BLE и будущий SDK-слой пишут частичные samples в outbox;
+- sample может содержать только `hr`, только `spo2`, только `steps`, только `battery` или комбинацию;
+- Health Connect platform cadence/backoff остаётся отдельным ограничением платформы;
+- после выдачи Health/Bluetooth/Body Sensors permissions соответствующий модуль должен быть перезапущен сразу;
+- если платформа ограничивает background cadence, приложение всё равно должно продолжать upload tick и проверку разрешений.
 
-Chunk payloads stay compact:
+## 7. Серверный конфиг следующего этапа
 
-- location points: `t`, `lat`, `lon`, `acc`, `p`;
-- health samples: `t`, `hr`, `spo2`, `steps`, `battery`, `source`, `pkg`;
-- logs: `t`, `level`, `scope`, `message`, `context`.
+Сервер позже будет отдавать policy, которая переопределяет локальные дефолты.
 
-## 7. Future Server-Controlled Policy
+Поля, которые нужно сохранять совместимыми:
 
-Server policy will later override local defaults.
+- `latestSyncSeconds`;
+- `gpsIntervalSeconds`;
+- `gpsAccuracyTargetM`;
+- `gpsRetryPoorAccuracySeconds`;
+- `gpsMinDistanceM`;
+- `uploadIntervalSeconds`;
+- `uploadMaxChunkSize`;
+- feature flags для GPS, Health Connect, BLE и upload.
 
-Policy fields to support:
-
-- GPS interval;
-- GPS target accuracy;
-- poor-accuracy retry interval;
-- GPS min distance for save;
-- upload interval;
-- forced pending age;
-- target chunk size;
-- max chunk size;
-- Health Connect background cadence;
-- feature flags for GPS, Health Connect, BLE, and upload.
-
-Until server policy exists, local settings are the source of truth.
+До появления серверного конфига локальные настройки являются источником правды.

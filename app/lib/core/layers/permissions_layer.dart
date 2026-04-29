@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../models/app_permission.dart';
@@ -5,6 +6,7 @@ import '../models/device_debug.dart';
 import '../models/flash_message.dart';
 import '../models/platform_bridge_models.dart';
 import '../runtime/runtime_log.dart';
+import '../services/browser_notification_service.dart';
 import '../services/device_lab_service.dart';
 import '../services/local_cache_service.dart';
 import '../services/location_capture_service.dart';
@@ -14,6 +16,7 @@ class PermissionsLayerContext {
   const PermissionsLayerContext({
     required this.deviceLab,
     required this.platformBridgeService,
+    required this.browserNotificationService,
     required this.locationCaptureService,
     required this.readCurrentPlatform,
     required this.readSelectedAdapterId,
@@ -32,6 +35,7 @@ class PermissionsLayerContext {
 
   final DeviceLabService deviceLab;
   final PlatformBridgeService platformBridgeService;
+  final BrowserNotificationService browserNotificationService;
   final LocationCaptureService locationCaptureService;
   final DebugPlatform Function() readCurrentPlatform;
   final String Function() readSelectedAdapterId;
@@ -94,24 +98,28 @@ class PermissionsLayer {
         resolveHealthConnectPermissions: resolveHealthConnectPermissions,
       );
 
-  static Future<void> handlePermissionAction(
+  static Future<AppPermissionActionOutcome> handlePermissionAction(
     PermissionsLayerContext context,
     String permissionId,
   ) =>
       _PermissionsLayerRuntime(context).handlePermissionAction(permissionId);
 
-  static Future<void> openAppSettings(PermissionsLayerContext context) =>
+  static Future<AppPermissionActionOutcome> openAppSettings(
+    PermissionsLayerContext context,
+  ) =>
       _PermissionsLayerRuntime(context).openAppSettings();
 
-  static Future<void> openLocationSettings(PermissionsLayerContext context) =>
+  static Future<AppPermissionActionOutcome> openLocationSettings(
+    PermissionsLayerContext context,
+  ) =>
       _PermissionsLayerRuntime(context).openLocationSettings();
 
-  static Future<void> openHealthConnectSettings(
+  static Future<AppPermissionActionOutcome> openHealthConnectSettings(
     PermissionsLayerContext context,
   ) =>
       _PermissionsLayerRuntime(context).openHealthConnectSettings();
 
-  static Future<void> openHealthConnectManageAccess(
+  static Future<AppPermissionActionOutcome> openHealthConnectManageAccess(
     PermissionsLayerContext context,
   ) =>
       _PermissionsLayerRuntime(context).openHealthConnectManageAccess();
@@ -177,6 +185,19 @@ class _PermissionsLayerRuntime {
         );
       }
 
+      if (permissionId == 'android.health_connect' &&
+          healthConnectMissingLabels.isNotEmpty) {
+        return AppPermissionState(
+          definition: definition,
+          status: AppPermissionStatus.partial,
+          statusLabel: 'частично',
+          statusNote:
+              'Health Connect подключён частично. Ещё не выданы: $healthConnectMissingLabels.',
+          actionLabel: 'Довыдать',
+          actionIntent: AppPermissionActionIntent.request,
+        );
+      }
+
       if (permissionId == 'android.notifications' &&
           !_platformRuntime.notificationsEnabled) {
         return AppPermissionState(
@@ -193,33 +214,51 @@ class _PermissionsLayerRuntime {
       return AppPermissionState(
         definition: definition,
         status: AppPermissionStatus.granted,
-        statusLabel: permissionId == 'android.health_connect' &&
-                healthConnectMissingLabels.isNotEmpty
-            ? 'частично'
-            : 'дано',
+        statusLabel: 'дано',
         statusNote: permissionId == 'android.health_connect'
-            ? healthConnectMissingLabels.isEmpty
-                ? 'Read-доступы к Health Connect уже выданы: heart rate / SpO2 / steps.'
-                : 'Health Connect подключён частично. Ещё не выданы: $healthConnectMissingLabels.'
+            ? 'Read-доступы к Health Connect уже выданы: heart rate / SpO2 / steps.'
             : 'Доступ уже выдан и сейчас учитывается в runtime.',
         actionLabel: permissionId == 'android.health_connect'
-            ? (healthConnectMissingLabels.isNotEmpty
-                ? 'Довыдать'
-                : _platformRuntime.healthConnectManageAccessAvailable
-                    ? 'Manage access'
-                    : 'Открыть Health Connect')
+            ? (_platformRuntime.healthConnectManageAccessAvailable
+                ? 'Manage access'
+                : 'Открыть Health Connect')
             : 'Проверить',
         actionIntent: permissionId == 'android.health_connect'
-            ? (healthConnectMissingLabels.isNotEmpty
-                ? AppPermissionActionIntent.request
-                : _platformRuntime.healthConnectManageAccessAvailable
-                    ? AppPermissionActionIntent.openHealthConnectManageAccess
-                    : AppPermissionActionIntent.openHealthConnectSettings)
+            ? (_platformRuntime.healthConnectManageAccessAvailable
+                ? AppPermissionActionIntent.openHealthConnectManageAccess
+                : AppPermissionActionIntent.openHealthConnectSettings)
             : AppPermissionActionIntent.refresh,
       );
     }
 
     switch (permissionId) {
+      case 'web.notifications':
+        if (context.readPermissionGrants()['web.notifications.supported'] ==
+            false) {
+          return AppPermissionState(
+            definition: definition,
+            status: AppPermissionStatus.blocked,
+            statusLabel: 'нет API',
+            statusNote:
+                'Этот браузер не поддерживает Notification API. Запрашивать такой доступ здесь нельзя.',
+            actionLabel: 'Проверить',
+            actionIntent: AppPermissionActionIntent.refresh,
+          );
+        }
+        break;
+      case 'web.location':
+        if (!_locationAccess.serviceEnabled) {
+          return AppPermissionState(
+            definition: definition,
+            status: AppPermissionStatus.serviceDisabled,
+            statusLabel: 'недоступно',
+            statusNote:
+                'Браузер не отдаёт геопозицию. Нужен HTTPS/localhost и включённая геолокация в browser или системе.',
+            actionLabel: 'Проверить',
+            actionIntent: AppPermissionActionIntent.refresh,
+          );
+        }
+        break;
       case 'android.bluetooth':
         if (!_platformRuntime.bluetoothEnabled) {
           return AppPermissionState(
@@ -325,6 +364,10 @@ class _PermissionsLayerRuntime {
 
   List<String> requiredPermissionIdsForCurrentFlow() {
     final adapterId = context.readSelectedAdapterId();
+    if (kIsWeb) {
+      return _webPermissionIdsForCurrentFlow();
+    }
+
     if (context.readCurrentPlatform() == DebugPlatform.ios) {
       return switch (adapterId) {
         'health_layer' => <String>[
@@ -383,6 +426,9 @@ class _PermissionsLayerRuntime {
       resolveHealthConnectPermissions: resolveHealthConnectPermissions,
     );
     final locationAccess = await context.locationCaptureService.inspectAccess();
+    final browserNotificationStatus = kIsWeb
+        ? await context.browserNotificationService.inspectPermission()
+        : BrowserNotificationPermissionStatus.unsupported;
 
     context.writePlatformRuntime(runtime);
     context.writeLocationAccess(locationAccess);
@@ -397,13 +443,46 @@ class _PermissionsLayerRuntime {
       'android.notifications': runtime.notificationPermissionGranted,
       'android.location': locationAccess.permissionGranted,
       'android.background_location': locationAccess.backgroundGranted,
+      'web.location': kIsWeb && locationAccess.permissionGranted,
+      'web.notifications': kIsWeb &&
+          browserNotificationStatus ==
+              BrowserNotificationPermissionStatus.granted,
+      'web.notifications.supported': !kIsWeb ||
+          browserNotificationStatus !=
+              BrowserNotificationPermissionStatus.unsupported,
     };
 
     context.writePermissionGrants(nextPermissionGrants);
     runtimeLog(
       'perm',
-      'Permission refresh: notifications=${runtime.notificationPermissionGranted}, bluetooth=${runtime.bluetoothPermissionGranted}, location=${locationAccess.permissionGranted}, backgroundLocation=${locationAccess.backgroundGranted}, healthConnect=${runtime.healthConnectPermissionsGranted}, healthConnectMissing=${runtime.missingHealthConnectPermissions}.',
+      kIsWeb
+          ? 'Permission refresh: webLocation=${locationAccess.permissionGranted}, webNotifications=$browserNotificationStatus.'
+          : 'Permission refresh: notifications=${runtime.notificationPermissionGranted}, bluetooth=${runtime.bluetoothPermissionGranted}, location=${locationAccess.permissionGranted}, backgroundLocation=${locationAccess.backgroundGranted}, healthConnect=${runtime.healthConnectPermissionsGranted}, healthConnectMissing=${runtime.missingHealthConnectPermissions}.',
     );
+    if (!kIsWeb &&
+        runtime.healthConnectPermissionsGranted &&
+        runtime.missingHealthConnectPermissions.isNotEmpty) {
+      runtimeLog(
+        'perm',
+        'Suspicious partial Health Connect grant: granted=true but missing=${runtime.missingHealthConnectPermissions}.',
+      );
+    }
+    if (!kIsWeb &&
+        runtime.notificationPermissionGranted &&
+        !runtime.notificationsEnabled) {
+      runtimeLog(
+        'perm',
+        'Suspicious notification state: permission granted but notifications are disabled in app settings.',
+      );
+    }
+    if (kIsWeb &&
+        browserNotificationStatus ==
+            BrowserNotificationPermissionStatus.unsupported) {
+      runtimeLog(
+        'perm',
+        'Web notifications are unsupported and will be hidden from Permission Center.',
+      );
+    }
 
     if (notify) {
       context.notify();
@@ -411,144 +490,305 @@ class _PermissionsLayerRuntime {
     await context.persistState();
   }
 
-  Future<void> handlePermissionAction(String permissionId) async {
+  Future<AppPermissionActionOutcome> handlePermissionAction(
+    String permissionId,
+  ) async {
     await AppPrefsStore.markPermissionRequested(permissionId);
+    final beforeSnapshot = _permissionSnapshot();
+    runtimeLog(
+      'perm',
+      'Action started: permission=$permissionId, before=${beforeSnapshot[permissionId]}.',
+    );
 
-    if (permissionId == 'android.location' ||
-        permissionId == 'android.background_location') {
-      final accessBefore = await context.locationCaptureService.inspectAccess();
-      context.writeLocationAccess(accessBefore);
-
-      if (!accessBefore.serviceEnabled) {
-        await refreshSystemPermissionState(notify: false);
-        context.commit(
-          'Служба геолокации выключена. Включи GPS в системных настройках и повтори действие.',
-          tone: FlashTone.info,
-        );
-        context.restartGpsPolicyLoop();
-        return;
+    try {
+      if (kIsWeb) {
+        return _handleWebPermissionAction(permissionId, beforeSnapshot);
       }
 
-      final isBackgroundPermission =
-          permissionId == 'android.background_location';
-      final alreadyGranted = isBackgroundPermission
-          ? accessBefore.backgroundGranted
-          : accessBefore.permissionGranted;
-
-      if (alreadyGranted) {
-        await refreshSystemPermissionState(notify: false);
-        runtimeLog(
-          'perm',
-          'Skipped location request for $permissionId because it is already granted.',
-        );
-        context.commit('Состояние геолокации проверено.');
-        context.restartGpsPolicyLoop();
-        return;
+      if (permissionId == 'android.location' ||
+          permissionId == 'android.background_location') {
+        return _handleLocationPermissionAction(permissionId, beforeSnapshot);
       }
 
-      if (accessBefore.deniedForever) {
-        await refreshSystemPermissionState(notify: false);
-        context.commit(
-          'Android больше не показывает этот доступ автоматически. Открой настройки приложения и включи геолокацию вручную.',
-          tone: FlashTone.info,
-        );
-        context.restartGpsPolicyLoop();
-        return;
+      if (permissionId == 'android.bluetooth' ||
+          permissionId == 'android.activity' ||
+          permissionId == 'android.body_sensors' ||
+          permissionId == 'android.health_connect' ||
+          permissionId == 'android.notifications') {
+        return _handleRuntimePermissionAction(permissionId, beforeSnapshot);
       }
 
-      if (isBackgroundPermission) {
-        await context.platformBridgeService.openAppSettings();
-        await refreshSystemPermissionState(notify: false);
-        context.commit(
-          'Android 11+ не выдаёт фоновую геолокацию из обычного диалога. В настройках приложения открой "Разрешения" -> "Геопозиция" и выбери "Разрешать всегда".',
-          tone: FlashTone.info,
-        );
-        context.restartGpsPolicyLoop();
-        return;
-      }
-
-      await Geolocator.requestPermission();
       await refreshSystemPermissionState(notify: false);
-      final grantedNow = isBackgroundPermission
-          ? context.readLocationAccess().backgroundGranted
-          : context.readLocationAccess().permissionGranted;
       context.commit(
-        grantedNow
-            ? isBackgroundPermission
-                ? 'Фоновая геолокация обновлена.'
-                : 'Доступ к геолокации обновлён.'
-            : context.readLocationAccess().deniedForever
-                ? 'Android перевёл геолокацию в ручной режим. Дальше доступ нужно включать через настройки приложения.'
-                : isBackgroundPermission
-                    ? 'Фоновая геолокация пока не выдана. Повтори запрос или включи её вручную в настройках приложения.'
-                    : 'Геолокация пока не выдана. Повтори запрос или включи её вручную в настройках приложения.',
-        tone: grantedNow ? FlashTone.success : FlashTone.info,
+        'Для "$permissionId" автоматический runtime-bridge ещё не подключён. Сейчас доступ можно только проверить вручную.',
+        tone: FlashTone.info,
       );
-      context.restartGpsPolicyLoop();
-      return;
+      return _finishOutcome(
+        permissionId: permissionId,
+        beforeSnapshot: beforeSnapshot,
+        status: AppPermissionActionOutcomeStatus.unsupported,
+        message:
+            'Автоматический runtime-bridge для $permissionId не подключён.',
+      );
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'perm',
+        'Action failed: permission=$permissionId.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      context.commit(
+        'Не удалось выполнить действие для "$permissionId": $error',
+        tone: FlashTone.danger,
+      );
+      return _finishOutcome(
+        permissionId: permissionId,
+        beforeSnapshot: beforeSnapshot,
+        status: AppPermissionActionOutcomeStatus.failed,
+        message: 'Permission action failed: $error',
+      );
+    }
+  }
+
+  Future<AppPermissionActionOutcome> _handleWebPermissionAction(
+    String permissionId,
+    Map<String, bool> beforeSnapshot,
+  ) async {
+    if (permissionId == 'web.notifications') {
+      final status =
+          await context.browserNotificationService.requestPermission();
+      await refreshSystemPermissionState(notify: false);
+      final granted = status == BrowserNotificationPermissionStatus.granted ||
+          isPermissionGranted(permissionId);
+      final unsupported =
+          status == BrowserNotificationPermissionStatus.unsupported;
+      context.commit(
+        granted
+            ? 'Уведомления браузера включены.'
+            : unsupported
+                ? 'Этот браузер не поддерживает локальные уведомления.'
+                : 'Браузер не дал доступ к уведомлениям.',
+        tone: granted ? FlashTone.success : FlashTone.info,
+      );
+      return _finishOutcome(
+        permissionId: permissionId,
+        beforeSnapshot: beforeSnapshot,
+        status: unsupported
+            ? AppPermissionActionOutcomeStatus.unsupported
+            : granted
+                ? AppPermissionActionOutcomeStatus.granted
+                : AppPermissionActionOutcomeStatus.denied,
+        message: 'Web notifications request returned $status.',
+      );
     }
 
-    if (permissionId == 'android.bluetooth' ||
-        permissionId == 'android.activity' ||
-        permissionId == 'android.body_sensors' ||
-        permissionId == 'android.health_connect' ||
-        permissionId == 'android.notifications') {
-      final resolveHealthConnectPermissions =
-          permissionId == 'android.health_connect';
-      final shouldRequest = !isPermissionGranted(permissionId) ||
-          (permissionId == 'android.health_connect' &&
-              _platformRuntime.missingHealthConnectPermissions.isNotEmpty);
-      if (shouldRequest) {
-        context.writePlatformRuntime(
-          await context.platformBridgeService.requestRuntimePermission(
-            permissionId,
-          ),
-        );
-      } else {
-        runtimeLog(
-          'perm',
-          'Skipped runtime request for $permissionId because it is already granted. Refreshing snapshot only.',
-        );
-        context.writePlatformRuntime(
-          await context.platformBridgeService.inspectRuntime(
-            resolveHealthConnectPermissions: resolveHealthConnectPermissions,
-          ),
-        );
-      }
-
-      await refreshSystemPermissionState(
-        notify: false,
-        resolveHealthConnectPermissions: resolveHealthConnectPermissions,
-      );
+    if (permissionId == 'web.location') {
+      await Geolocator.requestPermission();
+      await refreshSystemPermissionState(notify: false);
       final granted = isPermissionGranted(permissionId);
       context.commit(
         granted
-            ? permissionId == 'android.health_connect'
-                ? 'Доступ к Health Connect обновлён.'
-                : 'Системный доступ обновлён.'
-            : permissionId == 'android.health_connect'
-                ? 'Read-доступ к Health Connect пока не выдан. Если системный диалог не помог, открой Health Connect и проверь Manage access.'
-                : 'Системный доступ не выдан. Если Android больше не показывает диалог, открой настройки приложения и включи его вручную.',
+            ? 'Геопозиция браузера включена.'
+            : 'Браузер не дал доступ к геопозиции. Проверь разрешения сайта и HTTPS/localhost.',
         tone: granted ? FlashTone.success : FlashTone.info,
       );
-      return;
+      return _finishOutcome(
+        permissionId: permissionId,
+        beforeSnapshot: beforeSnapshot,
+        status: granted
+            ? AppPermissionActionOutcomeStatus.granted
+            : AppPermissionActionOutcomeStatus.denied,
+        message: 'Web location request completed.',
+      );
     }
 
     await refreshSystemPermissionState(notify: false);
     context.commit(
-      'Для "$permissionId" автоматический runtime-bridge ещё не подключён. Сейчас доступ можно только проверить вручную.',
+      'В web-версии доступ "$permissionId" нельзя запросить автоматически.',
       tone: FlashTone.info,
+    );
+    return _finishOutcome(
+      permissionId: permissionId,
+      beforeSnapshot: beforeSnapshot,
+      status: AppPermissionActionOutcomeStatus.unsupported,
+      message: 'Unsupported web permission: $permissionId.',
     );
   }
 
-  Future<void> openAppSettings() async {
+  Future<AppPermissionActionOutcome> _handleLocationPermissionAction(
+    String permissionId,
+    Map<String, bool> beforeSnapshot,
+  ) async {
+    final accessBefore = await context.locationCaptureService.inspectAccess();
+    context.writeLocationAccess(accessBefore);
+
+    if (!accessBefore.serviceEnabled) {
+      await refreshSystemPermissionState(notify: false);
+      context.commit(
+        'Служба геолокации выключена. Включи GPS в системных настройках и повтори действие.',
+        tone: FlashTone.info,
+      );
+      context.restartGpsPolicyLoop();
+      return _finishOutcome(
+        permissionId: permissionId,
+        beforeSnapshot: beforeSnapshot,
+        status: AppPermissionActionOutcomeStatus.denied,
+        message: 'Location service is disabled.',
+      );
+    }
+
+    final isBackgroundPermission =
+        permissionId == 'android.background_location';
+    final alreadyGranted = isBackgroundPermission
+        ? accessBefore.backgroundGranted
+        : accessBefore.permissionGranted;
+
+    if (alreadyGranted) {
+      await refreshSystemPermissionState(notify: false);
+      context.commit('Состояние геолокации проверено.');
+      context.restartGpsPolicyLoop();
+      return _finishOutcome(
+        permissionId: permissionId,
+        beforeSnapshot: beforeSnapshot,
+        status: AppPermissionActionOutcomeStatus.refreshed,
+        message: 'Location permission was already granted; refreshed snapshot.',
+      );
+    }
+
+    if (accessBefore.deniedForever) {
+      await refreshSystemPermissionState(notify: false);
+      context.commit(
+        'Android больше не показывает этот доступ автоматически. Открой настройки приложения и включи геолокацию вручную.',
+        tone: FlashTone.info,
+      );
+      context.restartGpsPolicyLoop();
+      return _finishOutcome(
+        permissionId: permissionId,
+        beforeSnapshot: beforeSnapshot,
+        status: AppPermissionActionOutcomeStatus.denied,
+        message: 'Location permission is denied forever and needs settings.',
+      );
+    }
+
+    if (isBackgroundPermission) {
+      final opened = await context.platformBridgeService.openAppSettings();
+      await refreshSystemPermissionState(notify: false);
+      context.commit(
+        opened
+            ? 'Android 11+ не выдаёт фоновую геолокацию из обычного диалога. В настройках приложения открой "Разрешения" -> "Геопозиция" и выбери "Разрешать всегда".'
+            : 'Не удалось открыть настройки приложения для фоновой геолокации.',
+        tone: opened ? FlashTone.info : FlashTone.danger,
+      );
+      context.restartGpsPolicyLoop();
+      return _finishOutcome(
+        permissionId: permissionId,
+        beforeSnapshot: beforeSnapshot,
+        status: opened
+            ? AppPermissionActionOutcomeStatus.openedSettings
+            : AppPermissionActionOutcomeStatus.failed,
+        message: opened
+            ? 'Opened app settings for background location.'
+            : 'Failed to open app settings for background location.',
+        openedExternalSurface: opened,
+      );
+    }
+
+    await Geolocator.requestPermission();
+    await refreshSystemPermissionState(notify: false);
+    final grantedNow = context.readLocationAccess().permissionGranted;
+    context.commit(
+      grantedNow
+          ? 'Доступ к геолокации обновлён.'
+          : context.readLocationAccess().deniedForever
+              ? 'Android перевёл геолокацию в ручной режим. Дальше доступ нужно включать через настройки приложения.'
+              : 'Геолокация пока не выдана. Повтори запрос или включи её вручную в настройках приложения.',
+      tone: grantedNow ? FlashTone.success : FlashTone.info,
+    );
+    context.restartGpsPolicyLoop();
+    return _finishOutcome(
+      permissionId: permissionId,
+      beforeSnapshot: beforeSnapshot,
+      status: grantedNow
+          ? AppPermissionActionOutcomeStatus.granted
+          : AppPermissionActionOutcomeStatus.denied,
+      message: 'Android location request completed.',
+    );
+  }
+
+  Future<AppPermissionActionOutcome> _handleRuntimePermissionAction(
+    String permissionId,
+    Map<String, bool> beforeSnapshot,
+  ) async {
+    final resolveHealthConnectPermissions =
+        permissionId == 'android.health_connect';
+    final shouldRequest = !isPermissionGranted(permissionId) ||
+        (permissionId == 'android.health_connect' &&
+            _platformRuntime.missingHealthConnectPermissions.isNotEmpty);
+    if (shouldRequest) {
+      context.writePlatformRuntime(
+        await context.platformBridgeService.requestRuntimePermission(
+          permissionId,
+        ),
+      );
+    } else {
+      runtimeLog(
+        'perm',
+        'Skipped runtime request for $permissionId because it is already granted. Refreshing snapshot only.',
+      );
+      context.writePlatformRuntime(
+        await context.platformBridgeService.inspectRuntime(
+          resolveHealthConnectPermissions: resolveHealthConnectPermissions,
+        ),
+      );
+    }
+
+    await refreshSystemPermissionState(
+      notify: false,
+      resolveHealthConnectPermissions: resolveHealthConnectPermissions,
+    );
+    final state = permissionStateForId(permissionId);
+    final granted = state.status == AppPermissionStatus.granted;
+    final partial = state.status == AppPermissionStatus.partial;
+    context.commit(
+      granted
+          ? permissionId == 'android.health_connect'
+              ? 'Доступ к Health Connect обновлён.'
+              : 'Системный доступ обновлён.'
+          : partial
+              ? 'Health Connect выдан частично. Ещё осталось: ${_healthConnectMissingLabels()}.'
+              : permissionId == 'android.health_connect'
+                  ? 'Read-доступ к Health Connect пока не выдан. Если системный диалог не помог, открой Health Connect и проверь Manage access.'
+                  : 'Системный доступ не выдан. Если Android больше не показывает диалог, открой настройки приложения и включи его вручную.',
+      tone: granted ? FlashTone.success : FlashTone.info,
+    );
+    return _finishOutcome(
+      permissionId: permissionId,
+      beforeSnapshot: beforeSnapshot,
+      status: granted
+          ? AppPermissionActionOutcomeStatus.granted
+          : partial
+              ? AppPermissionActionOutcomeStatus.partial
+              : shouldRequest
+                  ? AppPermissionActionOutcomeStatus.denied
+                  : AppPermissionActionOutcomeStatus.unchanged,
+      message: 'Runtime permission action completed for $permissionId.',
+    );
+  }
+
+  Future<AppPermissionActionOutcome> openAppSettings() async {
+    final beforeSnapshot = _permissionSnapshot();
     final opened = await context.platformBridgeService.openAppSettings();
     if (!opened) {
       context.commit(
         'Не удалось открыть системные настройки приложения.',
         tone: FlashTone.danger,
       );
-      return;
+      return _finishOutcome(
+        permissionId: 'settings.app',
+        beforeSnapshot: beforeSnapshot,
+        status: AppPermissionActionOutcomeStatus.failed,
+        message: 'Failed to open app settings.',
+      );
     }
     context.setFlash(
       const FlashMessage(
@@ -556,16 +796,29 @@ class _PermissionsLayerRuntime {
         text: 'Системные настройки приложения открыты.',
       ),
     );
+    return _finishOutcome(
+      permissionId: 'settings.app',
+      beforeSnapshot: beforeSnapshot,
+      status: AppPermissionActionOutcomeStatus.openedSettings,
+      message: 'Opened app settings.',
+      openedExternalSurface: true,
+    );
   }
 
-  Future<void> openLocationSettings() async {
+  Future<AppPermissionActionOutcome> openLocationSettings() async {
+    final beforeSnapshot = _permissionSnapshot();
     final opened = await context.platformBridgeService.openLocationSettings();
     if (!opened) {
       context.commit(
         'Не удалось открыть системные настройки геолокации.',
         tone: FlashTone.danger,
       );
-      return;
+      return _finishOutcome(
+        permissionId: 'settings.location',
+        beforeSnapshot: beforeSnapshot,
+        status: AppPermissionActionOutcomeStatus.failed,
+        message: 'Failed to open location settings.',
+      );
     }
     context.setFlash(
       const FlashMessage(
@@ -573,9 +826,17 @@ class _PermissionsLayerRuntime {
         text: 'Системные настройки геолокации открыты.',
       ),
     );
+    return _finishOutcome(
+      permissionId: 'settings.location',
+      beforeSnapshot: beforeSnapshot,
+      status: AppPermissionActionOutcomeStatus.openedSettings,
+      message: 'Opened location settings.',
+      openedExternalSurface: true,
+    );
   }
 
-  Future<void> openHealthConnectSettings() async {
+  Future<AppPermissionActionOutcome> openHealthConnectSettings() async {
+    final beforeSnapshot = _permissionSnapshot();
     final opened =
         await context.platformBridgeService.openHealthConnectSettings();
     if (!opened) {
@@ -583,7 +844,12 @@ class _PermissionsLayerRuntime {
         'Не удалось открыть экран Health Connect.',
         tone: FlashTone.danger,
       );
-      return;
+      return _finishOutcome(
+        permissionId: 'settings.health_connect',
+        beforeSnapshot: beforeSnapshot,
+        status: AppPermissionActionOutcomeStatus.failed,
+        message: 'Failed to open Health Connect settings.',
+      );
     }
     context.setFlash(
       const FlashMessage(
@@ -591,9 +857,17 @@ class _PermissionsLayerRuntime {
         text: 'Экран Health Connect открыт.',
       ),
     );
+    return _finishOutcome(
+      permissionId: 'settings.health_connect',
+      beforeSnapshot: beforeSnapshot,
+      status: AppPermissionActionOutcomeStatus.openedSettings,
+      message: 'Opened Health Connect settings.',
+      openedExternalSurface: true,
+    );
   }
 
-  Future<void> openHealthConnectManageAccess() async {
+  Future<AppPermissionActionOutcome> openHealthConnectManageAccess() async {
+    final beforeSnapshot = _permissionSnapshot();
     final opened =
         await context.platformBridgeService.openHealthConnectManageAccess();
     if (!opened) {
@@ -601,7 +875,12 @@ class _PermissionsLayerRuntime {
         'Не удалось открыть Manage access для Health Connect.',
         tone: FlashTone.danger,
       );
-      return;
+      return _finishOutcome(
+        permissionId: 'settings.health_connect_manage_access',
+        beforeSnapshot: beforeSnapshot,
+        status: AppPermissionActionOutcomeStatus.failed,
+        message: 'Failed to open Health Connect Manage access.',
+      );
     }
     context.setFlash(
       const FlashMessage(
@@ -609,10 +888,92 @@ class _PermissionsLayerRuntime {
         text: 'Manage access для Health Connect открыт.',
       ),
     );
+    return _finishOutcome(
+      permissionId: 'settings.health_connect_manage_access',
+      beforeSnapshot: beforeSnapshot,
+      status: AppPermissionActionOutcomeStatus.openedSettings,
+      message: 'Opened Health Connect Manage access.',
+      openedExternalSurface: true,
+    );
+  }
+
+  AppPermissionActionOutcome _finishOutcome({
+    required String permissionId,
+    required Map<String, bool> beforeSnapshot,
+    required AppPermissionActionOutcomeStatus status,
+    required String message,
+    bool openedExternalSurface = false,
+  }) {
+    final afterSnapshot = _permissionSnapshot();
+    final beforeGranted = beforeSnapshot[permissionId] ?? false;
+    final afterGranted = afterSnapshot[permissionId] ?? false;
+    final remaining = _remainingAttentionPermissions();
+    final outcome = AppPermissionActionOutcome(
+      permissionId: permissionId,
+      status: status,
+      message: message,
+      openedExternalSurface: openedExternalSurface,
+      changed: beforeGranted != afterGranted,
+      beforeGranted: beforeGranted,
+      afterGranted: afterGranted,
+      remainingPermissionIds:
+          remaining.map((item) => item.definition.id).toList(growable: false),
+      remainingPermissionTitles: remaining
+          .map((item) => item.definition.title)
+          .toList(growable: false),
+    );
+    _logOutcome(outcome);
+    return outcome;
+  }
+
+  Map<String, bool> _permissionSnapshot() {
+    return <String, bool>{
+      for (final permission in currentFlowPermissions())
+        permission.definition.id: permission.granted,
+    };
+  }
+
+  List<AppPermissionState> _remainingAttentionPermissions() {
+    return currentFlowPermissions()
+        .where(_permissionNeedsAttentionForFlow)
+        .toList(growable: false);
+  }
+
+  bool _permissionNeedsAttentionForFlow(AppPermissionState permission) {
+    final permissionId = permission.definition.id;
+    if (permissionId == 'android.health_connect') {
+      return permission.status != AppPermissionStatus.granted;
+    }
+    if (permissionId == 'android.background_location') {
+      return !permission.granted;
+    }
+    return permission.isBlocking;
+  }
+
+  void _logOutcome(AppPermissionActionOutcome outcome) {
+    final remaining = outcome.remainingPermissionIds.isEmpty
+        ? 'none'
+        : outcome.remainingPermissionIds.join(', ');
+    runtimeLog(
+      'perm',
+      'Action result: permission=${outcome.permissionId}, status=${outcome.status.name}, changed=${outcome.changed}, before=${outcome.beforeGranted}, after=${outcome.afterGranted}, external=${outcome.openedExternalSurface}, remaining=$remaining. ${outcome.message}',
+    );
+    if (!outcome.changed &&
+        !outcome.openedExternalSurface &&
+        outcome.status != AppPermissionActionOutcomeStatus.refreshed) {
+      runtimeLog(
+        'perm',
+        'Suspicious no-op: permission=${outcome.permissionId}, status=${outcome.status.name}, before=${outcome.beforeGranted}, after=${outcome.afterGranted}.',
+      );
+    }
   }
 
   List<String> _permissionIdsForPermissionController() {
     final flowIds = requiredPermissionIdsForCurrentFlow();
+    if (kIsWeb) {
+      return flowIds;
+    }
+
     final platformPrefix = context.readCurrentPlatform() == DebugPlatform.ios
         ? 'ios.'
         : 'android.';
@@ -624,6 +985,15 @@ class _PermissionsLayerRuntime {
     return <String>[
       ...flowIds,
       ...platformIds.where((item) => !flowIds.contains(item)),
+    ];
+  }
+
+  List<String> _webPermissionIdsForCurrentFlow() {
+    final browserNotificationsSupported =
+        context.readPermissionGrants()['web.notifications.supported'] != false;
+    return <String>[
+      if (browserNotificationsSupported) 'web.notifications',
+      'web.location',
     ];
   }
 

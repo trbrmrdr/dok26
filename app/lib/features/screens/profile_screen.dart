@@ -36,27 +36,24 @@ class ProfileScreen extends BaseScreen {
     final settings = controller.settings;
     final serverSync = controller.serverSyncState;
     final permissions = controller.currentFlowPermissions;
-    final showPermissionController = !controller.isViewerOnlyMode;
+    final showPermissionController = permissions.isNotEmpty;
 
     AppSettings mutateSettings({
       bool? pushEnabled,
       bool? telegramFallback,
       bool? geofenceAlerts,
       bool? weeklyDigest,
-      int? latestSyncMinutes,
-      int? historySyncMinutes,
-      int? gpsIntervalMinutes,
+      int? latestSyncSeconds,
+      int? gpsIntervalSeconds,
       int? gpsAccuracyTargetM,
-      int? gpsRetryPoorAccuracyMinutes,
+      int? gpsRetryPoorAccuracySeconds,
       int? gpsMinDistanceM,
       bool? uploadEnabled,
       String? serverBaseUrl,
       String? serverIngestKey,
       String? serverDeviceKey,
       String? serverStableDeviceKey,
-      int? uploadIntervalMinutes,
-      int? uploadMaxBatchAgeMinutes,
-      int? uploadTargetChunkSize,
+      int? uploadIntervalSeconds,
       int? uploadMaxChunkSize,
       bool? notifyNewData,
       bool? notifyManualSyncNeeded,
@@ -68,20 +65,17 @@ class ProfileScreen extends BaseScreen {
         telegramFallback: telegramFallback,
         geofenceAlerts: geofenceAlerts,
         weeklyDigest: weeklyDigest,
-        latestSyncMinutes: latestSyncMinutes,
-        historySyncMinutes: historySyncMinutes,
-        gpsIntervalMinutes: gpsIntervalMinutes,
+        latestSyncSeconds: latestSyncSeconds,
+        gpsIntervalSeconds: gpsIntervalSeconds,
         gpsAccuracyTargetM: gpsAccuracyTargetM,
-        gpsRetryPoorAccuracyMinutes: gpsRetryPoorAccuracyMinutes,
+        gpsRetryPoorAccuracySeconds: gpsRetryPoorAccuracySeconds,
         gpsMinDistanceM: gpsMinDistanceM,
         uploadEnabled: uploadEnabled,
         serverBaseUrl: serverBaseUrl,
         serverIngestKey: serverIngestKey,
         serverDeviceKey: serverDeviceKey,
         serverStableDeviceKey: serverStableDeviceKey,
-        uploadIntervalMinutes: uploadIntervalMinutes,
-        uploadMaxBatchAgeMinutes: uploadMaxBatchAgeMinutes,
-        uploadTargetChunkSize: uploadTargetChunkSize,
+        uploadIntervalSeconds: uploadIntervalSeconds,
         uploadMaxChunkSize: uploadMaxChunkSize,
         notifyNewData: notifyNewData,
         notifyManualSyncNeeded: notifyManualSyncNeeded,
@@ -405,52 +399,35 @@ class ProfileScreen extends BaseScreen {
           child: layerGroup(<Widget>[
             layerStepperTile(
               title: 'Свежесть watch sync',
-              subtitle: 'Через сколько минут данные считаются устаревшими.',
-              value: settings.latestSyncMinutes,
-              suffix: ' мин',
+              subtitle: 'Через сколько секунд данные считаются устаревшими.',
+              value: settings.latestSyncSeconds,
+              suffix: ' сек',
               onDecrease: () => controller.updateSettings(
                 mutateSettings(
-                  latestSyncMinutes:
-                      clampToMin(settings.latestSyncMinutes, -1, 1),
+                  latestSyncSeconds:
+                      clampToMin(settings.latestSyncSeconds, -30, 30),
                 ),
               ),
               onIncrease: () => controller.updateSettings(
                 mutateSettings(
-                  latestSyncMinutes: settings.latestSyncMinutes + 1,
-                ),
-              ),
-            ),
-            layerStepperTile(
-              title: 'Историческая синхронизация',
-              subtitle: 'Резервный тайминг истории.',
-              value: settings.historySyncMinutes,
-              suffix: ' мин',
-              onDecrease: () => controller.updateSettings(
-                mutateSettings(
-                  historySyncMinutes:
-                      clampToMin(settings.historySyncMinutes, -1, 1),
-                ),
-              ),
-              onIncrease: () => controller.updateSettings(
-                mutateSettings(
-                  historySyncMinutes: settings.historySyncMinutes + 1,
+                  latestSyncSeconds: settings.latestSyncSeconds + 30,
                 ),
               ),
             ),
             layerStepperTile(
               title: 'GPS interval',
               subtitle: 'Стандартный интервал запроса GPS.',
-              value: settings.gpsIntervalMinutes,
-              suffix: ' мин',
+              value: settings.gpsIntervalSeconds,
+              suffix: ' сек',
               onDecrease: () => controller.updateSettings(
                 mutateSettings(
-                  gpsIntervalMinutes:
-                      clampToMin(settings.gpsIntervalMinutes, -1, 1),
+                  gpsIntervalSeconds:
+                      clampToMin(settings.gpsIntervalSeconds, -30, 30),
                 ),
               ),
               onIncrease: () => controller.updateSettings(
                 mutateSettings(
-                  gpsIntervalMinutes: settings.gpsIntervalMinutes + 1,
+                  gpsIntervalSeconds: settings.gpsIntervalSeconds + 30,
                 ),
               ),
             ),
@@ -474,21 +451,21 @@ class ProfileScreen extends BaseScreen {
             layerStepperTile(
               title: 'Poor accuracy retry',
               subtitle: 'Как быстро повторять захват при плохой точности.',
-              value: settings.gpsRetryPoorAccuracyMinutes,
-              suffix: ' мин',
+              value: settings.gpsRetryPoorAccuracySeconds,
+              suffix: ' сек',
               onDecrease: () => controller.updateSettings(
                 mutateSettings(
-                  gpsRetryPoorAccuracyMinutes: clampToMin(
-                    settings.gpsRetryPoorAccuracyMinutes,
-                    -1,
-                    1,
+                  gpsRetryPoorAccuracySeconds: clampToMin(
+                    settings.gpsRetryPoorAccuracySeconds,
+                    -15,
+                    15,
                   ),
                 ),
               ),
               onIncrease: () => controller.updateSettings(
                 mutateSettings(
-                  gpsRetryPoorAccuracyMinutes:
-                      settings.gpsRetryPoorAccuracyMinutes + 1,
+                  gpsRetryPoorAccuracySeconds:
+                      settings.gpsRetryPoorAccuracySeconds + 15,
                 ),
               ),
             ),
@@ -523,7 +500,7 @@ class ProfileScreen extends BaseScreen {
           context: context,
           title: 'Серверная отправка',
           subtitle:
-              'Локальная очередь выгружается чанками. Forced age — настраиваемый тайминг, по умолчанию 1 минута.',
+              'Локальная очередь выгружается на ближайшем upload tick. Chunk size только ограничивает нагрузку на сервер.',
           child: layerGroup(<Widget>[
             layerSwitchTile(
               title: 'Upload enabled',
@@ -600,55 +577,17 @@ class ProfileScreen extends BaseScreen {
             layerStepperTile(
               title: 'Upload interval',
               subtitle: 'Как часто проверять локальную очередь.',
-              value: settings.uploadIntervalMinutes,
-              suffix: ' мин',
+              value: settings.uploadIntervalSeconds,
+              suffix: ' сек',
               onDecrease: () => controller.updateSettings(
                 mutateSettings(
-                  uploadIntervalMinutes:
-                      clampToMin(settings.uploadIntervalMinutes, -1, 1),
+                  uploadIntervalSeconds:
+                      clampToMin(settings.uploadIntervalSeconds, -15, 15),
                 ),
               ),
               onIncrease: () => controller.updateSettings(
                 mutateSettings(
-                  uploadIntervalMinutes: settings.uploadIntervalMinutes + 1,
-                ),
-              ),
-            ),
-            layerStepperTile(
-              title: 'Forced pending age',
-              subtitle:
-                  'Через сколько минут отправлять даже маленький пакет. Дефолт: 1 мин.',
-              value: settings.uploadMaxBatchAgeMinutes,
-              suffix: ' мин',
-              onDecrease: () => controller.updateSettings(
-                mutateSettings(
-                  uploadMaxBatchAgeMinutes:
-                      clampToMin(settings.uploadMaxBatchAgeMinutes, -1, 1),
-                ),
-              ),
-              onIncrease: () => controller.updateSettings(
-                mutateSettings(
-                  uploadMaxBatchAgeMinutes:
-                      settings.uploadMaxBatchAgeMinutes + 1,
-                ),
-              ),
-            ),
-            layerStepperTile(
-              title: 'Target chunk size',
-              subtitle:
-                  'При таком количестве pending-записей отправляем пачку.',
-              value: settings.uploadTargetChunkSize,
-              suffix: ' rec',
-              onDecrease: () => controller.updateSettings(
-                mutateSettings(
-                  uploadTargetChunkSize:
-                      clampBetween(settings.uploadTargetChunkSize, -1, 1, 30),
-                ),
-              ),
-              onIncrease: () => controller.updateSettings(
-                mutateSettings(
-                  uploadTargetChunkSize:
-                      clampBetween(settings.uploadTargetChunkSize, 1, 1, 30),
+                  uploadIntervalSeconds: settings.uploadIntervalSeconds + 15,
                 ),
               ),
             ),

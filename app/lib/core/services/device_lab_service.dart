@@ -153,6 +153,24 @@ class DeviceLabService {
           missingText:
               'Не дано: даже при наличии HealthKit данные из Mi Fitness в Health не попадут.',
         ),
+        AppPermissionDefinition(
+          id: 'web.notifications',
+          title: 'Уведомления браузера',
+          required: false,
+          summary:
+              'Браузер может показывать локальные уведомления, если сайт открыт и сам browser поддерживает Notification API.',
+          missingText:
+              'Не дано: web-версия не сможет показывать локальные browser notifications.',
+        ),
+        AppPermissionDefinition(
+          id: 'web.location',
+          title: 'Геопозиция браузера',
+          required: false,
+          summary:
+              'Web-версия может запросить только foreground-геопозицию через браузерный geolocation prompt.',
+          missingText:
+              'Не дано: web-версия не сможет получить текущую GPS-точку из браузера.',
+        ),
       ];
 
   Map<String, bool> get defaultPermissionGrants => const <String, bool>{
@@ -169,6 +187,8 @@ class DeviceLabService {
         'ios.background_refresh': false,
         'ios.location_always': false,
         'ios.mi_fitness_health_sync': false,
+        'web.notifications': false,
+        'web.location': false,
       };
 
   List<DebugWatchDevice> get watches => const <DebugWatchDevice>[

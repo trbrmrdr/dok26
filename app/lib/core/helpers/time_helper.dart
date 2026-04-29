@@ -6,6 +6,10 @@ class TimeHelper {
   static String utcNowIso() => utcNow().toIso8601String();
 
   static bool isIsoOlderThanMinutes(String? isoString, int minutes) {
+    return isIsoOlderThanSeconds(isoString, minutes * 60);
+  }
+
+  static bool isIsoOlderThanSeconds(String? isoString, int seconds) {
     if (isoString == null || isoString.isEmpty) {
       return true;
     }
@@ -13,11 +17,15 @@ class TimeHelper {
     if (parsed == null) {
       return true;
     }
-    final threshold = minutes <= 0 ? 1 : minutes;
-    return utcNow().difference(parsed) >= Duration(minutes: threshold);
+    final threshold = seconds <= 0 ? 1 : seconds;
+    return utcNow().difference(parsed) >= Duration(seconds: threshold);
   }
 
   static String formatNextDueLabel(String? isoString, int minutes) {
+    return formatNextDueLabelSeconds(isoString, minutes * 60);
+  }
+
+  static String formatNextDueLabelSeconds(String? isoString, int seconds) {
     if (isoString == null || isoString.isEmpty) {
       return 'ожидаем первый запуск';
     }
@@ -25,7 +33,7 @@ class TimeHelper {
     if (parsed == null) {
       return 'неизвестно';
     }
-    final dueAt = parsed.add(Duration(minutes: minutes));
+    final dueAt = parsed.add(Duration(seconds: seconds <= 0 ? 1 : seconds));
     final diff = dueAt.difference(utcNow());
     if (diff.inSeconds <= 0) {
       return 'доступно сейчас';

@@ -130,21 +130,18 @@ class AppSettings {
     required this.telegramFallback,
     required this.geofenceAlerts,
     required this.weeklyDigest,
-    required this.latestSyncMinutes,
-    required this.historySyncMinutes,
+    required this.latestSyncSeconds,
     required this.alertsInstantly,
-    required this.gpsIntervalMinutes,
+    required this.gpsIntervalSeconds,
     required this.gpsAccuracyTargetM,
-    required this.gpsRetryPoorAccuracyMinutes,
+    required this.gpsRetryPoorAccuracySeconds,
     required this.gpsMinDistanceM,
     required this.uploadEnabled,
     required this.serverBaseUrl,
     required this.serverIngestKey,
     required this.serverDeviceKey,
     required this.serverStableDeviceKey,
-    required this.uploadIntervalMinutes,
-    required this.uploadMaxBatchAgeMinutes,
-    required this.uploadTargetChunkSize,
+    required this.uploadIntervalSeconds,
     required this.uploadMaxChunkSize,
     required this.notifyNewData,
     required this.notifyUploadSuccess,
@@ -157,21 +154,18 @@ class AppSettings {
   final bool telegramFallback;
   final bool geofenceAlerts;
   final bool weeklyDigest;
-  final int latestSyncMinutes;
-  final int historySyncMinutes;
+  final int latestSyncSeconds;
   final bool alertsInstantly;
-  final int gpsIntervalMinutes;
+  final int gpsIntervalSeconds;
   final int gpsAccuracyTargetM;
-  final int gpsRetryPoorAccuracyMinutes;
+  final int gpsRetryPoorAccuracySeconds;
   final int gpsMinDistanceM;
   final bool uploadEnabled;
   final String serverBaseUrl;
   final String serverIngestKey;
   final String serverDeviceKey;
   final String serverStableDeviceKey;
-  final int uploadIntervalMinutes;
-  final int uploadMaxBatchAgeMinutes;
-  final int uploadTargetChunkSize;
+  final int uploadIntervalSeconds;
   final int uploadMaxChunkSize;
   final bool notifyNewData;
   final bool notifyUploadSuccess;
@@ -184,21 +178,18 @@ class AppSettings {
     bool? telegramFallback,
     bool? geofenceAlerts,
     bool? weeklyDigest,
-    int? latestSyncMinutes,
-    int? historySyncMinutes,
+    int? latestSyncSeconds,
     bool? alertsInstantly,
-    int? gpsIntervalMinutes,
+    int? gpsIntervalSeconds,
     int? gpsAccuracyTargetM,
-    int? gpsRetryPoorAccuracyMinutes,
+    int? gpsRetryPoorAccuracySeconds,
     int? gpsMinDistanceM,
     bool? uploadEnabled,
     String? serverBaseUrl,
     String? serverIngestKey,
     String? serverDeviceKey,
     String? serverStableDeviceKey,
-    int? uploadIntervalMinutes,
-    int? uploadMaxBatchAgeMinutes,
-    int? uploadTargetChunkSize,
+    int? uploadIntervalSeconds,
     int? uploadMaxChunkSize,
     bool? notifyNewData,
     bool? notifyUploadSuccess,
@@ -211,13 +202,12 @@ class AppSettings {
       telegramFallback: telegramFallback ?? this.telegramFallback,
       geofenceAlerts: geofenceAlerts ?? this.geofenceAlerts,
       weeklyDigest: weeklyDigest ?? this.weeklyDigest,
-      latestSyncMinutes: latestSyncMinutes ?? this.latestSyncMinutes,
-      historySyncMinutes: historySyncMinutes ?? this.historySyncMinutes,
+      latestSyncSeconds: latestSyncSeconds ?? this.latestSyncSeconds,
       alertsInstantly: alertsInstantly ?? this.alertsInstantly,
-      gpsIntervalMinutes: gpsIntervalMinutes ?? this.gpsIntervalMinutes,
+      gpsIntervalSeconds: gpsIntervalSeconds ?? this.gpsIntervalSeconds,
       gpsAccuracyTargetM: gpsAccuracyTargetM ?? this.gpsAccuracyTargetM,
-      gpsRetryPoorAccuracyMinutes:
-          gpsRetryPoorAccuracyMinutes ?? this.gpsRetryPoorAccuracyMinutes,
+      gpsRetryPoorAccuracySeconds:
+          gpsRetryPoorAccuracySeconds ?? this.gpsRetryPoorAccuracySeconds,
       gpsMinDistanceM: gpsMinDistanceM ?? this.gpsMinDistanceM,
       uploadEnabled: uploadEnabled ?? this.uploadEnabled,
       serverBaseUrl: serverBaseUrl ?? this.serverBaseUrl,
@@ -225,12 +215,8 @@ class AppSettings {
       serverDeviceKey: serverDeviceKey ?? this.serverDeviceKey,
       serverStableDeviceKey:
           serverStableDeviceKey ?? this.serverStableDeviceKey,
-      uploadIntervalMinutes:
-          uploadIntervalMinutes ?? this.uploadIntervalMinutes,
-      uploadMaxBatchAgeMinutes:
-          uploadMaxBatchAgeMinutes ?? this.uploadMaxBatchAgeMinutes,
-      uploadTargetChunkSize:
-          uploadTargetChunkSize ?? this.uploadTargetChunkSize,
+      uploadIntervalSeconds:
+          uploadIntervalSeconds ?? this.uploadIntervalSeconds,
       uploadMaxChunkSize: uploadMaxChunkSize ?? this.uploadMaxChunkSize,
       notifyNewData: notifyNewData ?? this.notifyNewData,
       notifyUploadSuccess: notifyUploadSuccess ?? this.notifyUploadSuccess,
@@ -247,21 +233,18 @@ class AppSettings {
         'telegramFallback': telegramFallback,
         'geofenceAlerts': geofenceAlerts,
         'weeklyDigest': weeklyDigest,
-        'latestSyncMinutes': latestSyncMinutes,
-        'historySyncMinutes': historySyncMinutes,
+        'latestSyncSeconds': latestSyncSeconds,
         'alertsInstantly': alertsInstantly,
-        'gpsIntervalMinutes': gpsIntervalMinutes,
+        'gpsIntervalSeconds': gpsIntervalSeconds,
         'gpsAccuracyTargetM': gpsAccuracyTargetM,
-        'gpsRetryPoorAccuracyMinutes': gpsRetryPoorAccuracyMinutes,
+        'gpsRetryPoorAccuracySeconds': gpsRetryPoorAccuracySeconds,
         'gpsMinDistanceM': gpsMinDistanceM,
         'uploadEnabled': uploadEnabled,
         'serverBaseUrl': serverBaseUrl,
         'serverIngestKey': serverIngestKey,
         'serverDeviceKey': serverDeviceKey,
         'serverStableDeviceKey': serverStableDeviceKey,
-        'uploadIntervalMinutes': uploadIntervalMinutes,
-        'uploadMaxBatchAgeMinutes': uploadMaxBatchAgeMinutes,
-        'uploadTargetChunkSize': uploadTargetChunkSize,
+        'uploadIntervalSeconds': uploadIntervalSeconds,
         'uploadMaxChunkSize': uploadMaxChunkSize,
         'notifyNewData': notifyNewData,
         'notifyUploadSuccess': notifyUploadSuccess,
@@ -275,29 +258,95 @@ class AppSettings {
         telegramFallback: json['telegramFallback'] as bool? ?? true,
         geofenceAlerts: json['geofenceAlerts'] as bool? ?? true,
         weeklyDigest: json['weeklyDigest'] as bool? ?? false,
-        latestSyncMinutes: json['latestSyncMinutes'] as int? ?? 5,
-        historySyncMinutes: json['historySyncMinutes'] as int? ?? 15,
+        latestSyncSeconds: _readSeconds(
+          json,
+          secondsKey: 'latestSyncSeconds',
+          legacyMinutesKey: 'latestSyncMinutes',
+          fallbackSeconds: 180,
+          legacyDefaultMinutes: 5,
+        ),
         alertsInstantly: json['alertsInstantly'] as bool? ?? true,
-        gpsIntervalMinutes: json['gpsIntervalMinutes'] as int? ?? 10,
-        gpsAccuracyTargetM: json['gpsAccuracyTargetM'] as int? ?? 150,
-        gpsRetryPoorAccuracyMinutes:
-            json['gpsRetryPoorAccuracyMinutes'] as int? ?? 3,
-        gpsMinDistanceM: json['gpsMinDistanceM'] as int? ?? 50,
+        gpsIntervalSeconds: _readSeconds(
+          json,
+          secondsKey: 'gpsIntervalSeconds',
+          legacyMinutesKey: 'gpsIntervalMinutes',
+          fallbackSeconds: 120,
+          legacyDefaultMinutes: 10,
+        ),
+        gpsAccuracyTargetM: _readInt(json, 'gpsAccuracyTargetM', 150),
+        gpsRetryPoorAccuracySeconds: _readSeconds(
+          json,
+          secondsKey: 'gpsRetryPoorAccuracySeconds',
+          legacyMinutesKey: 'gpsRetryPoorAccuracyMinutes',
+          fallbackSeconds: 60,
+          legacyDefaultMinutes: 3,
+        ),
+        gpsMinDistanceM: _readInt(json, 'gpsMinDistanceM', 50),
         uploadEnabled: json['uploadEnabled'] as bool? ?? true,
         serverBaseUrl: json['serverBaseUrl'] as String? ?? '',
         serverIngestKey: json['serverIngestKey'] as String? ?? '',
         serverDeviceKey: json['serverDeviceKey'] as String? ?? '',
         serverStableDeviceKey: json['serverStableDeviceKey'] as String? ?? '',
-        uploadIntervalMinutes: json['uploadIntervalMinutes'] as int? ?? 1,
-        uploadMaxBatchAgeMinutes: json['uploadMaxBatchAgeMinutes'] as int? ?? 1,
-        uploadTargetChunkSize: json['uploadTargetChunkSize'] as int? ?? 15,
-        uploadMaxChunkSize: json['uploadMaxChunkSize'] as int? ?? 30,
+        uploadIntervalSeconds: _readSeconds(
+          json,
+          secondsKey: 'uploadIntervalSeconds',
+          legacyMinutesKey: 'uploadIntervalMinutes',
+          fallbackSeconds: 30,
+          legacyDefaultMinutes: 1,
+        ),
+        uploadMaxChunkSize: _readInt(json, 'uploadMaxChunkSize', 30),
         notifyNewData: json['notifyNewData'] as bool? ?? true,
         notifyUploadSuccess: json['notifyUploadSuccess'] as bool? ?? false,
         notifyManualSyncNeeded: json['notifyManualSyncNeeded'] as bool? ?? true,
         notifyAppRestartedDev: json['notifyAppRestartedDev'] as bool? ?? false,
         allowDemoData: json['allowDemoData'] as bool? ?? false,
       );
+
+  static int _readInt(
+    Map<String, dynamic> json,
+    String key,
+    int fallback,
+  ) {
+    final value = json[key];
+    if (value is int) {
+      return value;
+    }
+    if (value is num) {
+      return value.round();
+    }
+    return fallback;
+  }
+
+  static int _readSeconds(
+    Map<String, dynamic> json, {
+    required String secondsKey,
+    required String legacyMinutesKey,
+    required int fallbackSeconds,
+    required int legacyDefaultMinutes,
+  }) {
+    final seconds = json[secondsKey];
+    if (seconds is int) {
+      return seconds;
+    }
+    if (seconds is num) {
+      return seconds.round();
+    }
+
+    final legacyMinutes = json[legacyMinutesKey];
+    if (legacyMinutes is int) {
+      return legacyMinutes == legacyDefaultMinutes
+          ? fallbackSeconds
+          : legacyMinutes * 60;
+    }
+    if (legacyMinutes is num) {
+      final rounded = legacyMinutes.round();
+      return rounded == legacyDefaultMinutes
+          ? fallbackSeconds
+          : (legacyMinutes * 60).round();
+    }
+
+    return fallbackSeconds;
+  }
 }
 
 class AppPrefsState {
@@ -370,21 +419,18 @@ class AppPrefsState {
           telegramFallback: true,
           geofenceAlerts: true,
           weeklyDigest: false,
-          latestSyncMinutes: 5,
-          historySyncMinutes: 15,
+          latestSyncSeconds: 180,
           alertsInstantly: true,
-          gpsIntervalMinutes: 10,
+          gpsIntervalSeconds: 120,
           gpsAccuracyTargetM: 150,
-          gpsRetryPoorAccuracyMinutes: 3,
+          gpsRetryPoorAccuracySeconds: 60,
           gpsMinDistanceM: 50,
           uploadEnabled: true,
           serverBaseUrl: '',
           serverIngestKey: '',
           serverDeviceKey: '',
           serverStableDeviceKey: '',
-          uploadIntervalMinutes: 1,
-          uploadMaxBatchAgeMinutes: 1,
-          uploadTargetChunkSize: 15,
+          uploadIntervalSeconds: 30,
           uploadMaxChunkSize: 30,
           notifyNewData: true,
           notifyUploadSuccess: false,

@@ -1,10 +1,16 @@
 import React, { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { syncPreviewStateToServer } from "../services/serverSync";
 
 type FlashTone = "info" | "success" | "danger";
 
 type FlashMessage = {
   tone: FlashTone;
   text: string;
+};
+
+type ServerSyncStatus = {
+  available: boolean;
+  label: string;
 };
 
 type AlertState = "new" | "acked";
@@ -81,6 +87,7 @@ type AppStateContextValue = {
   wards: Ward[];
   selectedWard: Ward;
   flash: FlashMessage | null;
+  serverSyncStatus: ServerSyncStatus;
   updateControlForm: (patch: Partial<ControlForm>) => void;
   updateTrustForm: (patch: Partial<TrustForm>) => void;
   toggleSetting: (key: keyof SettingsState) => void;
@@ -236,7 +243,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [wards, setWards] = useState(initialWards);
   const [selectedWardId, setSelectedWardId] = useState(initialWards[0].id);
   const [flash, setFlash] = useState<FlashMessage | null>(null);
+  const [serverSyncStatus, setServerSyncStatus] = useState<ServerSyncStatus>({
+    available: true,
+    label: "",
+  });
   const flashTimerRef = useRef<number | null>(null);
+  const serverSyncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!flash) {
@@ -259,6 +271,41 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       }
     };
   }, [flash]);
+
+  useEffect(() => {
+    if (serverSyncTimerRef.current) {
+      window.clearTimeout(serverSyncTimerRef.current);
+    }
+
+    serverSyncTimerRef.current = window.setTimeout(() => {
+      void syncPreviewStateToServer({
+        controlForm,
+        trustForm,
+        settings,
+        wards,
+        selectedWardId,
+      }).then((result) => {
+        if (result.status === "ok") {
+          setServerSyncStatus({ available: true, label: "" });
+          return;
+        }
+        if (result.status === "failed") {
+          setServerSyncStatus({
+            available: false,
+            label: "Сервер недоступен",
+          });
+        }
+      });
+      serverSyncTimerRef.current = null;
+    }, 900);
+
+    return () => {
+      if (serverSyncTimerRef.current) {
+        window.clearTimeout(serverSyncTimerRef.current);
+        serverSyncTimerRef.current = null;
+      }
+    };
+  }, [controlForm, trustForm, settings, wards, selectedWardId]);
 
   const selectedWard = useMemo(() => {
     return wards.find((ward) => ward.id === selectedWardId) || wards[0];
@@ -429,6 +476,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     wards,
     selectedWard,
     flash,
+    serverSyncStatus,
     updateControlForm,
     updateTrustForm,
     toggleSetting,

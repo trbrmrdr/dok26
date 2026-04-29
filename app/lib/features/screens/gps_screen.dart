@@ -70,7 +70,7 @@ class GpsScreen extends BaseScreen {
               title: 'Retry state',
               subtitle: controller.gpsRetryStateLabel,
               trailing:
-                  '${controller.settings.gpsRetryPoorAccuracyMinutes} мин',
+                  '${controller.settings.gpsRetryPoorAccuracySeconds} сек',
             ),
             layerTile(
               title: 'Runtime service',

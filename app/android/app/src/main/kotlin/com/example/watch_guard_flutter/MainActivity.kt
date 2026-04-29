@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "watch_guard_flutter/device_scan"
         private const val HEALTH_LOG_TAG = "WG_HC"
+        private const val PERMISSION_LOG_TAG = "WG_PERM"
         private const val REQUEST_BLE_PERMISSIONS = 24018
         private const val REQUEST_HEALTH_CONNECT_PERMISSIONS = 24019
         private const val STANDARD_BATTERY_SERVICE_UUID = "0000180f-0000-1000-8000-00805f9b34fb"
@@ -309,10 +310,12 @@ class MainActivity : FlutterActivity() {
             "requestRuntimePermission" -> {
                 val permissionId = call.argument<String>("permissionId")
                 if (permissionId.isNullOrBlank()) {
+                    Log.w(PERMISSION_LOG_TAG, "requestRuntimePermission ignored: empty permissionId")
                     result.success(lightweightRuntimeSnapshot())
                     return
                 }
 
+                Log.i(PERMISSION_LOG_TAG, "requestRuntimePermission requested permissionId=$permissionId")
                 when (permissionId) {
                     "android.bluetooth" -> requestBlePermissionsOnly(result)
                     "android.activity" -> requestActivityRecognitionPermission(result)
@@ -437,6 +440,10 @@ class MainActivity : FlutterActivity() {
 
     private fun requestBlePermissionsOnly(result: MethodChannel.Result) {
         val missingPermissions = missingBlePermissions()
+        Log.i(
+            PERMISSION_LOG_TAG,
+            "requestBlePermissionsOnly missing=$missingPermissions",
+        )
         if (missingPermissions.isEmpty()) {
             result.success(runtimeSnapshot())
             return
@@ -452,6 +459,10 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun requestNotificationPermission(result: MethodChannel.Result) {
+        Log.i(
+            PERMISSION_LOG_TAG,
+            "requestNotificationPermission sdk=${Build.VERSION.SDK_INT} granted=${AndroidNotificationHelper.notificationPermissionGranted(this)} enabled=${AndroidNotificationHelper.notificationsEnabled(this)}",
+        )
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             result.success(runtimeSnapshot())
             return
@@ -476,6 +487,10 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun requestBodySensorsPermission(result: MethodChannel.Result) {
+        Log.i(
+            PERMISSION_LOG_TAG,
+            "requestBodySensorsPermission sdk=${Build.VERSION.SDK_INT} missing=${missingBodySensorPermissions()}",
+        )
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             result.success(runtimeSnapshot())
             return
@@ -497,6 +512,10 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun requestActivityRecognitionPermission(result: MethodChannel.Result) {
+        Log.i(
+            PERMISSION_LOG_TAG,
+            "requestActivityRecognitionPermission sdk=${Build.VERSION.SDK_INT} missing=${missingActivityRecognitionPermissions()}",
+        )
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             result.success(runtimeSnapshot())
             return
@@ -523,6 +542,10 @@ class MainActivity : FlutterActivity() {
                 resolveGrantedPermissions = true,
             )
         if (!healthConnectStatus.available) {
+            Log.w(
+                PERMISSION_LOG_TAG,
+                "requestHealthConnectPermission skipped: available=false updateRequired=${healthConnectStatus.providerUpdateRequired}",
+            )
             Log.i(
                 HEALTH_LOG_TAG,
                 "requestHealthConnectPermission skipped because provider is not available yet. updateRequired=${healthConnectStatus.providerUpdateRequired}",
@@ -543,6 +566,7 @@ class MainActivity : FlutterActivity() {
             return
         }
         if (pendingHealthConnectPermissionResult != null) {
+            Log.w(PERMISSION_LOG_TAG, "requestHealthConnectPermission ignored: request already in progress")
             result.error(
                 "health_connect_permissions_in_progress",
                 "Запрос разрешений Health Connect уже открыт. Дождитесь завершения текущего диалога.",
@@ -983,7 +1007,13 @@ class MainActivity : FlutterActivity() {
             return
         }
 
-        val result = pendingPermissionResult ?: return
+        val result = pendingPermissionResult ?: run {
+            Log.w(
+                PERMISSION_LOG_TAG,
+                "onRequestPermissionsResult received without pendingPermissionResult permissions=${permissions.toList()}",
+            )
+            return
+        }
         pendingPermissionResult = null
         val action = pendingPermissionAction
         val address = pendingPermissionAddress
@@ -993,6 +1023,14 @@ class MainActivity : FlutterActivity() {
         val denied = permissions.filterIndexed { index, _ ->
             grantResults.getOrNull(index) != PackageManager.PERMISSION_GRANTED
         }
+        val resultSummary =
+            permissions.mapIndexed { index, permission ->
+                "$permission=${grantResults.getOrNull(index) ?: Int.MIN_VALUE}"
+            }
+        Log.i(
+            PERMISSION_LOG_TAG,
+            "onRequestPermissionsResult action=$action denied=$denied results=$resultSummary",
+        )
 
         if (action?.startsWith("request_only:") == true) {
             result.success(runtimeSnapshot())

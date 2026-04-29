@@ -72,17 +72,6 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
 
   Future<void> _bootstrapPermissionCenter() async {
     final controller = AppScope.of(context);
-    if (controller.isViewerOnlyMode) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _permissionCenterStateLoaded = true;
-        _permissionCenterShownOnce = false;
-      });
-      return;
-    }
-
     await controller.refreshSystemPermissionState(
       notify: false,
       resolveHealthConnectPermissions: true,
@@ -117,10 +106,6 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     _permissionResumeCheckRunning = true;
     try {
       final controller = AppScope.of(context);
-      if (controller.isViewerOnlyMode) {
-        return;
-      }
-
       await controller.refreshSystemPermissionState(
         notify: false,
         resolveHealthConnectPermissions: true,
@@ -146,7 +131,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     }
 
     final controller = AppScope.of(context);
-    if (controller.isViewerOnlyMode) {
+    if (controller.currentFlowPermissions.isEmpty) {
       return;
     }
     await controller.refreshSystemPermissionState(
@@ -183,8 +168,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     // ignore: avoid_print
     print('WG_BOOT app_root: build route=$_currentRoute');
     final controller = AppScope.of(context);
-    final showReminder = !controller.isViewerOnlyMode &&
-        _permissionCenterStateLoaded &&
+    final showReminder = _permissionCenterStateLoaded &&
         _permissionCenterShownOnce &&
         controller.hasPermissionAttentionItems &&
         !_permissionSheetOpen &&

@@ -42,7 +42,7 @@ class BackgroundRuntime {
     unawaited(_tick());
     _tickTimer?.cancel();
     _tickTimer = Timer.periodic(
-      const Duration(minutes: 1),
+      const Duration(seconds: 15),
       (_) => unawaited(_tick()),
     );
   }
@@ -106,6 +106,13 @@ class BackgroundRuntime {
   }) async {
     final context = _storageContext;
     if (context == null) {
+      return;
+    }
+    final serverState = await StorageLayer.loadServerSyncState();
+    if (!_isStale(
+      serverState.lastUploadAtIso,
+      seconds: prefsState.settings.uploadIntervalSeconds,
+    )) {
       return;
     }
     final result = await UploadService.uploadDueChunks(
@@ -215,7 +222,7 @@ class BackgroundRuntime {
     );
     final lastStateIso =
         summary.lastDeviceState?.recordedAtIso ?? activeDevice.lastSyncAtIso;
-    if (!_isStale(lastStateIso, minutes: settings.latestSyncMinutes)) {
+    if (!_isStale(lastStateIso, seconds: settings.latestSyncSeconds)) {
       return;
     }
 
@@ -480,14 +487,20 @@ class BackgroundRuntime {
     }
     final elapsed = DateTime.now().toUtc().difference(measuredAt);
     final poorAccuracy = lastLocation.accuracyM > settings.gpsAccuracyTargetM;
-    final targetMinutes = poorAccuracy
-        ? _boundedMinutes(settings.gpsRetryPoorAccuracyMinutes, maxMinutes: 60)
-        : _boundedMinutes(settings.gpsIntervalMinutes, maxMinutes: 120);
-    final targetDelay = Duration(minutes: targetMinutes);
+    final targetSeconds = poorAccuracy
+        ? _boundedSeconds(
+            settings.gpsRetryPoorAccuracySeconds,
+            maxSeconds: 3600,
+          )
+        : _boundedSeconds(
+            settings.gpsIntervalSeconds,
+            maxSeconds: 7200,
+          );
+    final targetDelay = Duration(seconds: targetSeconds);
     return elapsed >= targetDelay;
   }
 
-  static bool _isStale(String? isoString, {required int minutes}) {
+  static bool _isStale(String? isoString, {required int seconds}) {
     if (isoString == null || isoString.isEmpty) {
       return true;
     }
@@ -496,15 +509,15 @@ class BackgroundRuntime {
       return true;
     }
     return DateTime.now().toUtc().difference(parsed) >=
-        Duration(minutes: minutes <= 0 ? 1 : minutes);
+        Duration(seconds: seconds <= 0 ? 1 : seconds);
   }
 
-  static int _boundedMinutes(int value, {required int maxMinutes}) {
+  static int _boundedSeconds(int value, {required int maxSeconds}) {
     if (value < 1) {
       return 1;
     }
-    if (value > maxMinutes) {
-      return maxMinutes;
+    if (value > maxSeconds) {
+      return maxSeconds;
     }
     return value;
   }

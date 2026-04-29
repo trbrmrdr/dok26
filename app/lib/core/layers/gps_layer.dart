@@ -181,10 +181,10 @@ class _GpsLayerRuntime {
   }
 
   Duration _standardDelay() =>
-      Duration(minutes: max(1, _prefsState.settings.gpsIntervalMinutes));
+      Duration(seconds: max(1, _prefsState.settings.gpsIntervalSeconds));
 
   Duration _poorAccuracyDelay() => Duration(
-        minutes: max(1, _prefsState.settings.gpsRetryPoorAccuracyMinutes),
+        seconds: max(1, _prefsState.settings.gpsRetryPoorAccuracySeconds),
       );
 
   Duration _nextDelayForLatestLocation() {

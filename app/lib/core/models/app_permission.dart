@@ -1,5 +1,6 @@
 enum AppPermissionStatus {
   granted,
+  partial,
   requestable,
   needsSettings,
   serviceDisabled,
@@ -52,4 +53,41 @@ class AppPermissionState {
   bool get granted => status == AppPermissionStatus.granted;
 
   bool get isBlocking => definition.required && !granted;
+}
+
+enum AppPermissionActionOutcomeStatus {
+  granted,
+  partial,
+  denied,
+  unchanged,
+  openedSettings,
+  refreshed,
+  unsupported,
+  failed,
+}
+
+class AppPermissionActionOutcome {
+  const AppPermissionActionOutcome({
+    required this.permissionId,
+    required this.status,
+    required this.message,
+    required this.openedExternalSurface,
+    required this.changed,
+    required this.beforeGranted,
+    required this.afterGranted,
+    required this.remainingPermissionIds,
+    required this.remainingPermissionTitles,
+  });
+
+  final String permissionId;
+  final AppPermissionActionOutcomeStatus status;
+  final String message;
+  final bool openedExternalSurface;
+  final bool changed;
+  final bool beforeGranted;
+  final bool afterGranted;
+  final List<String> remainingPermissionIds;
+  final List<String> remainingPermissionTitles;
+
+  bool get hasRemainingPermissions => remainingPermissionIds.isNotEmpty;
 }

@@ -97,7 +97,7 @@ extension AppControllerRuntime on AppController {
   }
 
   void togglePermissionGrant(String permissionId) {
-    unawaited(handlePermissionActionImpl(permissionId));
+    unawaited(handlePermissionActionImpl(permissionId).then((_) {}));
   }
 
   Future<void> captureCurrentLocation() => captureCurrentLocationImpl();
@@ -324,33 +324,40 @@ extension AppControllerRuntime on AppController {
   }
 
   bool _isRefreshStale(String? isoString) {
-    return TimeHelper.isIsoOlderThanMinutes(
+    return TimeHelper.isIsoOlderThanSeconds(
       isoString,
-      max(1, prefsState.settings.latestSyncMinutes),
+      max(1, prefsState.settings.latestSyncSeconds),
     );
   }
 
-  Future<void> handlePermissionActionImpl(String permissionId) async {
-    await PermissionsLayer.handlePermissionAction(
+  Future<AppPermissionActionOutcome> handlePermissionActionImpl(
+    String permissionId,
+  ) async {
+    final outcome = await PermissionsLayer.handlePermissionAction(
       _permissionsLayerContext,
       permissionId,
     );
+    await ensureBackgroundRuntimeImpl(reason: 'permission_$permissionId');
+    restartCollectionLoopsImpl();
+    await tryAutoRefreshAfterResume(force: true);
+    await _runUploadTick(force: true);
+    return outcome;
   }
 
-  Future<void> openAppSettingsImpl() async {
-    await PermissionsLayer.openAppSettings(_permissionsLayerContext);
+  Future<AppPermissionActionOutcome> openAppSettingsImpl() async {
+    return PermissionsLayer.openAppSettings(_permissionsLayerContext);
   }
 
-  Future<void> openLocationSettingsImpl() async {
-    await PermissionsLayer.openLocationSettings(_permissionsLayerContext);
+  Future<AppPermissionActionOutcome> openLocationSettingsImpl() async {
+    return PermissionsLayer.openLocationSettings(_permissionsLayerContext);
   }
 
-  Future<void> openHealthConnectSettingsImpl() async {
-    await PermissionsLayer.openHealthConnectSettings(_permissionsLayerContext);
+  Future<AppPermissionActionOutcome> openHealthConnectSettingsImpl() async {
+    return PermissionsLayer.openHealthConnectSettings(_permissionsLayerContext);
   }
 
-  Future<void> openHealthConnectManageAccessImpl() async {
-    await PermissionsLayer.openHealthConnectManageAccess(
+  Future<AppPermissionActionOutcome> openHealthConnectManageAccessImpl() async {
+    return PermissionsLayer.openHealthConnectManageAccess(
       _permissionsLayerContext,
     );
   }
@@ -394,13 +401,10 @@ extension AppControllerRuntime on AppController {
 
   void restartUploadLoopImpl() {
     _uploadTimer?.cancel();
-    if (kIsWeb) {
-      return;
-    }
 
     unawaited(_runUploadTick());
     _uploadTimer = Timer.periodic(
-      Duration(minutes: max(1, prefsState.settings.uploadIntervalMinutes)),
+      Duration(seconds: max(1, prefsState.settings.uploadIntervalSeconds)),
       (_) => unawaited(_runUploadTick()),
     );
   }
@@ -453,7 +457,7 @@ extension AppControllerRuntime on AppController {
     _serverSyncState = await StorageLayer.loadServerSyncState();
     if (result.didUpload) {
       await refreshLocalDatabaseStateImpl();
-      if (prefsState.settings.notifyUploadSuccess) {
+      if (result.status == 'ok' && prefsState.settings.notifyUploadSuccess) {
         await NotificationsLayer.notifyEventIfAllowed(
           _notificationsLayerContext,
           key: 'upload_success',

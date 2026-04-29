@@ -444,7 +444,7 @@ abstract class BaseScreen extends StatelessWidget {
                                         ),
                                       ),
                                     Positioned(
-                                      top: showPreviewChrome ? 64 : 10,
+                                      top: showPreviewChrome ? 82 : 10,
                                       right: showPreviewChrome ? 22 : 14,
                                       child: IgnorePointer(
                                         child: _AppVersionBadge(

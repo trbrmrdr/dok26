@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/design/app_tokens.dart';
 import '../../core/models/app_permission.dart';
+import '../../core/runtime/runtime_log.dart';
 import '../../core/state/app_controller.dart';
 import 'app_ui.dart';
 
@@ -14,7 +14,7 @@ Future<void> openPermissionCenter({
   bool firstRun = false,
   bool autoRequest = false,
 }) async {
-  if (kIsWeb || controller.isViewerOnlyMode) {
+  if (controller.currentFlowPermissions.isEmpty) {
     return;
   }
 
@@ -182,42 +182,64 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
     await _runGuidedFlow(resetAttempts: true);
   }
 
-  Future<void> _runAction(AppPermissionState permission) async {
+  Future<AppPermissionActionOutcome?> _runAction(
+    AppPermissionState permission, {
+    bool partOfGuidedFlow = false,
+  }) async {
     if (_busyPermissionId != null) {
-      return;
+      runtimeLog(
+        'perm-ui',
+        'Action ignored because another permission is busy: current=$_busyPermissionId, requested=${permission.definition.id}.',
+      );
+      return null;
     }
 
     setState(() {
       _busyPermissionId = permission.definition.id;
     });
 
+    AppPermissionActionOutcome? outcome;
     try {
       switch (permission.actionIntent) {
         case AppPermissionActionIntent.request:
-          await widget.controller
-              .handlePermissionAction(permission.definition.id);
+          outcome = await widget.controller.handlePermissionAction(
+            permission.definition.id,
+          );
           break;
         case AppPermissionActionIntent.refresh:
-          await widget.controller.refreshSystemPermissionState(
-            resolveHealthConnectPermissions: true,
+          outcome = await widget.controller.handlePermissionAction(
+            permission.definition.id,
           );
           break;
         case AppPermissionActionIntent.openAppSettings:
-          await widget.controller.openAppSettings();
+          outcome = await widget.controller.openAppSettings();
           break;
         case AppPermissionActionIntent.openLocationSettings:
-          await widget.controller.openLocationSettings();
+          outcome = await widget.controller.openLocationSettings();
           break;
         case AppPermissionActionIntent.openBluetoothSettings:
           await widget.controller.openBluetoothSettings();
+          outcome = _syntheticExternalOutcome(
+            permission,
+            'Opened Bluetooth settings.',
+          );
           break;
         case AppPermissionActionIntent.openHealthConnectSettings:
-          await widget.controller.openHealthConnectSettings();
+          outcome = await widget.controller.openHealthConnectSettings();
           break;
         case AppPermissionActionIntent.openHealthConnectManageAccess:
-          await widget.controller.openHealthConnectManageAccess();
+          outcome = await widget.controller.openHealthConnectManageAccess();
           break;
       }
+      if (!partOfGuidedFlow && outcome.openedExternalSurface && mounted) {
+        setState(() {
+          _waitingForSystemReturn = true;
+          _systemSurfacePermissionId = permission.definition.id;
+        });
+        _resumeGuidedFlowOnReturn = true;
+        unawaited(_resumeGuidedFlowAfterDelay());
+      }
+      return outcome;
     } finally {
       if (mounted) {
         setState(() {
@@ -227,8 +249,40 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
     }
   }
 
+  AppPermissionActionOutcome _syntheticExternalOutcome(
+    AppPermissionState permission,
+    String message,
+  ) {
+    final remaining = _guidedPermissions(
+      widget.controller.currentFlowPermissions,
+    );
+    final outcome = AppPermissionActionOutcome(
+      permissionId: permission.definition.id,
+      status: AppPermissionActionOutcomeStatus.openedSettings,
+      message: message,
+      openedExternalSurface: true,
+      changed: false,
+      beforeGranted: permission.granted,
+      afterGranted: permission.granted,
+      remainingPermissionIds:
+          remaining.map((item) => item.definition.id).toList(growable: false),
+      remainingPermissionTitles: remaining
+          .map((item) => item.definition.title)
+          .toList(growable: false),
+    );
+    runtimeLog(
+      'perm-ui',
+      'Synthetic external outcome: permission=${outcome.permissionId}, remaining=${outcome.remainingPermissionIds.join(', ')}.',
+    );
+    return outcome;
+  }
+
   Future<void> _runGuidedFlow({required bool resetAttempts}) async {
     if (_guidedFlowRunning || _busyPermissionId != null) {
+      runtimeLog(
+        'perm-ui',
+        'Guided flow ignored: running=$_guidedFlowRunning, busy=$_busyPermissionId.',
+      );
       return;
     }
 
@@ -241,12 +295,23 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
     });
 
     try {
+      runtimeLog(
+        'perm-ui',
+        'Guided flow started: resetAttempts=$resetAttempts.',
+      );
       while (mounted) {
         final next = _firstPendingGuidedPermission(
           widget.controller.currentFlowPermissions,
           _guidedAttemptCounts,
         );
         if (next == null) {
+          final remaining = _guidedPermissions(
+            widget.controller.currentFlowPermissions,
+          );
+          runtimeLog(
+            'perm-ui',
+            'Guided flow has no next step. remaining=${remaining.map((item) => item.definition.id).join(', ')}.',
+          );
           break;
         }
 
@@ -264,14 +329,30 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
 
         _guidedAttemptCounts[next.definition.id] =
             (_guidedAttemptCounts[next.definition.id] ?? 0) + 1;
-        await _runAction(next);
+        final outcome = await _runAction(next, partOfGuidedFlow: true);
         await widget.controller.refreshSystemPermissionState(
           resolveHealthConnectPermissions: true,
         );
 
         if (leavesApp) {
-          _resumeGuidedFlowOnReturn = true;
-          unawaited(_resumeGuidedFlowAfterDelay());
+          final openedExternal = outcome?.openedExternalSurface ?? false;
+          if (openedExternal) {
+            _resumeGuidedFlowOnReturn = true;
+            unawaited(_resumeGuidedFlowAfterDelay());
+          } else {
+            runtimeLog(
+              'perm-ui',
+              'Expected external surface did not open for ${next.definition.id}; continuing guided flow in-app.',
+            );
+            if (mounted) {
+              setState(() {
+                _waitingForSystemReturn = false;
+                _systemSurfacePermissionId = null;
+              });
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 350));
+            continue;
+          }
           break;
         }
         await Future<void>.delayed(const Duration(milliseconds: 350));
@@ -310,6 +391,14 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
       return;
     }
 
+    final remaining = _guidedPermissions(
+      widget.controller.currentFlowPermissions,
+    );
+    runtimeLog(
+      'perm-ui',
+      'Returned from system surface: remaining=${remaining.map((item) => item.definition.id).join(', ')}.',
+    );
+
     setState(() {
       _waitingForSystemReturn = false;
       _systemSurfacePermissionId = null;
@@ -317,6 +406,12 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
 
     _resumeGuidedFlowOnReturn = false;
     if (!_hasPendingGuidedAttempts(widget.controller.currentFlowPermissions)) {
+      if (remaining.isNotEmpty) {
+        runtimeLog(
+          'perm-ui',
+          'Returned from settings but all guided attempts are exhausted. remaining=${remaining.map((item) => item.definition.id).join(', ')}.',
+        );
+      }
       return;
     }
     await _runGuidedFlow(resetAttempts: false);
@@ -358,12 +453,18 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
       'android.location' => 30,
       'android.health_connect' => 40,
       'android.background_location' => 90,
+      'web.notifications' => 10,
+      'web.location' => 20,
       _ => 100,
     };
   }
 
   bool _needsGuidedAction(AppPermissionState permission) {
     final permissionId = permission.definition.id;
+    if (permissionId.startsWith('web.')) {
+      return !permission.granted &&
+          permission.status != AppPermissionStatus.blocked;
+    }
     if (permissionId == 'android.health_connect') {
       return !permission.granted ||
           widget.controller.missingHealthConnectPermissions.isNotEmpty;
@@ -490,6 +591,8 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
       builder: (context, _) {
         final permissions = widget.controller.currentFlowPermissions;
         final attention = _guidedPermissions(permissions);
+        final webFlow = permissions.isNotEmpty &&
+            permissions.every((item) => item.definition.id.startsWith('web.'));
 
         return FractionallySizedBox(
           heightFactor: 0.92,
@@ -546,6 +649,7 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
                             autoRequest: widget.autoRequest,
                             attentionCount: attention.length,
                             running: _guidedFlowRunning,
+                            webFlow: webFlow,
                             onStart: attention.isEmpty
                                 ? null
                                 : () => unawaited(
@@ -615,12 +719,14 @@ class _PermissionIntroCard extends StatelessWidget {
     required this.autoRequest,
     required this.attentionCount,
     required this.running,
+    required this.webFlow,
     required this.onStart,
   });
 
   final bool autoRequest;
   final int attentionCount;
   final bool running;
+  final bool webFlow;
   final VoidCallback? onStart;
 
   @override
@@ -656,21 +762,34 @@ class _PermissionIntroCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppTokens.space10),
-          const _PermissionIntroLine(
-            title: 'Health Connect',
-            text:
-                'Разреши чтение Heart Rate, Oxygen Saturation и Steps. Если Android дал только часть пунктов, приложение снова покажет, чего не хватает.',
-          ),
-          const _PermissionIntroLine(
-            title: 'Геолокация',
-            text:
-                'Для работы после сворачивания нужен режим "Разрешать всегда". На Android 11+ этот пункт часто включается только через настройки приложения.',
-          ),
-          const _PermissionIntroLine(
-            title: 'Уведомления и Bluetooth',
-            text:
-                'Уведомления нужны для тревог и статусов, Bluetooth нужен для часов и BLE-потока.',
-          ),
+          if (webFlow) ...const <Widget>[
+            _PermissionIntroLine(
+              title: 'Геопозиция браузера',
+              text:
+                  'Можно запросить только foreground-доступ через browser prompt. Фоновой геолокации и Android-настроек в web-версии нет.',
+            ),
+            _PermissionIntroLine(
+              title: 'Уведомления браузера',
+              text:
+                  'Показываем только если браузер поддерживает Notification API. Health Connect, BLE и background location здесь не запрашиваются.',
+            ),
+          ] else ...const <Widget>[
+            _PermissionIntroLine(
+              title: 'Health Connect',
+              text:
+                  'Разреши чтение Heart Rate, Oxygen Saturation и Steps. Если Android дал только часть пунктов, приложение снова покажет, чего не хватает.',
+            ),
+            _PermissionIntroLine(
+              title: 'Геолокация',
+              text:
+                  'Для работы после сворачивания нужен режим "Разрешать всегда". На Android 11+ этот пункт часто включается только через настройки приложения.',
+            ),
+            _PermissionIntroLine(
+              title: 'Уведомления и Bluetooth',
+              text:
+                  'Уведомления нужны для тревог и статусов, Bluetooth нужен для часов и BLE-потока.',
+            ),
+          ],
           const SizedBox(height: AppTokens.space8),
           Text(
             autoRequest
@@ -798,6 +917,7 @@ class _PermissionCenterRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final badgeTone = switch (permission.status) {
       AppPermissionStatus.granted => AppBadgeTone.online,
+      AppPermissionStatus.partial => AppBadgeTone.warn,
       AppPermissionStatus.requestable => permission.definition.required
           ? AppBadgeTone.critical
           : AppBadgeTone.warn,
