@@ -7,6 +7,7 @@ const router = Router();
 const DATE_TYPES = new Set(["date"]);
 const TIMESTAMP_TYPES = new Set(["timestamp without time zone", "timestamp with time zone"]);
 const JSON_TYPES = new Set(["json", "jsonb"]);
+const READ_ONLY_RESOURCES = new Set(["device_map_latest", "device_diagnostics_latest"]);
 
 const normalizeDateValue = (value: unknown): string | null => {
   if (value == null || value === "") {
@@ -72,6 +73,14 @@ const ensureAllowed = (schema: string, table: string): void => {
   }
 };
 
+const ensureWritable = (table: string): void => {
+  if (READ_ONLY_RESOURCES.has(table)) {
+    const error = new Error("Resource is read-only");
+    (error as any).status = 405;
+    throw error;
+  }
+};
+
 router.get("/", (_req, res) => {
   res.json({
     ok: true,
@@ -87,7 +96,8 @@ router.get("/_meta/resources", (_req, res) => {
     resources: SchemaUtils.getAllowedTables().map((table) => ({
       name: `${schema}.${table}`,
       schema,
-      table
+      table,
+      readOnly: READ_ONLY_RESOURCES.has(table)
     }))
   });
 });
@@ -157,7 +167,7 @@ router.get("/:schema/:table/columns", async (req, res, next) => {
     const { schema, table } = req.params;
     ensureAllowed(schema, table);
     const columns = await SchemaUtils.getAllowedColumns(db.query.bind(db), schema, table);
-    res.json({ columns });
+    res.json({ columns, readOnly: READ_ONLY_RESOURCES.has(table) });
   } catch (error) {
     next(error);
   }
@@ -190,6 +200,7 @@ router.post("/:schema/:table", async (req, res, next) => {
   try {
     const { schema, table } = req.params;
     ensureAllowed(schema, table);
+    ensureWritable(table);
     const columns = await SchemaUtils.getAllowedColumns(db.query.bind(db), schema, table);
     const columnMap = new Map(columns.map((column) => [column.name, column]));
 
@@ -222,6 +233,7 @@ router.put("/:schema/:table/:id", async (req, res, next) => {
   try {
     const { schema, table, id } = req.params;
     ensureAllowed(schema, table);
+    ensureWritable(table);
     const columns = await SchemaUtils.getAllowedColumns(db.query.bind(db), schema, table);
     const columnMap = new Map(columns.map((column) => [column.name, column]));
 
@@ -260,6 +272,7 @@ router.delete("/:schema/:table/:id", async (req, res, next) => {
   try {
     const { schema, table, id } = req.params;
     ensureAllowed(schema, table);
+    ensureWritable(table);
 
     const schemaSql = SchemaUtils.quoteIdent(schema);
     const tableSql = SchemaUtils.quoteIdent(table);
@@ -283,6 +296,7 @@ router.delete("/:schema/:table", async (req, res, next) => {
   try {
     const { schema, table } = req.params;
     ensureAllowed(schema, table);
+    ensureWritable(table);
     const ids = req.body?.ids;
 
     if (!Array.isArray(ids) || ids.length === 0) {

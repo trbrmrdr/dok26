@@ -4,6 +4,7 @@ import '../models/flash_message.dart';
 import '../models/forms.dart';
 import '../models/local_records.dart';
 import '../models/ward.dart';
+import '../models/watch_device_rules.dart';
 import '../services/device_lab_service.dart';
 import '../services/device_scan_service.dart';
 import '../services/platform_bridge_service.dart';
@@ -13,6 +14,8 @@ import '../runtime/runtime_log.dart';
 import '../sync/connector_adapter.dart';
 import 'notifications_layer.dart';
 import 'storage_layer.dart';
+
+part 'watch_layer_auto_check.dart';
 
 class WatchLayerContext {
   const WatchLayerContext({
@@ -98,6 +101,9 @@ class WatchLayer {
   ) =>
       _WatchLayerRuntime(context).refreshActiveDeviceRuntimeState();
 
+  static Future<void> autoCheckWatchLayers(WatchLayerContext context) =>
+      _WatchLayerRuntime(context).autoCheckWatchLayers();
+
   static Future<void> pairActiveDevice(WatchLayerContext context) =>
       _WatchLayerRuntime(context).pairActiveDevice();
 
@@ -137,14 +143,14 @@ class _WatchLayerRuntime {
     final previous = existing.isEmpty ? null : existing.first;
     runtimeLog(
       'watch',
-      'Device layer add: ${_discoveredDeviceLabel(device)}, selectedLayer=${_layerLabelForAdapter(adapter)}, adapter=$adapterId, companion=${known?.companionApp ?? previous?.companionApp ?? 'none'}.',
+      'Device layer add: ${_discoveredDeviceLabel(device)}, selectedLayer=${WatchDeviceRules.layerLabelForAdapter(adapter)}, adapter=$adapterId, companion=${known?.companionApp ?? previous?.companionApp ?? 'none'}.',
     );
 
     final binding = DeviceBinding(
       deviceId: device.deviceId,
       adapterId: adapterId,
       adapterLabel: adapter.label,
-      layerLabel: _layerLabelForAdapter(adapter),
+      layerLabel: WatchDeviceRules.layerLabelForAdapter(adapter),
       watchModel:
           device.name.trim().isEmpty ? device.address : device.name.trim(),
       firmwareVersion: known?.firmware ?? previous?.firmwareVersion ?? '',
@@ -254,6 +260,8 @@ class _WatchLayerRuntime {
     await context.refreshLocalDatabaseState();
     context.commit('Статус устройства ${nextBinding.watchModel} обновлён.');
   }
+
+  Future<void> autoCheckWatchLayers() => _WatchAutoCheckFlow(this).run();
 
   Future<void> pairActiveDevice() async {
     final current = _activeDevice;
@@ -420,8 +428,8 @@ class _WatchLayerRuntime {
     );
   }
 
-  Future<void> refreshSelectedWard() async {
-    if (context.readIsSyncingWard()) {
+  Future<void> refreshSelectedWard({bool allowWhileSyncing = false}) async {
+    if (!allowWhileSyncing && context.readIsSyncingWard()) {
       runtimeLog(
         'health',
         'Refresh skipped because another watch/health sync is already running.',
@@ -456,7 +464,7 @@ class _WatchLayerRuntime {
 
     if (!currentBinding.isTestDevice &&
         _currentPlatform == DebugPlatform.android &&
-        _shouldUseHaylouFitCloudSdk(currentBinding)) {
+        WatchDeviceRules.shouldUseHaylouFitCloudSdk(currentBinding)) {
       await _refreshSelectedWardFromHaylouFitCloudSdk(currentBinding);
       return;
     }
@@ -1256,30 +1264,6 @@ class _WatchLayerRuntime {
     );
   }
 
-  bool _shouldUseHaylouFitCloudSdk(DeviceBinding binding) {
-    return binding.adapterId == 'haylou_fitcloud_sdk' ||
-        (binding.adapterId == 'vendor_sdk' &&
-            _isHaylouFitCloudIdentity(
-              binding.watchModel,
-              binding.bluetoothName,
-              binding.companionApp,
-            ));
-  }
-
-  bool _isHaylouFitCloudIdentity(
-    String watchModel,
-    String bluetoothName,
-    String companionApp,
-  ) {
-    final identity = '$watchModel $bluetoothName $companionApp'.toLowerCase();
-    return identity.contains('haylou') ||
-        identity.contains('fitcloud') ||
-        identity.contains('yingsheng') ||
-        identity.contains('liesheng') ||
-        identity.contains('gloryfit') ||
-        identity.contains('ls05');
-  }
-
   bool _resultHasAnyMetrics(DeviceMetricsResult result) {
     return result.hasAnyMetrics ||
         result.samples.any((sample) => sample.hasAnyMetric);
@@ -1400,25 +1384,21 @@ class _WatchLayerRuntime {
       return RuntimeDataCore.combinedCollectorMessage(l1Result, l2Result);
     }
 
-    final identity =
-        '${binding.watchModel} ${binding.bluetoothName} ${binding.companionApp}'
-            .toLowerCase();
-    final xiaomiFlow = identity.contains('redmi') ||
-        identity.contains('xiaomi') ||
-        identity.contains('mi watch') ||
-        identity.contains('mi fit') ||
-        identity.contains('mi fitness');
-    final haylouFlow = identity.contains('haylou') ||
-        identity.contains('yingsheng') ||
-        identity.contains('liesheng') ||
-        identity.contains('gloryfit');
-    if (xiaomiFlow) {
+    if (WatchDeviceRules.isXiaomiCompanionIdentity(
+      watchModel: binding.watchModel,
+      bluetoothName: binding.bluetoothName,
+      companionApp: binding.companionApp,
+    )) {
       if (!context.readHealthConnectAvailable()) {
         return 'Mi Fit / Mi Fitness показал sync, но Health Connect на этом Android не найден. Для Xiaomi/Redmi без Health Connect данные будут собираться плохо или не придут в приложение.';
       }
       return 'Mi Fit / Mi Fitness показал sync, но Health Connect ещё не дал нашему приложению пригодных записей. Проверь доступ к Heart Rate, Oxygen и Steps для Watch Guard.';
     }
-    if (haylouFlow) {
+    if (WatchDeviceRules.isHaylouFitCloudIdentity(
+      watchModel: binding.watchModel,
+      bluetoothName: binding.bluetoothName,
+      companionApp: binding.companionApp,
+    )) {
       if (!context.readHealthConnectAvailable()) {
         return 'Haylou Fun хранит данные часов у себя, но Health Connect на этом Android не найден. Для L1-сбора Haylou нужен системный Health Connect export.';
       }
@@ -1481,16 +1461,6 @@ class _WatchLayerRuntime {
           )
           .toList(growable: false),
     );
-  }
-
-  String _layerLabelForAdapter(ConnectorAdapter adapter) {
-    return switch (adapter.layer) {
-      ConnectorLayer.healthLayer => 'L1 · Health layer',
-      ConnectorLayer.zeppAppSdk => 'L0 · Zepp App SDK',
-      ConnectorLayer.haylouFitCloudSdk => 'L2 · Haylou FitCloud SDK',
-      ConnectorLayer.vendorSdk => 'L2 · Vendor SDK',
-      ConnectorLayer.internalCompanion => 'L3 · Internal companion',
-    };
   }
 
   DeviceBinding _systemHealthBinding({

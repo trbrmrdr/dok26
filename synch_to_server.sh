@@ -14,14 +14,16 @@ DO_BETA=false
 DO_ANDROID=false
 DO_SERVER=false
 DO_ADMIN=false
+DO_RELEASE_DEVICE=false
 
 help() {
   cat <<EOF
-Usage: bash ./synch_to_server.sh -beta|-android|-server|-admin|-all
+Usage: bash ./synch_to_server.sh -beta|-android|-rd|-server|-admin|-all
 
   -beta     build and sync flutter web + refresh Android APK download -> https://dok26.z4m.online
   -app      alias for -beta
   -android  build, publish and upload Android APK -> https://dok26.z4m.online/downloads
+  -rd       install existing Android release APK to a connected device; runs -beta first only when no APK exists
   -server   build and sync API -> https://api.dok26.z4m.online
   -admin    build and sync admin -> https://admin.dok26.z4m.online
   -all      beta + android + server + admin
@@ -35,6 +37,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     -beta|-app) DO_BETA=true; DO_ANDROID=true ;;
     -android) DO_ANDROID=true ;;
+    -rd) DO_RELEASE_DEVICE=true ;;
     -server) DO_SERVER=true ;;
     -admin) DO_ADMIN=true ;;
     -all) DO_BETA=true; DO_ANDROID=true; DO_SERVER=true; DO_ADMIN=true ;;
@@ -44,13 +47,35 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-if ! $DO_BETA && ! $DO_ANDROID && ! $DO_SERVER && ! $DO_ADMIN; then
+if ! $DO_BETA && ! $DO_ANDROID && ! $DO_RELEASE_DEVICE && ! $DO_SERVER && ! $DO_ADMIN; then
   help
   exit 1
 fi
 
+install_release_device() {
+  local status
+
+  set +e
+  bash "$ANDROID_SCRIPT" --install-existing
+  status=$?
+  set -e
+
+  if [[ "$status" -eq 0 ]]; then
+    return
+  fi
+
+  if [[ "$status" -ne 2 ]]; then
+    exit "$status"
+  fi
+
+  echo "No local Android APK found in app/web/downloads; running -beta before device install."
+  bash "$0" -beta
+  bash "$ANDROID_SCRIPT" --install-existing
+}
+
 $DO_ANDROID && bash "$ANDROID_SCRIPT"
 $DO_BETA && bash "$DOCKER_SCRIPT" --dok26
+$DO_RELEASE_DEVICE && install_release_device
 $DO_SERVER && bash "$SERVER_SCRIPT" -server
 $DO_ADMIN && bash "$SERVER_SCRIPT" -admin
 

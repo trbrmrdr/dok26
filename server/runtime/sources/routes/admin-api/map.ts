@@ -1,6 +1,7 @@
 import { Router } from "express";
 import db from "../../database/connection";
 import SchemaUtils from "../../database/schemaUtils";
+import { resolveAdminDeviceScope } from "../../services/devices.service";
 
 const router = Router();
 const SCHEMA = SchemaUtils.getSchemaName();
@@ -28,6 +29,11 @@ interface LocationPoint {
 
 interface LocationChunkRow {
   id: string;
+  device_id: string;
+  source_app_version: string | null;
+  source_package_name: string | null;
+  source_device_label: string | null;
+  source_device_status: string | null;
   chunk_key: string;
   recorded_start_at: Date;
   recorded_end_at: Date;
@@ -179,6 +185,11 @@ const pointFeatureFromLocationPoint = (
     properties: {
       kind: "point",
       chunk_id: row.id,
+      source_device_id: row.device_id,
+      source_app_version: row.source_app_version,
+      source_package_name: row.source_package_name,
+      source_device_label: row.source_device_label,
+      source_device_status: row.source_device_status,
       chunk_key: row.chunk_key,
       point_index: index,
       timestamp,
@@ -226,10 +237,41 @@ const getCoordinates = (geometry: GeoJsonGeometry | null): number[][] => {
   return geometry.coordinates;
 };
 
+const addDeviceInfoFilters = (
+  where: string[],
+  values: unknown[],
+  query: Record<string, unknown>
+): void => {
+  const appVersion = firstValue(query.appVersion ?? query.app_version);
+  const packageName = firstValue(query.packageName ?? query.package_name);
+  const status = firstValue(query.status);
+  const sourceDeviceId = firstValue(
+    query.sourceDeviceId ?? query.source_device_id
+  );
+
+  if (sourceDeviceId) {
+    values.push(sourceDeviceId);
+    where.push(`lc.device_id = $${values.length}`);
+  }
+  if (appVersion) {
+    values.push(`%${appVersion}%`);
+    where.push(`d.app_version ILIKE $${values.length}`);
+  }
+  if (packageName) {
+    values.push(`%${packageName}%`);
+    where.push(`d.package_name ILIKE $${values.length}`);
+  }
+  if (status) {
+    values.push(status);
+    where.push(`d.status = $${values.length}`);
+  }
+};
+
 router.get("/devices/:deviceId/location-geojson", async (req, res, next) => {
   try {
-    const values: unknown[] = [req.params.deviceId];
-    const where = ["device_id = $1"];
+    const scope = await resolveAdminDeviceScope(req.params.deviceId, req.query.scope);
+    const values: unknown[] = [scope.deviceIds];
+    const where = ["lc.device_id = ANY($1::text[])"];
     const chunkId = firstValue(req.query.chunkId);
     const from = firstValue(req.query.from);
     const to = firstValue(req.query.to);
@@ -240,14 +282,14 @@ router.get("/devices/:deviceId/location-geojson", async (req, res, next) => {
 
     if (chunkId) {
       values.push(chunkId);
-      where.push(`id = $${values.length}`);
+      where.push(`lc.id = $${values.length}`);
     }
 
     if (from) {
       const parsed = new Date(from);
       if (!Number.isNaN(parsed.getTime())) {
         values.push(parsed);
-        where.push(`recorded_end_at >= $${values.length}`);
+        where.push(`lc.recorded_end_at >= $${values.length}`);
       }
     }
 
@@ -255,30 +297,37 @@ router.get("/devices/:deviceId/location-geojson", async (req, res, next) => {
       const parsed = new Date(to);
       if (!Number.isNaN(parsed.getTime())) {
         values.push(parsed);
-        where.push(`recorded_end_at <= $${values.length}`);
+        where.push(`lc.recorded_end_at <= $${values.length}`);
       }
     }
+    addDeviceInfoFilters(where, values, req.query as Record<string, unknown>);
 
     const limit = chunkId ? 1 : parseLimit(req.query.limit);
     const rows = await db.query<LocationChunkRow>(
       `SELECT
-         id,
-         chunk_key,
-         recorded_start_at,
-         recorded_end_at,
-         point_count,
-         first_latitude,
-         first_longitude,
-         last_latitude,
-         last_longitude,
-         min_accuracy_m,
-         max_accuracy_m,
-         bbox,
-         path_geojson,
-         points
-       FROM ${quoteTable("location_chunks")}
+         lc.id,
+         lc.device_id,
+         d.app_version AS source_app_version,
+         d.package_name AS source_package_name,
+         d.label AS source_device_label,
+         d.status AS source_device_status,
+         lc.chunk_key,
+         lc.recorded_start_at,
+         lc.recorded_end_at,
+         lc.point_count,
+         lc.first_latitude,
+         lc.first_longitude,
+         lc.last_latitude,
+         lc.last_longitude,
+         lc.min_accuracy_m,
+         lc.max_accuracy_m,
+         lc.bbox,
+         lc.path_geojson,
+         lc.points
+       FROM ${quoteTable("location_chunks")} lc
+       JOIN ${quoteTable("devices")} d ON d.id = lc.device_id
        WHERE ${where.join(" AND ")}
-       ORDER BY recorded_end_at DESC
+       ORDER BY lc.recorded_end_at DESC
        LIMIT $${values.length + 1}`,
       [...values, limit]
     );
@@ -292,6 +341,11 @@ router.get("/devices/:deviceId/location-geojson", async (req, res, next) => {
         properties: {
           kind: "track",
           chunk_id: row.id,
+          source_device_id: row.device_id,
+          source_app_version: row.source_app_version,
+          source_package_name: row.source_package_name,
+          source_device_label: row.source_device_label,
+          source_device_status: row.source_device_status,
           chunk_key: row.chunk_key,
           recorded_start_at: row.recorded_start_at,
           recorded_end_at: row.recorded_end_at,
@@ -308,6 +362,10 @@ router.get("/devices/:deviceId/location-geojson", async (req, res, next) => {
     res.json({
       type: "FeatureCollection",
       device_id: req.params.deviceId,
+      scope: {
+        mode: scope.scope,
+        deviceIds: scope.deviceIds
+      },
       features,
       fallbackCoordinates: features.flatMap((feature) => getCoordinates(feature.geometry))
     });

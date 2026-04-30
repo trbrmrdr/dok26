@@ -35,6 +35,9 @@ class AppPrefsStore {
       'watch_guard.server_device_upload_key.v1';
   static const String _legacySnapshotKey = 'watch_guard.snapshot.v1';
 
+  static Future<String>? _appInstallIdFuture;
+  static Future<String>? _serverStableDeviceKeyFuture;
+
   static Future<AppPrefsState> loadPrefsState() async {
     _bootLog('prefs: loadPrefsState getInstance start');
     final prefs = await SharedPreferences.getInstance();
@@ -177,6 +180,12 @@ class AppPrefsStore {
         lastUploadAtIso: current.lastUploadAtIso,
       );
     }
+    if (current.serverStableDeviceKey.trim().isNotEmpty &&
+        merged.serverStableDeviceKey.trim().isEmpty) {
+      merged = merged.copyWith(
+        serverStableDeviceKey: current.serverStableDeviceKey.trim(),
+      );
+    }
     return merged;
   }
 
@@ -219,8 +228,22 @@ class AppPrefsStore {
     await prefs.setString(_permissionLifecycleKey, jsonEncode(next));
   }
 
-  static Future<String> loadOrCreateAppInstallId() async {
+  static Future<String> loadOrCreateAppInstallId() {
+    final active = _appInstallIdFuture;
+    if (active != null) {
+      return active;
+    }
+
+    final future = _loadOrCreateAppInstallId();
+    _appInstallIdFuture = future;
+    return future.whenComplete(() {
+      _appInstallIdFuture = null;
+    });
+  }
+
+  static Future<String> _loadOrCreateAppInstallId() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
     final existing = prefs.getString(_appInstallIdKey);
     if (existing != null && existing.trim().isNotEmpty) {
       return existing.trim();
@@ -238,21 +261,31 @@ class AppPrefsStore {
     return next;
   }
 
-  static Future<String> loadOrCreateServerStableDeviceKey() async {
+  static Future<String> loadOrCreateServerStableDeviceKey() {
+    final active = _serverStableDeviceKeyFuture;
+    if (active != null) {
+      return active;
+    }
+
+    final future = _loadOrCreateServerStableDeviceKey();
+    _serverStableDeviceKeyFuture = future;
+    return future.whenComplete(() {
+      _serverStableDeviceKeyFuture = null;
+    });
+  }
+
+  static Future<String> _loadOrCreateServerStableDeviceKey() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
     final existing = prefs.getString(_serverStableDeviceKey);
     if (existing != null && existing.trim().isNotEmpty) {
       return existing.trim();
     }
 
-    final random = Random();
-    const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
-    final suffix = List<String>.generate(
-      32,
-      (_) => alphabet[random.nextInt(alphabet.length)],
-    ).join();
-    final next =
-        'wgdev_${DateTime.now().toUtc().microsecondsSinceEpoch}_$suffix';
+    final appInstallId = await loadOrCreateAppInstallId();
+    final encodedInstallId =
+        base64Url.encode(utf8.encode(appInstallId)).replaceAll('=', '');
+    final next = 'wgdev_install_$encodedInstallId';
     await prefs.setString(_serverStableDeviceKey, next);
     return next;
   }

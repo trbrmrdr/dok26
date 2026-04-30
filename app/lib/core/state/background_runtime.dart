@@ -9,6 +9,7 @@ import '../models/forms.dart';
 import '../models/local_records.dart';
 import '../models/platform_bridge_models.dart';
 import '../models/ward.dart';
+import '../models/watch_device_rules.dart';
 import '../layers/notifications_layer.dart';
 import '../layers/storage_layer.dart';
 import '../runtime/runtime_data_core.dart';
@@ -335,6 +336,19 @@ class BackgroundRuntime {
         );
     final bleDue = settings.bleEnabled &&
         _isStale(lastStateIso, seconds: settings.latestSyncSeconds);
+    if (WatchDeviceRules.shouldUseHaylouFitCloudSdk(activeDevice)) {
+      await _refreshHaylouFitCloudIfDue(
+        runtime: runtime,
+        settings: settings,
+        wardId: wardId,
+        deviceRuntime: deviceRuntime,
+        activeDevice: activeDevice,
+        summary: summary,
+        sdkDue: bleDue,
+        healthDue: healthDue,
+      );
+      return;
+    }
     if (!healthDue && !bleDue) {
       return;
     }
@@ -439,6 +453,165 @@ class BackgroundRuntime {
         marker: '${nextBinding.deviceId}:$syncState',
         title: 'Watch Guard',
         body: body,
+        notificationId: 8803,
+        minMinutes: 20,
+      );
+    }
+  }
+
+  static Future<void> _refreshHaylouFitCloudIfDue({
+    required PlatformRuntimeSnapshot runtime,
+    required AppSettings settings,
+    required String wardId,
+    required DeviceRuntimeState deviceRuntime,
+    required DeviceBinding activeDevice,
+    required LocalDatabaseSummary summary,
+    required bool sdkDue,
+    required bool healthDue,
+  }) async {
+    if (!sdkDue && !healthDue) {
+      return;
+    }
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final sdkResult = sdkDue
+        ? await _deviceScanService.collectHaylouFitCloudMetrics(
+            activeDevice.deviceId,
+          )
+        : DeviceMetricsResult.error(
+            settings.bleEnabled
+                ? 'Haylou/FitCloud SDK latest state is still fresh.'
+                : 'Haylou/FitCloud SDK module disabled by BLE policy.',
+          );
+    final sdkRows = await _persistHaylouFitCloudMetrics(
+      wardId: wardId,
+      binding: activeDevice,
+      result: sdkResult,
+      nowIso: nowIso,
+      latestVital: summary.lastVital,
+    );
+
+    var genericBleResult = DeviceMetricsResult.error(
+      sdkRows > 0 || _resultHasAnyMetrics(sdkResult)
+          ? 'Generic BLE fallback skipped: Haylou/FitCloud SDK already returned data.'
+          : 'Generic BLE fallback not needed.',
+    );
+    var genericBleRows = 0;
+    if (sdkDue && sdkRows == 0 && !_resultHasAnyMetrics(sdkResult)) {
+      genericBleResult = await _deviceScanService.collectBleMetrics(
+        activeDevice.deviceId,
+      );
+      genericBleRows = await _persistBleMetrics(
+        wardId: wardId,
+        binding: activeDevice,
+        result: genericBleResult,
+        nowIso: nowIso,
+        latestVital: summary.lastVital,
+      );
+    }
+
+    var systemResult = DeviceMetricsResult.error(
+      runtime.healthConnectAvailable
+          ? 'Health Connect fallback skipped: Haylou L2 collector returned data or fallback is not due.'
+          : 'Health Connect fallback unavailable on this Android device.',
+    );
+    var systemRows = 0;
+    if (sdkRows + genericBleRows == 0 && healthDue) {
+      systemResult = await _deviceScanService.collectSystemHealthMetrics(
+        maxLookbackHours: 3,
+        expandLookback: false,
+      );
+      systemRows = await _persistSystemMetrics(
+        wardId: wardId,
+        binding: activeDevice,
+        result: systemResult,
+        nowIso: nowIso,
+        latestVital: summary.lastVital,
+      );
+    }
+
+    final totalRows = sdkRows + genericBleRows + systemRows;
+    final combinedMessage = _haylouFitCloudBackgroundMessage(
+      sdkResult: sdkResult,
+      genericBleResult: genericBleResult,
+      systemResult: systemResult,
+    );
+    final latestSyncIso = _latestSyncIsoFromResults(
+      <DeviceMetricsResult>[sdkResult, genericBleResult, systemResult],
+    );
+    final nextBinding = activeDevice.copyWith(
+      isConnected: sdkResult.isSuccess ||
+          (genericBleResult.device?.isConnected ?? activeDevice.isConnected),
+      bluetoothName: genericBleResult.device?.name.trim().isNotEmpty == true
+          ? genericBleResult.device!.name.trim()
+          : activeDevice.bluetoothName,
+      batteryPct: sdkResult.batteryPct ??
+          genericBleResult.batteryPct ??
+          activeDevice.batteryPct,
+      statusText: combinedMessage,
+      lastSyncAtIso: latestSyncIso.isEmpty ? nowIso : latestSyncIso,
+      gattServices: genericBleResult.services.isNotEmpty
+          ? RuntimeDataCore.mapGattServices(genericBleResult.services)
+          : activeDevice.gattServices,
+    );
+
+    final nextRuntime = _replaceActiveDevice(deviceRuntime, nextBinding);
+    await StorageLayer.saveDeviceRuntime(nextRuntime);
+    await StorageLayer.insertDeviceState(
+      _storageContext!,
+      DeviceStateRecord(
+        id: 'bg-haylou-device-${DateTime.now().microsecondsSinceEpoch}',
+        wardId: wardId,
+        deviceId: nextBinding.deviceId,
+        sourceAdapterId: _sourceAdapterIdForHaylouBackground(
+          sdkRows: sdkRows,
+          genericBleRows: genericBleRows,
+          systemRows: systemRows,
+        ),
+        recordedAtIso: nextBinding.lastSyncAtIso ?? nowIso,
+        receivedAtIso: nowIso,
+        isConnected: nextBinding.isConnected,
+        batteryPct: nextBinding.batteryPct,
+        syncState: _syncStateForHaylouBackground(
+          sdkRows: sdkRows,
+          genericBleRows: genericBleRows,
+          systemRows: systemRows,
+          sdkResult: sdkResult,
+          genericBleResult: genericBleResult,
+          systemResult: systemResult,
+        ),
+        statusText: combinedMessage,
+        gattServiceCount: nextBinding.gattServiceCount,
+        gattCharacteristicCount: nextBinding.gattCharacteristicCount,
+        uploadState: 'queued',
+      ),
+    );
+
+    if (settings.notifyNewData && totalRows > 0) {
+      await NotificationsLayer.notifyEventIfAllowed(
+        NotificationsLayerContext(
+          platformBridgeService: _platformBridgeService,
+          browserNotificationService: createBrowserNotificationService(),
+        ),
+        key: 'watch_new_data',
+        marker: nextBinding.lastSyncAtIso,
+        title: 'Watch Guard',
+        body:
+            'Haylou/FitCloud background sync получил новые данные: $totalRows измерений. $combinedMessage',
+        notificationId: 8804,
+        minMinutes: 2,
+      );
+    } else if (settings.notifyManualSyncNeeded && totalRows == 0) {
+      await NotificationsLayer.notifyEventIfAllowed(
+        NotificationsLayerContext(
+          platformBridgeService: _platformBridgeService,
+          browserNotificationService: createBrowserNotificationService(),
+        ),
+        key: 'manual_sync_needed',
+        marker: '${nextBinding.deviceId}:background_haylou_empty',
+        title: 'Watch Guard',
+        body:
+            'Новых данных Haylou/FitCloud нет. Открой Haylou Fun, дождись connected рядом с часами и повтори sync.',
         notificationId: 8803,
         minMinutes: 20,
       );
@@ -579,6 +752,150 @@ class BackgroundRuntime {
     return vitalRows + metricRows;
   }
 
+  static Future<int> _persistHaylouFitCloudMetrics({
+    required String wardId,
+    required DeviceBinding binding,
+    required DeviceMetricsResult result,
+    required String nowIso,
+    required DeviceVitalRecord? latestVital,
+  }) async {
+    final vitalResult = _vitalOnlyMetricsResult(result);
+    final vitalRows = await RuntimeDataCore.persistMetricSeries(
+      MetricPersistenceOptions(
+        storageContext: _storageContext!,
+        wardId: wardId,
+        deviceId: binding.deviceId,
+        result: vitalResult,
+        sourceAdapterId: 'haylou_fitcloud_sdk',
+        idPrefix: 'bg-haylou-fitcloud-vital',
+        nowIso: nowIso,
+        initialPulse: latestVital?.pulse ?? 0,
+        initialSpo2: latestVital?.spo2 ?? 0,
+        initialBattery: binding.batteryPct,
+        skipRowsWithoutData: true,
+      ),
+    );
+    final metricRows = await _persistHaylouFitCloudSteps(
+      wardId: wardId,
+      binding: binding,
+      result: result,
+      nowIso: nowIso,
+    );
+    return vitalRows + metricRows;
+  }
+
+  static DeviceMetricsResult _vitalOnlyMetricsResult(
+    DeviceMetricsResult result,
+  ) {
+    return DeviceMetricsResult(
+      status: result.status,
+      message: result.message,
+      device: result.device,
+      services: result.services,
+      samples: result.samples
+          .where((sample) => sample.heartRate != null || sample.spo2 != null)
+          .toList(growable: false),
+      missingPermissions: result.missingPermissions,
+      sampledAtIso: result.sampledAtIso,
+      batteryPct: result.batteryPct,
+      heartRate: result.heartRate,
+      spo2: result.spo2,
+      steps: null,
+      activeCaloriesKcal: null,
+      totalCaloriesKcal: null,
+      sourcePackageName: result.sourcePackageName,
+      sourceLabel: result.sourceLabel,
+      hasBatteryService: result.hasBatteryService,
+      hasHeartRateService: result.hasHeartRateService,
+      hasPulseOxService: result.hasPulseOxService,
+    );
+  }
+
+  static Future<int> _persistHaylouFitCloudSteps({
+    required String wardId,
+    required DeviceBinding binding,
+    required DeviceMetricsResult result,
+    required String nowIso,
+  }) async {
+    final stepSamples = result.samples
+        .where((sample) => sample.steps != null && sample.steps! > 0)
+        .toList(growable: false);
+    if (stepSamples.isNotEmpty) {
+      var rows = 0;
+      for (var index = 0; index < stepSamples.length; index += 1) {
+        final sample = stepSamples[index];
+        rows += await _insertMetricIfPresent(
+          idPrefix: 'bg-haylou-fitcloud-step-$index',
+          wardId: wardId,
+          binding: binding,
+          sourceAdapterId: 'haylou_fitcloud_sdk',
+          metricKey: 'steps',
+          unit: 'steps',
+          measuredAtIso:
+              sample.sampledAtIso.isEmpty ? nowIso : sample.sampledAtIso,
+          receivedAtIso: nowIso,
+          value: sample.steps,
+          sourcePackageName: sample.sourcePackageName,
+          sourceLabel: sample.sourceLabel,
+        );
+      }
+      return rows;
+    }
+
+    return _insertMetricIfPresent(
+      idPrefix: 'bg-haylou-fitcloud-step-latest',
+      wardId: wardId,
+      binding: binding,
+      sourceAdapterId: 'haylou_fitcloud_sdk',
+      metricKey: 'steps',
+      unit: 'steps',
+      measuredAtIso: result.sampledAtIso.isEmpty ? nowIso : result.sampledAtIso,
+      receivedAtIso: nowIso,
+      value: result.steps,
+      sourcePackageName: result.sourcePackageName,
+      sourceLabel: result.sourceLabel,
+    );
+  }
+
+  static Future<int> _insertMetricIfPresent({
+    required String idPrefix,
+    required String wardId,
+    required DeviceBinding binding,
+    required String sourceAdapterId,
+    required String metricKey,
+    required String unit,
+    required String measuredAtIso,
+    required String receivedAtIso,
+    required int? value,
+    required String? sourcePackageName,
+    required String? sourceLabel,
+  }) async {
+    if (value == null || value <= 0) {
+      return 0;
+    }
+    final inserted = await StorageLayer.insertMetric(
+      _storageContext!,
+      DeviceMetricRecord(
+        id: '$idPrefix-${DateTime.now().microsecondsSinceEpoch}',
+        wardId: wardId,
+        deviceId: binding.deviceId,
+        sourceAdapterId: sourceAdapterId,
+        metricKey: metricKey,
+        unit: unit,
+        measuredAtIso: measuredAtIso,
+        receivedAtIso: receivedAtIso,
+        valueInt: value,
+        valueDouble: null,
+        windowStartIso: null,
+        windowEndIso: null,
+        sourcePackageName: sourcePackageName ?? '',
+        sourceLabel: sourceLabel ?? '',
+        uploadState: 'queued',
+      ),
+    );
+    return inserted ? 1 : 0;
+  }
+
   static Future<int> _persistBleMetrics({
     required String wardId,
     required DeviceBinding binding,
@@ -670,6 +987,99 @@ class BackgroundRuntime {
     }
     return DateTime.now().toUtc().difference(recordedAt) <
         _healthConnectRateLimitBackoff;
+  }
+
+  static bool _resultHasAnyMetrics(DeviceMetricsResult result) {
+    return result.hasAnyMetrics ||
+        result.samples.any((sample) => sample.hasAnyMetric);
+  }
+
+  static String _latestSyncIsoFromResults(List<DeviceMetricsResult> results) {
+    String latestRaw = '';
+    DateTime? latestDate;
+    for (final result in results) {
+      final raw = result.sampledAtIso.trim();
+      if (raw.isEmpty) {
+        continue;
+      }
+      final parsed = DateTime.tryParse(raw)?.toUtc();
+      if (parsed == null) {
+        latestRaw = latestRaw.isEmpty ? raw : latestRaw;
+        continue;
+      }
+      if (latestDate == null || parsed.isAfter(latestDate)) {
+        latestDate = parsed;
+        latestRaw = raw;
+      }
+    }
+    return latestRaw;
+  }
+
+  static String _haylouFitCloudBackgroundMessage({
+    required DeviceMetricsResult sdkResult,
+    required DeviceMetricsResult genericBleResult,
+    required DeviceMetricsResult systemResult,
+  }) {
+    final parts = <String>[];
+    if (sdkResult.message.trim().isNotEmpty) {
+      parts.add('L2 SDK: ${sdkResult.message.trim()}');
+    }
+    if (genericBleResult.message.trim().isNotEmpty &&
+        !genericBleResult.message.contains('skipped') &&
+        !genericBleResult.message.contains('not needed')) {
+      parts.add('L2 generic: ${genericBleResult.message.trim()}');
+    }
+    if (systemResult.message.trim().isNotEmpty &&
+        !systemResult.message.contains('skipped') &&
+        !systemResult.message.contains('unavailable')) {
+      parts.add('L1: ${systemResult.message.trim()}');
+    }
+    return parts.isEmpty
+        ? 'Haylou/FitCloud background sync завершился без новых данных.'
+        : parts.join(' ');
+  }
+
+  static String _sourceAdapterIdForHaylouBackground({
+    required int sdkRows,
+    required int genericBleRows,
+    required int systemRows,
+  }) {
+    if (sdkRows > 0) {
+      return 'haylou_fitcloud_sdk';
+    }
+    if (genericBleRows > 0) {
+      return 'android_ble_background';
+    }
+    if (systemRows > 0) {
+      return 'android_health_background';
+    }
+    return 'haylou_fitcloud_sdk';
+  }
+
+  static String _syncStateForHaylouBackground({
+    required int sdkRows,
+    required int genericBleRows,
+    required int systemRows,
+    required DeviceMetricsResult sdkResult,
+    required DeviceMetricsResult genericBleResult,
+    required DeviceMetricsResult systemResult,
+  }) {
+    if (sdkRows > 0) {
+      return 'background_haylou_fitcloud_sdk_saved';
+    }
+    if (genericBleRows > 0) {
+      return 'background_haylou_generic_ble_saved';
+    }
+    if (systemRows > 0) {
+      return 'background_haylou_health_fallback_saved';
+    }
+    if (sdkResult.isSuccess) {
+      return 'background_haylou_fitcloud_sdk_empty';
+    }
+    if (genericBleResult.isSuccess || systemResult.isSuccess) {
+      return 'background_haylou_fallback_empty';
+    }
+    return 'background_haylou_fitcloud_sdk_failed';
   }
 
   static bool _isHealthConnectBackoffActive({

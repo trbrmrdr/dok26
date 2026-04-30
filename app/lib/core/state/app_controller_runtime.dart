@@ -35,7 +35,29 @@ extension AppControllerRuntime on AppController {
 
   void selectAdapter(String adapterId) {
     _deviceRuntime = deviceRuntime.copyWith(selectedAdapterId: adapterId);
+    _prefsState = prefsState.copyWith(
+      controlForm: prefsState.controlForm.copyWith(sourceType: adapterId),
+    );
     commitStateImpl('Слой подключения переключён.');
+  }
+
+  void switchActiveDeviceAdapter(String adapterId) {
+    final adapter = ConnectorRegistry.byId(adapterId);
+    final current = activeDevice;
+    if (current == null || current.isTestDevice) {
+      selectAdapter(adapter.id);
+      return;
+    }
+
+    final nextBinding = current.copyWith(
+      adapterId: adapter.id,
+      adapterLabel: adapter.label,
+      layerLabel: WatchDeviceRules.layerLabelForAdapter(adapter),
+      statusText:
+          'Слой подключения переключён на ${adapter.label}. Запустите sync для проверки.',
+    );
+    applyConnectedDeviceImpl(nextBinding);
+    commitStateImpl('Слой ${adapter.label} выбран для ${current.watchModel}.');
   }
 
   void activateDevice(String deviceId) {
@@ -374,7 +396,9 @@ extension AppControllerRuntime on AppController {
       if (notify ||
           _appUpdateState.updateAvailable ||
           _appUpdateState.status == 'failed' ||
-          _appUpdateState.status == 'installing') {
+          _appUpdateState.awaitingInstallConfirmation ||
+          _appUpdateState.installNotCompleted ||
+          _appUpdateState.needsInstallPermission) {
         _notify();
       }
     } finally {
@@ -690,20 +714,8 @@ extension AppControllerRuntime on AppController {
     );
   }
 
-  String _fallbackFreshnessTarget() {
-    return switch (deviceRuntime.selectedAdapterId) {
-      'zepp_app_sdk' =>
-        'Нормальная свежесть: часы синхронизируются в Zepp app, а Zepp SDK отдаёт данные нашему приложению или серверу напрямую. Health Connect здесь только fallback.',
-      'health_layer' =>
-        'Нормальная свежесть: системный health-слой обновляет summary пакетно. Если данные старые, открой companion app и затем запроси sync.',
-      'haylou_fitcloud_sdk' =>
-        'Нормальная свежесть: Haylou/FitCloud SDK подтягивает latest health и history sync после foreground-сессии. Если данных нет, открой Haylou Fun и повтори sync рядом с часами.',
-      'vendor_sdk' =>
-        'Нормальная свежесть: vendor/BLE слой должен подтягивать новые данные после foreground-сессии и ручного refresh.',
-      _ =>
-        'Research-слой не считается основным. Для боевого режима ориентируйся на Health Layer или Vendor SDK.',
-    };
-  }
+  String _fallbackFreshnessTarget() =>
+      WatchDeviceRules.fallbackFreshnessTarget(deviceRuntime.selectedAdapterId);
 
   List<String> _fallbackSyncSteps() {
     final companion = activeDevice?.companionApp;

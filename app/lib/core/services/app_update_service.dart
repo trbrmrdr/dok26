@@ -110,6 +110,10 @@ class AppUpdateState {
     required this.latestBuiltAtLabel,
     required this.latestSha256,
     required this.downloadProgress,
+    required this.downloadFingerprint,
+    required this.downloadAttemptCount,
+    required this.nextAutoDownloadAfterIso,
+    required this.lastDownloadProgressAtIso,
   });
 
   final String status;
@@ -127,9 +131,18 @@ class AppUpdateState {
   final String latestBuiltAtLabel;
   final String latestSha256;
   final int downloadProgress;
+  final String downloadFingerprint;
+  final int downloadAttemptCount;
+  final String nextAutoDownloadAfterIso;
+  final String lastDownloadProgressAtIso;
 
   bool get hasLatestBuild => latestVersionCode > 0;
   bool get isBusy => status == 'checking' || status == 'downloading';
+  bool get awaitingInstallConfirmation =>
+      status == 'awaiting_install_confirmation';
+  bool get installNotCompleted => status == 'install_not_completed';
+  bool get needsInstallPermission => status == 'needs_install_permission';
+  bool get waitingForAutoDownloadRetry => status == 'download_retry_waiting';
 
   String get latestVersionLabel {
     if (latestVersionCode <= 0) {
@@ -157,6 +170,10 @@ class AppUpdateState {
     String? latestBuiltAtLabel,
     String? latestSha256,
     int? downloadProgress,
+    String? downloadFingerprint,
+    int? downloadAttemptCount,
+    String? nextAutoDownloadAfterIso,
+    String? lastDownloadProgressAtIso,
   }) {
     return AppUpdateState(
       status: status ?? this.status,
@@ -174,6 +191,12 @@ class AppUpdateState {
       latestBuiltAtLabel: latestBuiltAtLabel ?? this.latestBuiltAtLabel,
       latestSha256: latestSha256 ?? this.latestSha256,
       downloadProgress: downloadProgress ?? this.downloadProgress,
+      downloadFingerprint: downloadFingerprint ?? this.downloadFingerprint,
+      downloadAttemptCount: downloadAttemptCount ?? this.downloadAttemptCount,
+      nextAutoDownloadAfterIso:
+          nextAutoDownloadAfterIso ?? this.nextAutoDownloadAfterIso,
+      lastDownloadProgressAtIso:
+          lastDownloadProgressAtIso ?? this.lastDownloadProgressAtIso,
     );
   }
 
@@ -193,6 +216,10 @@ class AppUpdateState {
         'latestBuiltAtLabel': latestBuiltAtLabel,
         'latestSha256': latestSha256,
         'downloadProgress': downloadProgress,
+        'downloadFingerprint': downloadFingerprint,
+        'downloadAttemptCount': downloadAttemptCount,
+        'nextAutoDownloadAfterIso': nextAutoDownloadAfterIso,
+        'lastDownloadProgressAtIso': lastDownloadProgressAtIso,
       };
 
   factory AppUpdateState.fromJson(Map<String, dynamic> json) => AppUpdateState(
@@ -214,6 +241,14 @@ class AppUpdateState {
         downloadProgress: PublishedAndroidApk._readInt(
           json['downloadProgress'],
         ),
+        downloadFingerprint: json['downloadFingerprint'] as String? ?? '',
+        downloadAttemptCount: PublishedAndroidApk._readInt(
+          json['downloadAttemptCount'],
+        ),
+        nextAutoDownloadAfterIso:
+            json['nextAutoDownloadAfterIso'] as String? ?? '',
+        lastDownloadProgressAtIso:
+            json['lastDownloadProgressAtIso'] as String? ?? '',
       );
 
   factory AppUpdateState.empty() => const AppUpdateState(
@@ -232,6 +267,10 @@ class AppUpdateState {
         latestBuiltAtLabel: '',
         latestSha256: '',
         downloadProgress: 0,
+        downloadFingerprint: '',
+        downloadAttemptCount: 0,
+        nextAutoDownloadAfterIso: '',
+        lastDownloadProgressAtIso: '',
       );
 }
 
@@ -241,6 +280,10 @@ class AppUpdateService {
   static const String _stateKey = 'watch_guard.app_update_state.v1';
   static const int _availableNotificationId = 8811;
   static const int _progressNotificationId = 8812;
+  static const Duration _firstAutoDownloadRetryDelay = Duration(minutes: 2);
+  static const Duration _nextAutoDownloadRetryDelay = Duration(minutes: 5);
+  static const Duration _downloadStallTimeout = Duration(minutes: 6);
+  static const Duration _downloadOverallTimeout = Duration(minutes: 20);
 
   static Future<AppUpdateState> loadState() async {
     final prefs = await SharedPreferences.getInstance();
@@ -283,11 +326,33 @@ class AppUpdateService {
       );
     }
 
+    if (!force && _isDownloadStateStale(state)) {
+      final nextAttemptCount =
+          state.downloadAttemptCount <= 0 ? 1 : state.downloadAttemptCount + 1;
+      state = await _save(
+        state.copyWith(
+          status: 'download_retry_waiting',
+          message:
+              'Previous APK download stopped responding. Next automatic retry in ${_retryDelayForAttempt(nextAttemptCount).inMinutes} min.',
+          lastError: 'APK download stalled.',
+          installTriggered: false,
+          downloadAttemptCount: nextAttemptCount,
+          nextAutoDownloadAfterIso: _nextRetryIso(nextAttemptCount),
+        ),
+      );
+    }
+
+    final retryDue = state.waitingForAutoDownloadRetry &&
+        !_isRetryWaiting(state.nextAutoDownloadAfterIso);
     if (!force &&
         _isCooldownActive(
           state.lastCheckedAtIso,
           settings.appUpdateCheckIntervalSeconds,
-        )) {
+        ) &&
+        !retryDue) {
+      if (state.updateAvailable || state.awaitingInstallConfirmation) {
+        return state;
+      }
       return state.copyWith(
         status: 'skipped',
         message: 'App update check cooldown is still active.',
@@ -309,6 +374,9 @@ class AppUpdateService {
       final currentVersionCode = int.tryParse(current.buildNumber.trim()) ?? 0;
       final currentPackageName = current.packageName.trim();
       final apk = await _loadPublishedApk(settings);
+      final downloadFingerprint = _downloadFingerprint(apk);
+      final fingerprintChanged = state.downloadFingerprint.trim().isNotEmpty &&
+          state.downloadFingerprint != downloadFingerprint;
 
       if (!apk.available) {
         return _save(
@@ -318,6 +386,10 @@ class AppUpdateService {
             updateAvailable: false,
             installTriggered: false,
             downloadProgress: 0,
+            downloadFingerprint: '',
+            downloadAttemptCount: 0,
+            nextAutoDownloadAfterIso: '',
+            lastDownloadProgressAtIso: '',
           ),
         );
       }
@@ -368,18 +440,54 @@ class AppUpdateService {
             installTriggered: false,
             downloadProgress: 0,
             lastCompletedAtIso: _nowIso(),
+            downloadFingerprint: '',
+            downloadAttemptCount: 0,
+            nextAutoDownloadAfterIso: '',
+            lastDownloadProgressAtIso: '',
           ),
         );
       }
 
+      final installPromptAlreadyOpened = !fingerprintChanged &&
+          _installPromptAlreadyOpenedForBuild(state, apk);
+      final installNotCompleted = installPromptAlreadyOpened &&
+          _installerReturnGraceExpired(state) &&
+          currentVersionCode < apk.versionCode;
+      var waitingForInstallPermission =
+          !fingerprintChanged && state.needsInstallPermission;
+      if (waitingForInstallPermission) {
+        final runtime =
+            await notificationsContext.platformBridgeService.inspectRuntime();
+        waitingForInstallPermission = !runtime.apkInstallPermissionGranted;
+      }
+      final downloadAttemptCount =
+          fingerprintChanged ? 0 : state.downloadAttemptCount;
+      final nextAutoDownloadAfterIso =
+          fingerprintChanged ? '' : state.nextAutoDownloadAfterIso;
       state = await _save(
         latestState.copyWith(
-          status: 'available',
-          message:
-              'New Android build available: ${apk.versionLabel} (${apk.fileName}).',
+          status: waitingForInstallPermission
+              ? 'needs_install_permission'
+              : installNotCompleted
+                  ? 'install_not_completed'
+                  : installPromptAlreadyOpened
+                      ? 'awaiting_install_confirmation'
+                      : 'available',
+          message: waitingForInstallPermission
+              ? 'Android still blocks APK installation from Watch Guard. Enable "Allow from this source" and then retry the installer.'
+              : installNotCompleted
+                  ? 'Android installer returned, but current build is still $currentVersionCode. ${apk.versionLabel} is not installed. Confirm the system installer, allow APK installs from Watch Guard, or reinstall if the current app was signed differently.'
+                  : installPromptAlreadyOpened
+                      ? 'Android installer is open or was already opened for ${apk.versionLabel}. Confirm the install in Android; if you returned here, tap open installer again.'
+                      : 'New Android build available: ${apk.versionLabel} (${apk.fileName}).',
           updateAvailable: true,
-          installTriggered: false,
-          downloadProgress: 0,
+          installTriggered: installPromptAlreadyOpened,
+          downloadProgress: installPromptAlreadyOpened ? 100 : 0,
+          downloadFingerprint: downloadFingerprint,
+          downloadAttemptCount: downloadAttemptCount,
+          nextAutoDownloadAfterIso: nextAutoDownloadAfterIso,
+          lastDownloadProgressAtIso:
+              fingerprintChanged ? '' : state.lastDownloadProgressAtIso,
         ),
       );
 
@@ -398,11 +506,23 @@ class AppUpdateService {
 
       if (allowInstall &&
           settings.appUpdateAutoDownload &&
-          settings.appUpdateAutoInstall) {
+          settings.appUpdateAutoInstall &&
+          !installPromptAlreadyOpened &&
+          !waitingForInstallPermission) {
+        if (!force && _isRetryWaiting(state.nextAutoDownloadAfterIso)) {
+          return _save(
+            state.copyWith(
+              status: 'download_retry_waiting',
+              message:
+                  'Previous download failed. Next automatic retry: ${_formatRetryTime(state.nextAutoDownloadAfterIso)}. A newer server APK will start without this wait.',
+            ),
+          );
+        }
         return installApk(
           apk: apk,
           settings: settings,
           notificationsContext: notificationsContext,
+          manual: force,
         );
       }
 
@@ -439,25 +559,39 @@ class AppUpdateService {
       );
     }
 
+    final apk = PublishedAndroidApk(
+      available: true,
+      applicationId: '',
+      versionCode: state.latestVersionCode,
+      versionName: state.latestVersionName,
+      fileName: state.latestFileName,
+      downloadPath: '',
+      downloadUrl: state.latestDownloadUrl,
+      builtAtIso: '',
+      builtAtLabel: state.latestBuiltAtLabel,
+      sizeBytes: 0,
+      sha256: state.latestSha256,
+      channel: 'dev',
+      releaseNotes: '',
+      mandatory: false,
+    );
+
+    if (state.awaitingInstallConfirmation || state.installNotCompleted) {
+      final reopenedState = await _reopenDownloadedInstaller(
+        state: state,
+        apk: apk,
+        notificationsContext: notificationsContext,
+      );
+      if (reopenedState != null) {
+        return reopenedState;
+      }
+    }
+
     return installApk(
-      apk: PublishedAndroidApk(
-        available: true,
-        applicationId: '',
-        versionCode: state.latestVersionCode,
-        versionName: state.latestVersionName,
-        fileName: state.latestFileName,
-        downloadPath: '',
-        downloadUrl: state.latestDownloadUrl,
-        builtAtIso: '',
-        builtAtLabel: state.latestBuiltAtLabel,
-        sizeBytes: 0,
-        sha256: state.latestSha256,
-        channel: 'dev',
-        releaseNotes: '',
-        mandatory: false,
-      ),
+      apk: apk,
       settings: settings,
       notificationsContext: notificationsContext,
+      manual: true,
     );
   }
 
@@ -465,25 +599,71 @@ class AppUpdateService {
     required PublishedAndroidApk apk,
     required AppSettings settings,
     required NotificationsLayerContext notificationsContext,
+    bool manual = false,
   }) async {
     var state = await loadState();
-    if (!apk.hasDownloadUrl) {
+    final downloadFingerprint = _downloadFingerprint(apk);
+    final sameFingerprint = state.downloadFingerprint == downloadFingerprint;
+    final previousAttemptCount =
+        sameFingerprint ? state.downloadAttemptCount : 0;
+    if (!manual &&
+        sameFingerprint &&
+        _isRetryWaiting(state.nextAutoDownloadAfterIso)) {
       return _save(
         state.copyWith(
-          status: 'failed',
-          message: 'APK download URL is empty.',
-          lastError: 'APK download URL is empty.',
+          status: 'download_retry_waiting',
+          message:
+              'Automatic download is waiting until ${_formatRetryTime(state.nextAutoDownloadAfterIso)}. A newer server APK will start without this wait.',
+        ),
+      );
+    }
+    if (manual &&
+        sameFingerprint &&
+        !state.awaitingInstallConfirmation &&
+        !state.installNotCompleted &&
+        _isManualRetryTooSoon(state)) {
+      return _save(
+        state.copyWith(
+          message:
+              'Manual update retry was ignored because the same APK was just attempted. Wait a few seconds or publish a newer APK.',
         ),
       );
     }
 
+    if (!apk.hasDownloadUrl) {
+      final nextAttemptCount = previousAttemptCount + 1;
+      final retryDelay = _retryDelayForAttempt(nextAttemptCount);
+      return _save(
+        state.copyWith(
+          status: 'download_retry_waiting',
+          message:
+              'APK download URL is empty. Next automatic retry in ${retryDelay.inMinutes} min.',
+          lastError: 'APK download URL is empty.',
+          downloadFingerprint: downloadFingerprint,
+          downloadAttemptCount: nextAttemptCount,
+          nextAutoDownloadAfterIso: _nextRetryIso(nextAttemptCount),
+        ),
+      );
+    }
+
+    final permissionState = await _requireInstallPermission(
+      state: state,
+      apk: apk,
+      notificationsContext: notificationsContext,
+      downloadFingerprint: downloadFingerprint,
+    );
+    if (permissionState != null) {
+      return permissionState;
+    }
+
     final fileName = _safeApkFileName(apk.fileName, apk.versionCode);
+    final nowIso = _nowIso();
     var lastProgressNotification = -1;
     state = await _save(
       state.copyWith(
         status: 'downloading',
         message: 'Downloading ${apk.versionLabel}.',
-        lastStartedAtIso: _nowIso(),
+        lastStartedAtIso: nowIso,
         lastError: '',
         updateAvailable: true,
         installTriggered: false,
@@ -494,6 +674,10 @@ class AppUpdateService {
         latestBuiltAtLabel: apk.builtAtLabel,
         latestSha256: apk.sha256,
         downloadProgress: 0,
+        downloadFingerprint: downloadFingerprint,
+        downloadAttemptCount: previousAttemptCount,
+        nextAutoDownloadAfterIso: '',
+        lastDownloadProgressAtIso: nowIso,
       ),
     );
 
@@ -508,11 +692,29 @@ class AppUpdateService {
     );
 
     try {
-      await for (final event in OtaUpdate().execute(
-        apk.downloadUrl,
-        destinationFilename: fileName,
-        sha256checksum: apk.sha256.trim().isEmpty ? null : apk.sha256.trim(),
-      )) {
+      final updater = OtaUpdate();
+      final downloadStartedAt = DateTime.now().toUtc();
+      await for (final event in updater
+          .execute(
+            apk.downloadUrl,
+            destinationFilename: fileName,
+            sha256checksum:
+                apk.sha256.trim().isEmpty ? null : apk.sha256.trim(),
+          )
+          .timeout(
+            _downloadStallTimeout,
+            onTimeout: (sink) => sink.addError(
+              TimeoutException(
+                'No APK download progress for ${_downloadStallTimeout.inMinutes} minutes.',
+              ),
+            ),
+          )) {
+        if (DateTime.now().toUtc().difference(downloadStartedAt) >
+            _downloadOverallTimeout) {
+          throw TimeoutException(
+            'APK download exceeded ${_downloadOverallTimeout.inMinutes} minutes.',
+          );
+        }
         switch (event.status) {
           case OtaStatus.DOWNLOADING:
             final progress = int.tryParse(event.value ?? '') ?? 0;
@@ -524,6 +726,7 @@ class AppUpdateService {
                 status: 'downloading',
                 message: 'Downloading ${apk.versionLabel}: $progress%.',
                 downloadProgress: progress.clamp(0, 100),
+                lastDownloadProgressAtIso: _nowIso(),
               ),
             );
             if (progress != lastProgressNotification) {
@@ -538,32 +741,39 @@ class AppUpdateService {
           case OtaStatus.INSTALLING:
             state = await _save(
               state.copyWith(
-                status: 'installing',
+                status: 'awaiting_install_confirmation',
                 message:
-                    'APK downloaded. Android installer was opened for ${apk.versionLabel}.',
+                    'APK downloaded. Android installer was opened for ${apk.versionLabel}. Confirm Update/Install in Android; Watch Guard will verify the version after you return.',
                 downloadProgress: 100,
                 installTriggered: true,
                 lastCompletedAtIso: _nowIso(),
+                downloadAttemptCount: 0,
+                nextAutoDownloadAfterIso: '',
+                lastDownloadProgressAtIso: _nowIso(),
               ),
             );
             await NotificationsLayer.showProgressNotification(
               notificationsContext,
               title: 'Watch Guard update',
               body:
-                  'APK скачан. Подтверди установку ${apk.versionLabel} в системном окне Android.',
+                  'APK скачан. Подтверди Update/Install для ${apk.versionLabel} в системном окне Android.',
               notificationId: _progressNotificationId,
               progress: 100,
               ongoing: false,
             );
             return state;
           case OtaStatus.CANCELED:
+            final nextAttemptCount = previousAttemptCount + 1;
             await _cancelProgressNotification(notificationsContext);
             return _save(
               state.copyWith(
-                status: 'canceled',
-                message: 'Загрузка APK отменена.',
+                status: 'download_retry_waiting',
+                message:
+                    'Загрузка APK отменена. Автоповтор через ${_retryDelayForAttempt(nextAttemptCount).inMinutes} мин.',
                 lastError: '',
                 installTriggered: false,
+                downloadAttemptCount: nextAttemptCount,
+                nextAutoDownloadAfterIso: _nextRetryIso(nextAttemptCount),
               ),
             );
           case OtaStatus.ALREADY_RUNNING_ERROR:
@@ -582,21 +792,29 @@ class AppUpdateService {
         error: error,
         stackTrace: stackTrace,
       );
+      if (error is TimeoutException) {
+        await OtaUpdate().cancel();
+      }
       await _cancelProgressNotification(notificationsContext);
+      final nextAttemptCount = previousAttemptCount + 1;
+      final retryDelay = _retryDelayForAttempt(nextAttemptCount);
+      final nextAutoRetryIso = _nextRetryIso(nextAttemptCount);
       state = await _save(
         state.copyWith(
-          status: 'failed',
-          message: 'App update failed: $error',
+          status: 'download_retry_waiting',
+          message:
+              'App update failed: $error. Next automatic retry in ${retryDelay.inMinutes} min.',
           lastError: '$error',
+          downloadAttemptCount: nextAttemptCount,
+          nextAutoDownloadAfterIso: nextAutoRetryIso,
+          lastDownloadProgressAtIso: _nowIso(),
         ),
       );
       if (settings.notifyAppUpdateProgress) {
-        await NotificationsLayer.showLocalNotification(
-          notificationsContext,
-          title: 'Watch Guard update',
+        await _showSilentUpdateStatusNotification(
+          notificationsContext: notificationsContext,
           body:
-              'Не удалось скачать или открыть установку новой версии. Проверь доступ "Install unknown apps" и повтори.',
-          notificationId: _progressNotificationId,
+              'Загрузка не удалась. Следующая автопопытка через ${retryDelay.inMinutes} мин. Новая сборка пойдёт сразу.',
         );
       }
       return state;
@@ -609,12 +827,114 @@ class AppUpdateService {
     await OtaUpdate().cancel();
     await _cancelProgressNotification(notificationsContext);
     final state = await loadState();
+    final nextAttemptCount =
+        state.downloadAttemptCount <= 0 ? 1 : state.downloadAttemptCount + 1;
+    final retryDelay = _retryDelayForAttempt(nextAttemptCount);
     return _save(
       state.copyWith(
-        status: 'canceled',
-        message: 'Загрузка APK отменена пользователем.',
+        status: 'download_retry_waiting',
+        message:
+            'Загрузка APK остановлена. Автоповтор через ${retryDelay.inMinutes} мин или вручную раньше.',
         lastError: '',
         installTriggered: false,
+        downloadAttemptCount: nextAttemptCount,
+        nextAutoDownloadAfterIso: _nextRetryIso(nextAttemptCount),
+      ),
+    );
+  }
+
+  static Future<AppUpdateState?> _reopenDownloadedInstaller({
+    required AppUpdateState state,
+    required PublishedAndroidApk apk,
+    required NotificationsLayerContext notificationsContext,
+  }) async {
+    final permissionState = await _requireInstallPermission(
+      state: state,
+      apk: apk,
+      notificationsContext: notificationsContext,
+      downloadFingerprint: _downloadFingerprint(apk),
+    );
+    if (permissionState != null) {
+      return permissionState;
+    }
+
+    final fileName = _safeApkFileName(apk.fileName, apk.versionCode);
+    final opened = await notificationsContext.platformBridgeService
+        .openDownloadedApkInstaller(
+      fileName: fileName,
+    );
+    if (!opened) {
+      return null;
+    }
+
+    final nowIso = _nowIso();
+    await NotificationsLayer.showProgressNotification(
+      notificationsContext,
+      title: 'Watch Guard update',
+      body:
+          'Системный установщик открыт повторно. Подтверди установку ${apk.versionLabel} в Android.',
+      notificationId: _progressNotificationId,
+      progress: 100,
+      ongoing: false,
+    );
+    return _save(
+      state.copyWith(
+        status: 'awaiting_install_confirmation',
+        message:
+            'System installer was reopened for ${apk.versionLabel}. Confirm Update/Install in Android, then return to Watch Guard.',
+        updateAvailable: true,
+        installTriggered: true,
+        downloadProgress: 100,
+        lastCompletedAtIso: nowIso,
+        lastError: '',
+        nextAutoDownloadAfterIso: '',
+        lastDownloadProgressAtIso: nowIso,
+      ),
+    );
+  }
+
+  static Future<AppUpdateState?> _requireInstallPermission({
+    required AppUpdateState state,
+    required PublishedAndroidApk apk,
+    required NotificationsLayerContext notificationsContext,
+    required String downloadFingerprint,
+  }) async {
+    final runtime =
+        await notificationsContext.platformBridgeService.inspectRuntime();
+    if (runtime.apkInstallPermissionGranted) {
+      return null;
+    }
+
+    await _cancelProgressNotification(notificationsContext);
+    if (apk.versionCode > 0) {
+      await NotificationsLayer.showProgressNotification(
+        notificationsContext,
+        title: 'Watch Guard update',
+        body:
+            'Android блокирует установку APK. Включи "Разрешить из этого источника" для Watch Guard и повтори установку.',
+        notificationId: _progressNotificationId,
+        progress: 0,
+        ongoing: false,
+      );
+    }
+
+    return _save(
+      state.copyWith(
+        status: 'needs_install_permission',
+        message:
+            'Android blocks APK installation from Watch Guard. Open "Allow APK installs", enable this source, then tap download/install again.',
+        lastError: 'APK install permission is disabled for this source.',
+        updateAvailable: true,
+        installTriggered: false,
+        latestVersionCode: apk.versionCode,
+        latestVersionName: apk.versionName,
+        latestFileName: apk.fileName,
+        latestDownloadUrl: apk.downloadUrl,
+        latestBuiltAtLabel: apk.builtAtLabel,
+        latestSha256: apk.sha256,
+        downloadProgress: 0,
+        downloadFingerprint: downloadFingerprint,
+        nextAutoDownloadAfterIso: '',
       ),
     );
   }
@@ -632,6 +952,20 @@ class AppUpdateService {
       notificationId: _progressNotificationId,
       progress: normalizedProgress,
       ongoing: normalizedProgress < 100,
+    );
+  }
+
+  static Future<void> _showSilentUpdateStatusNotification({
+    required NotificationsLayerContext notificationsContext,
+    required String body,
+  }) async {
+    await NotificationsLayer.showProgressNotification(
+      notificationsContext,
+      title: 'Watch Guard update',
+      body: body,
+      notificationId: _progressNotificationId,
+      progress: 0,
+      ongoing: false,
     );
   }
 
@@ -675,6 +1009,127 @@ class AppUpdateService {
     }
     final elapsed = DateTime.now().toUtc().difference(parsed.toUtc());
     return elapsed < Duration(seconds: intervalSeconds.clamp(30, 86400));
+  }
+
+  static bool _isRetryWaiting(String nextRetryIso) {
+    final parsed = DateTime.tryParse(nextRetryIso);
+    if (parsed == null) {
+      return false;
+    }
+    return DateTime.now().toUtc().isBefore(parsed.toUtc());
+  }
+
+  static bool _isDownloadStateStale(AppUpdateState state) {
+    if (state.status != 'downloading') {
+      return false;
+    }
+    final lastProgress = DateTime.tryParse(state.lastDownloadProgressAtIso) ??
+        DateTime.tryParse(state.lastStartedAtIso);
+    if (lastProgress == null) {
+      return true;
+    }
+    return DateTime.now().toUtc().difference(lastProgress.toUtc()) >
+        _downloadStallTimeout;
+  }
+
+  static bool _isManualRetryTooSoon(AppUpdateState state) {
+    final candidates = <DateTime>[];
+    final startedAt = DateTime.tryParse(state.lastStartedAtIso);
+    final completedAt = DateTime.tryParse(state.lastCompletedAtIso);
+    if (startedAt != null) {
+      candidates.add(startedAt.toUtc());
+    }
+    if (completedAt != null) {
+      candidates.add(completedAt.toUtc());
+    }
+    if (candidates.isEmpty) {
+      return false;
+    }
+    var latest = candidates.first;
+    for (final candidate in candidates.skip(1)) {
+      if (candidate.isAfter(latest)) {
+        latest = candidate;
+      }
+    }
+    return DateTime.now().toUtc().difference(latest) <
+        const Duration(seconds: 30);
+  }
+
+  static Duration _retryDelayForAttempt(int attemptCount) {
+    if (attemptCount <= 1) {
+      return _firstAutoDownloadRetryDelay;
+    }
+    return _nextAutoDownloadRetryDelay;
+  }
+
+  static String _nextRetryIso(int attemptCount) {
+    return DateTime.now()
+        .toUtc()
+        .add(_retryDelayForAttempt(attemptCount))
+        .toIso8601String();
+  }
+
+  static String _formatRetryTime(String nextRetryIso) {
+    final parsed = DateTime.tryParse(nextRetryIso);
+    if (parsed == null) {
+      return 'later';
+    }
+    final local = parsed.toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${two(local.hour)}:${two(local.minute)}';
+  }
+
+  static String _downloadFingerprint(PublishedAndroidApk apk) {
+    return <String>[
+      apk.versionCode.toString(),
+      apk.fileName.trim(),
+      apk.downloadUrl.trim(),
+      apk.sha256.trim().toLowerCase(),
+    ].join('|');
+  }
+
+  static bool _installPromptAlreadyOpenedForBuild(
+    AppUpdateState state,
+    PublishedAndroidApk apk,
+  ) {
+    if (!state.installTriggered || state.latestVersionCode != apk.versionCode) {
+      return false;
+    }
+
+    final previousFile = state.latestFileName.trim();
+    final nextFile = apk.fileName.trim();
+    if (previousFile.isNotEmpty &&
+        nextFile.isNotEmpty &&
+        previousFile != nextFile) {
+      return false;
+    }
+
+    final previousUrl = state.latestDownloadUrl.trim();
+    final nextUrl = apk.downloadUrl.trim();
+    if (previousUrl.isNotEmpty &&
+        nextUrl.isNotEmpty &&
+        previousUrl != nextUrl) {
+      return false;
+    }
+
+    final previousSha = state.latestSha256.trim().toLowerCase();
+    final nextSha = apk.sha256.trim().toLowerCase();
+    if (previousSha.isNotEmpty &&
+        nextSha.isNotEmpty &&
+        previousSha != nextSha) {
+      return false;
+    }
+
+    return true;
+  }
+
+  static bool _installerReturnGraceExpired(AppUpdateState state) {
+    final installerOpenedAt = DateTime.tryParse(state.lastCompletedAtIso);
+    if (installerOpenedAt == null) {
+      return false;
+    }
+    return DateTime.now().toUtc().difference(installerOpenedAt.toUtc()) >
+        const Duration(seconds: 12);
   }
 
   static String _safeApkFileName(String fileName, int versionCode) {

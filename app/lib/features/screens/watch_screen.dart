@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/design/app_tokens.dart';
 import '../../core/models/device_debug.dart';
 import '../../core/models/discovered_device.dart';
 import '../../core/models/forms.dart';
+import '../../core/models/watch_device_rules.dart';
+import '../../core/models/watch_diagnostics.dart';
 import '../../core/state/app_controller.dart';
 import '../base/base_screen.dart';
 import '../widgets/layer_ui.dart';
@@ -38,6 +42,7 @@ class WatchScreen extends BaseScreen {
     final deviceEvents = controller.recentTimelineEntries
         .where((item) => item.kind == RuntimeTimelineKind.device)
         .toList(growable: false);
+    final integrationSummary = controller.watchIntegrationSummary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,6 +91,26 @@ class WatchScreen extends BaseScreen {
                   layerActionButton(
                     label: 'Открыть Bluetooth',
                     onPressed: controller.openBluetoothSettings,
+                    tone: LayerButtonTone.outline,
+                    expand: false,
+                  ),
+                  layerActionButton(
+                    label: controller.isSyncingWard
+                        ? 'Проверка ${(controller.wardSyncProgress * 100).round()}%'
+                        : 'Автопроверка часов',
+                    onPressed: controller.isSyncingWard
+                        ? null
+                        : controller.runWatchIntegrationCheck,
+                    tone: LayerButtonTone.subtle,
+                    expand: false,
+                  ),
+                  layerActionButton(
+                    label: 'Найти и показать рядом',
+                    onPressed: () => _showAddDeviceSheet(
+                      context: context,
+                      controller: controller,
+                      autoStart: true,
+                    ),
                     tone: LayerButtonTone.outline,
                     expand: false,
                   ),
@@ -157,6 +182,61 @@ class WatchScreen extends BaseScreen {
                   ],
                 ),
               ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppTokens.space16),
+        _watchLayersSection(
+          context: context,
+          controller: controller,
+          active: active,
+        ),
+        const SizedBox(height: AppTokens.space16),
+        layerSection(
+          context: context,
+          title: integrationSummary.title,
+          subtitle: integrationSummary.subtitle,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Wrap(
+                spacing: AppTokens.space10,
+                runSpacing: AppTokens.space10,
+                children: <Widget>[
+                  _integrationStatusTag(
+                    integrationSummary.statusLabel,
+                    integrationSummary.status,
+                  ),
+                  layerTag(
+                    '${integrationSummary.passedCount}/${integrationSummary.checks.length} OK',
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTokens.space12),
+              layerGroup(
+                integrationSummary.checks
+                    .map(
+                      (check) => layerTile(
+                        title: check.title,
+                        subtitle: check.detail,
+                        trailingWidget: _integrationStatusTag(
+                          check.statusLabel,
+                          check.status,
+                        ),
+                      ),
+                    )
+                    .toList(growable: false),
+              ),
+              const SizedBox(height: AppTokens.space12),
+              layerActionButton(
+                label: controller.isSyncingWard
+                    ? 'Проверка ${(controller.wardSyncProgress * 100).round()}%'
+                    : 'Проверить всё',
+                onPressed: controller.isSyncingWard
+                    ? null
+                    : controller.runWatchIntegrationCheck,
+                expand: false,
+              ),
             ],
           ),
         ),
@@ -329,8 +409,10 @@ class WatchScreen extends BaseScreen {
   Future<void> _showAddDeviceSheet({
     required BuildContext context,
     required AppController controller,
+    bool autoStart = false,
   }) async {
     var isScanning = false;
+    var autoScanStarted = false;
     DeviceScanResult? scanResult;
 
     await showModalBottomSheet<void>(
@@ -351,6 +433,18 @@ class WatchScreen extends BaseScreen {
                   scanResult = result;
                 });
               }
+            }
+
+            if (autoStart &&
+                !autoScanStarted &&
+                !isScanning &&
+                scanResult == null) {
+              autoScanStarted = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (context.mounted) {
+                  unawaited(runScan());
+                }
+              });
             }
 
             final devices = scanResult?.devices ?? const <DiscoveredDevice>[];
@@ -480,6 +574,127 @@ class WatchScreen extends BaseScreen {
       },
     );
   }
+
+  Widget _watchLayersSection({
+    required BuildContext context,
+    required AppController controller,
+    required DeviceBinding? active,
+  }) {
+    final adapters = controller.adapters;
+    final activeAdapterId = active?.adapterId;
+    final selectedAdapterId = controller.selectedAdapterId;
+
+    return layerSection(
+      context: context,
+      title: 'Слои подключения',
+      subtitle:
+          'Все watch-слои видны здесь. Для активных часов можно переключить слой, затем запустить sync или общую автопроверку.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          layerGroup(
+            adapters.map((adapter) {
+              final isActiveLayer = activeAdapterId == adapter.id;
+              final isSelectedLayer = selectedAdapterId == adapter.id;
+              final canUseForActive = active != null && !active.isTestDevice;
+              return layerTile(
+                title: adapter.label,
+                subtitle: '${adapter.id}\n${adapter.description}',
+                trailingWidget: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Wrap(
+                      spacing: AppTokens.space8,
+                      runSpacing: AppTokens.space8,
+                      alignment: WrapAlignment.end,
+                      children: <Widget>[
+                        if (isActiveLayer)
+                          layerTag(
+                            'active',
+                            background: const Color(0x1446725F),
+                            foreground: AppTokens.success,
+                          )
+                        else if (isSelectedLayer)
+                          layerTag('selected'),
+                        layerTag(
+                          adapter.productionReady ? 'ready' : 'pending',
+                          background: adapter.productionReady
+                              ? const Color(0x1446725F)
+                              : const Color(0x148A6A53),
+                          foreground: adapter.productionReady
+                              ? AppTokens.success
+                              : AppTokens.control,
+                        ),
+                        if (adapter.debugOnly)
+                          layerTag(
+                            'debug',
+                            background: const Color(0x14A55346),
+                            foreground: AppTokens.critical,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AppTokens.space8),
+                    layerActionButton(
+                      label: canUseForActive ? 'Включить' : 'Выбрать',
+                      onPressed: () => canUseForActive
+                          ? controller.switchActiveDeviceAdapter(adapter.id)
+                          : controller.selectAdapter(adapter.id),
+                      tone: isActiveLayer
+                          ? LayerButtonTone.subtle
+                          : LayerButtonTone.outline,
+                      expand: false,
+                    ),
+                  ],
+                ),
+                onTap: () => canUseForActive
+                    ? controller.switchActiveDeviceAdapter(adapter.id)
+                    : controller.selectAdapter(adapter.id),
+              );
+            }).toList(growable: false),
+          ),
+          const SizedBox(height: AppTokens.space12),
+          Wrap(
+            spacing: AppTokens.space10,
+            runSpacing: AppTokens.space10,
+            children: <Widget>[
+              layerActionButton(
+                label: controller.isSyncingWard
+                    ? 'Проверка ${(controller.wardSyncProgress * 100).round()}%'
+                    : 'Проверить всё',
+                onPressed: controller.isSyncingWard
+                    ? null
+                    : controller.runWatchIntegrationCheck,
+                expand: false,
+              ),
+              layerActionButton(
+                label: active == null
+                    ? 'Health sync'
+                    : WatchDeviceRules.syncButtonLabelForAdapter(
+                        active.adapterId,
+                      ),
+                onPressed: controller.isSyncingWard
+                    ? null
+                    : controller.refreshSelectedWard,
+                tone: LayerButtonTone.subtle,
+                expand: false,
+              ),
+              layerActionButton(
+                label: 'Список рядом',
+                onPressed: () => _showAddDeviceSheet(
+                  context: context,
+                  controller: controller,
+                  autoStart: true,
+                ),
+                tone: LayerButtonTone.outline,
+                expand: false,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _WatchExpansionTile extends StatelessWidget {
@@ -577,5 +792,34 @@ String _scanSheetMessage(DeviceScanResult? result) {
     DeviceScanStatus.unsupported =>
       'На этой платформе BLE-скан пока не доступен.',
     DeviceScanStatus.error => 'Сканирование завершилось ошибкой.',
+  };
+}
+
+Widget _integrationStatusTag(
+  String label,
+  WatchIntegrationCheckStatus status,
+) {
+  return layerTag(
+    label,
+    background: _integrationStatusBackground(status),
+    foreground: _integrationStatusForeground(status),
+  );
+}
+
+Color _integrationStatusBackground(WatchIntegrationCheckStatus status) {
+  return switch (status) {
+    WatchIntegrationCheckStatus.passed => const Color(0x1446725F),
+    WatchIntegrationCheckStatus.warning => const Color(0x148A6A53),
+    WatchIntegrationCheckStatus.failed => const Color(0x14A55346),
+    WatchIntegrationCheckStatus.pending => const Color(0x14516B7B),
+  };
+}
+
+Color _integrationStatusForeground(WatchIntegrationCheckStatus status) {
+  return switch (status) {
+    WatchIntegrationCheckStatus.passed => AppTokens.success,
+    WatchIntegrationCheckStatus.warning => AppTokens.control,
+    WatchIntegrationCheckStatus.failed => AppTokens.critical,
+    WatchIntegrationCheckStatus.pending => AppTokens.device,
   };
 }

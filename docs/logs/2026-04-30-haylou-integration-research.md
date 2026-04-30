@@ -257,6 +257,13 @@ Implemented in app code:
 - Haylou SDK samples persist under `sourceAdapterId=haylou_fitcloud_sdk`.
 - Generic BLE fallback is still available as `android_ble_metrics`.
 - Health Connect fallback is still available as `android_health_layer` when SDK/generic BLE yield no rows.
+- `WatchScreen` now has a `Слои подключения` block listing all connector adapters.
+- The screen can switch the active watch between `health_layer`, `haylou_fitcloud_sdk`, `vendor_sdk`, `zepp_app_sdk`, and `internal_app`.
+- The screen has `Haylou SDK sync` / adapter-specific sync labels for the active device.
+- Added `autoCheckWatchLayers`: for saved real devices it activates each device, probes runtime state, pairs if needed, opens BLE session when useful, then runs the correct sync path.
+- `runWatchIntegrationCheck` now uses `autoCheckWatchLayers` first, so the visible "check all" action performs real scan/connect/sync before updating diagnostics and upload state.
+- Auto-check calls the selected sync path with an internal sync-guard bypass; otherwise the auto-check progress state would block its own `refreshSelectedWard` call.
+- If no saved devices exist, auto-check runs a scan and auto-adds only recognizable watch candidates; unknown BLE devices remain manual choices in the scan sheet.
 
 SDK calls wired:
 
@@ -275,6 +282,8 @@ Verification:
 - `./gradlew :app:assembleRelease` from `app/android` -> build successful.
 - Release APK installed successfully on Redmi Note 8T `147734e1` over existing app without uninstalling local data.
 - App launches on Redmi Note 8T after update; package versionCode is `25` and process starts without a fresh `AndroidRuntime` crash in the latest logcat slice.
+- After adding WatchScreen auto-check UI and guard fix: `/Users/trbrmrdr/Library/Flutter/bin/flutter analyze` -> no issues; `./gradlew :app:compileDebugKotlin` -> build successful; `/Users/trbrmrdr/Library/Flutter/bin/flutter test` -> all tests passed.
+- Full APK check after the WatchScreen changes: `./gradlew :app:assembleDebug :app:assembleRelease` -> build successful.
 - Remaining build output includes existing warnings for deprecated Android BLE APIs and AGP compileSdk 35 support warning; no Haylou/FitCloud compile errors.
 
 Next runtime check:
@@ -283,3 +292,20 @@ Next runtime check:
 - Pair/select `HAYLOU RT / LS05s`.
 - Run foreground sync and inspect logs for `Haylou FitCloud SDK result`.
 - If SDK returns auth/connect failure, test `bindOrLogin=true` flow or a stored user/device binding before history sync.
+
+## Watch Diagnostics Refactor
+
+Context saved after architecture cleanup:
+
+- `app_controller.dart` had grown because watch integration diagnostics were added there as controller logic.
+- The diagnostic DTOs/status enum and pure rules now live in `app/lib/core/models/watch_diagnostics.dart`.
+- `AppController.watchIntegrationSummary` is now a thin bridge that builds `WatchDiagnosticsContext` and delegates to `WatchDiagnostics.build(...)`.
+- Source matching for `haylou_fitcloud_sdk`, `zepp_app_sdk`, Health Connect, and generic BLE now belongs to the watch diagnostics model instead of the global controller.
+- Added `app/test/watch_diagnostics_test.dart` to lock source matching and latest timestamp selection in the watch-domain model.
+- Verification after refactor: `/Users/trbrmrdr/Library/Flutter/bin/flutter analyze` -> no issues; `/Users/trbrmrdr/Library/Flutter/bin/flutter test` -> all tests passed.
+- Added `app/lib/core/models/watch_device_rules.dart` for shared watch-domain rules: adapter layer labels, sync button labels, fallback freshness text, Haylou/FitCloud identity, Xiaomi companion identity, and scanned-device auto-add heuristics.
+- `WatchLayer`, `BackgroundRuntime`, `AppControllerRuntime`, and `WatchScreen` now use `WatchDeviceRules` instead of duplicating those rules locally.
+- Split `autoCheckWatchLayers` implementation out of `watch_layer.dart` into `app/lib/core/layers/watch_layer_auto_check.dart` as `_WatchAutoCheckFlow`.
+- `watch_layer.dart` remains the facade/runtime owner, while the auto-check orchestration is now isolated for the next flow-by-flow split.
+- Verification after shared rules and auto-check split: `/Users/trbrmrdr/Library/Flutter/bin/flutter analyze` -> no issues; `/Users/trbrmrdr/Library/Flutter/bin/flutter test` -> all tests passed.
+- Next cleanup target: split the oversized `WatchLayer` into discovery, pairing, sync, Haylou, Zepp, persistence, and auto-check flow files.

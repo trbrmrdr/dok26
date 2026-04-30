@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   BooleanField,
   BooleanInput,
+  BulkDeleteButton,
   Create,
   CreateButton,
   DatagridConfigurable,
@@ -49,6 +50,7 @@ const NUMBER_TYPES = new Set([
 ]);
 const DATE_TYPES = new Set(["date"]);
 const TIMESTAMP_TYPES = new Set(["timestamp without time zone", "timestamp with time zone"]);
+const READ_ONLY_RESOURCES = new Set(["device_map_latest", "device_diagnostics_latest"]);
 const COMMON_ALWAYS_ON_FILTERS = new Set([
   "device_id",
   "owner_user_id",
@@ -272,6 +274,22 @@ const getDefaultHiddenColumns = (columns: ColumnMetadata[]): string[] => {
     .map((column) => column.name);
 };
 
+const isWritableResource = (resource?: string): boolean => {
+  return Boolean(resource && !READ_ONLY_RESOURCES.has(resource));
+};
+
+const BulkActions = () => {
+  return (
+    <BulkDeleteButton
+      mutationMode="pessimistic"
+      label="Delete selected"
+      confirmTitle="Delete selected rows"
+      confirmContent="Selected rows will be permanently deleted from the database."
+      confirmColor="warning"
+    />
+  );
+};
+
 const ListActions = ({ preferenceKey }: { preferenceKey: string }) => {
   const { hasCreate } = useResourceDefinition();
 
@@ -356,6 +374,7 @@ export const AutoList = () => {
   const { columns, isLoading, error } = useResourceColumns();
   const rowClick = resource === "devices" || resource?.endsWith("_latest") ? "show" : "edit";
   const preferenceKey = getColumnPreferenceKey(resource);
+  const canDeleteRows = isWritableResource(resource);
 
   if (isLoading) {
     return <Loading />;
@@ -373,7 +392,7 @@ export const AutoList = () => {
       sort={{ field: getDefaultSort(columns), order: "DESC" }}
     >
       <DatagridConfigurable
-        bulkActionButtons={false}
+        bulkActionButtons={canDeleteRows ? <BulkActions /> : false}
         omit={getDefaultHiddenColumns(columns)}
         preferenceKey={preferenceKey}
         rowClick={rowClick}

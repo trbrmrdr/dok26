@@ -137,7 +137,12 @@ Research-результаты обязательно дописывать в:
 - `WatchLayer` запускает Haylou SDK flow для `haylou_fitcloud_sdk` и Haylou/FitCloud/Liesheng/GloryFit/LS05 identity;
 - persist Haylou SDK идёт через `sourceAdapterId = haylou_fitcloud_sdk`;
 - generic BLE и Health Connect запускаются только как fallback, если SDK не дал новых строк;
-- `flutter analyze`, `./gradlew :app:compileDebugKotlin`, `./gradlew :app:assembleDebug` и `./gradlew :app:assembleRelease` проходят;
+- экран `WatchScreen` показывает все watch-слои, умеет переключать слой активных часов и запускать `Haylou SDK sync`;
+- добавлена автопроверка watch-слоёв: saved devices -> runtime probe -> pairing при необходимости -> BLE session при необходимости -> правильный sync layer;
+- кнопка общей проверки часов запускает автопроверку слоёв, затем обновляет upload/локальную диагностику;
+- внутри автопроверки `refreshSelectedWard` вызывается с внутренним bypass sync-guard, иначе автоцикл сам блокирует свой sync;
+- если saved devices нет, автопроверка запускает scan и auto-add только для узнаваемых watch-кандидатов, остальные BLE-устройства выбираются вручную через scan sheet;
+- `flutter analyze`, `flutter test`, `./gradlew :app:compileDebugKotlin`, `./gradlew :app:assembleDebug` и `./gradlew :app:assembleRelease` проходят;
 - release APK установлен на Redmi Note 8T `147734e1` поверх старой версии без удаления данных;
 - приложение запускается после обновления, свежего `AndroidRuntime` crash в последнем logcat slice не найдено.
 

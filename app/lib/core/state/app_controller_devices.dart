@@ -14,6 +14,9 @@ class AppControllerDevices {
   Future<void> refreshActiveDeviceRuntimeState() =>
       WatchLayer.refreshActiveDeviceRuntimeState(controller._watchLayerContext);
 
+  Future<void> autoCheckWatchLayers() =>
+      WatchLayer.autoCheckWatchLayers(controller._watchLayerContext);
+
   Future<void> pairActiveDevice() =>
       WatchLayer.pairActiveDevice(controller._watchLayerContext);
 

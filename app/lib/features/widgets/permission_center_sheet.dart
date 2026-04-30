@@ -490,7 +490,8 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
       return !permission.granted;
     }
     if (permissionId == 'android.apk_install') {
-      return !permission.granted;
+      return widget.controller.settings.appUpdateAutoInstall &&
+          !permission.granted;
     }
     return permission.isBlocking;
   }

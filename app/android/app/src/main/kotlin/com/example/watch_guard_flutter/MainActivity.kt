@@ -32,11 +32,13 @@ import android.util.Log
 import androidx.health.connect.client.PermissionController
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.util.LinkedHashMap
 import java.util.Locale
 import java.text.SimpleDateFormat
@@ -348,6 +350,11 @@ class MainActivity : FlutterActivity() {
                     )
                 }
                 result.success(true)
+            }
+
+            "openDownloadedApkInstaller" -> {
+                val fileName = call.argument<String>("fileName")?.trim().orEmpty()
+                result.success(openDownloadedApkInstaller(fileName))
             }
 
             "openLocationSettings" -> {
@@ -2280,6 +2287,56 @@ class MainActivity : FlutterActivity() {
     private fun canRequestPackageInstalls(): Boolean {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
             packageManager.canRequestPackageInstalls()
+    }
+
+    private fun openDownloadedApkInstaller(fileName: String): Boolean {
+        val safeFileName = fileName.trim()
+        if (safeFileName.isEmpty() ||
+            safeFileName.contains("/") ||
+            safeFileName.contains("\\") ||
+            safeFileName == "." ||
+            safeFileName == ".."
+        ) {
+            Log.w(PERMISSION_LOG_TAG, "APK installer reopen rejected invalid file name: $fileName")
+            return false
+        }
+
+        val downloadedFile = File(filesDir, "ota_update/$safeFileName")
+        if (!downloadedFile.exists() || !downloadedFile.isFile) {
+            Log.w(PERMISSION_LOG_TAG, "APK installer reopen file missing: ${downloadedFile.absolutePath}")
+            return false
+        }
+
+        return runCatching {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                val apkUri = FileProvider.getUriForFile(
+                    this,
+                    "$packageName.ota_update_provider",
+                    downloadedFile,
+                )
+                Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                    data = apkUri
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                android.net.Uri.fromFile(downloadedFile).let { apkUri ->
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(
+                            apkUri,
+                            "application/vnd.android.package-archive",
+                        )
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+            }
+            startActivity(intent)
+            true
+        }.getOrElse { error ->
+            Log.e(PERMISSION_LOG_TAG, "Failed to reopen APK installer.", error)
+            false
+        }
     }
 
     private fun missingActivityRecognitionPermissions(): List<String> {

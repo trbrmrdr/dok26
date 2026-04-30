@@ -17,6 +17,8 @@ import '../models/local_records.dart';
 import '../models/platform_bridge_models.dart';
 import '../models/server_sync_state.dart';
 import '../models/ward.dart';
+import '../models/watch_device_rules.dart';
+import '../models/watch_diagnostics.dart';
 import '../layers/boot_layer.dart';
 import '../layers/gps_layer.dart';
 import '../layers/notifications_layer.dart';
@@ -45,27 +47,6 @@ void _bootLog(String message) {
   developer.log(message, name: 'WatchGuardBoot');
   // ignore: avoid_print
   print('WG_BOOT $message');
-}
-
-String _latestIso(List<String> values) {
-  String latestRaw = '';
-  DateTime? latestDate;
-  for (final value in values) {
-    final trimmed = value.trim();
-    if (trimmed.isEmpty) {
-      continue;
-    }
-    final parsed = DateTime.tryParse(trimmed)?.toUtc();
-    if (parsed == null) {
-      latestRaw = latestRaw.isEmpty ? trimmed : latestRaw;
-      continue;
-    }
-    if (latestDate == null || parsed.isAfter(latestDate)) {
-      latestDate = parsed;
-      latestRaw = trimmed;
-    }
-  }
-  return latestRaw;
 }
 
 class AppController extends ChangeNotifier {
@@ -241,6 +222,18 @@ class AppController extends ChangeNotifier {
   AppUpdateState get appUpdateState => _appUpdateState;
   String get appVersionLabel => _appVersionLabel;
   String get appVersionBadgeLabel {
+    if (_appUpdateState.status == 'downloading') {
+      return '$_appVersionLabel -> ${_appUpdateState.downloadProgress}%';
+    }
+    if (_appUpdateState.needsInstallPermission) {
+      return '$_appVersionLabel -> APK permission';
+    }
+    if (_appUpdateState.installNotCompleted) {
+      return '$_appVersionLabel -> install failed';
+    }
+    if (_appUpdateState.awaitingInstallConfirmation) {
+      return '$_appVersionLabel -> installer';
+    }
     if (_appUpdateState.updateAvailable &&
         _appUpdateState.latestVersionCode > 0) {
       return '$_appVersionLabel -> ${_appUpdateState.latestVersionLabel}';
@@ -258,7 +251,7 @@ class AppController extends ChangeNotifier {
         : 'Сервер недоступен · $checkedAt';
   }
 
-  String get lastSuccessfulServerSyncIso => _latestIso(<String>[
+  String get lastSuccessfulServerSyncIso => WatchDiagnostics.latestIso(<String>[
         _serverSyncState.lastSuccessfulUploadAtIso,
         _serverSyncState.lastUploadAtIso,
         _serverSyncState.lastPolicyFetchAtIso,
@@ -468,6 +461,75 @@ class AppController extends ChangeNotifier {
       return 'подключено, ждём sync';
     }
     return 'не подключено';
+  }
+
+  WatchIntegrationSummary get watchIntegrationSummary =>
+      WatchDiagnostics.build(_watchDiagnosticsContext);
+
+  List<WatchIntegrationCheck> get watchIntegrationChecks =>
+      watchIntegrationSummary.checks;
+
+  WatchDiagnosticsContext get _watchDiagnosticsContext =>
+      WatchDiagnosticsContext(
+        activeDevice: activeDevice,
+        selectedAdapterId: selectedAdapterId,
+        permissionAttentionItems: permissionAttentionItems,
+        healthConnectPermissionsGranted: healthConnectPermissionsGranted,
+        missingHealthConnectPermissions: missingHealthConnectPermissions,
+        hasHealthConnectAvailable: hasHealthConnectAvailable,
+        hasHealthConnectPacket: hasHealthConnectPacket,
+        healthConnectStatusMessage: healthConnectStatusMessage,
+        healthConnectStatusLabel: healthConnectStatusLabel,
+        currentWardStorageId: currentWardStorageId,
+        recentDeviceStateRecords: _recentDeviceStateRecords,
+        recentVitalRecords: _recentVitalRecords,
+        recentMetricRecords: _recentMetricRecords,
+        localDatabaseSummary: localDatabaseSummary,
+        serverSyncState: _serverSyncState,
+        uploadEnabled: settings.uploadEnabled,
+        latestSyncSeconds: settings.latestSyncSeconds,
+        localQueueStatusLabel: localQueueStatusLabel,
+        serverUnavailableLabel: serverUnavailableLabel,
+        lastSuccessfulServerSyncIso: lastSuccessfulServerSyncIso,
+        formatTimestampLabel: formatTimestampLabel,
+      );
+
+  Future<void> runWatchIntegrationCheck() async {
+    if (_isSyncingWard) {
+      return;
+    }
+    setFlash(
+      const FlashMessage(
+        tone: FlashTone.info,
+        text: 'Запускаю автопроверку часов: scan, подключение, sync и upload.',
+      ),
+    );
+    await refreshSystemPermissionState(
+      notify: false,
+      resolveHealthConnectPermissions: true,
+    );
+    await autoCheckWatchLayers();
+    if (activeDevice == null &&
+        currentPlatform == DebugPlatform.android &&
+        hasHealthConnectAvailable) {
+      await refreshSelectedWard();
+    }
+    await refreshServerSyncNow();
+    await _refreshLocalDatabaseState();
+
+    final summary = watchIntegrationSummary;
+    final tone = summary.failedCount > 0
+        ? FlashTone.danger
+        : summary.warningCount > 0 || summary.pendingCount > 0
+            ? FlashTone.info
+            : FlashTone.success;
+    setFlash(
+      FlashMessage(
+        tone: tone,
+        text:
+            'Проверка завершена: ${summary.statusLabel}. Ошибки ${summary.failedCount}, ожидание ${summary.pendingCount}, предупреждения ${summary.warningCount}.',
+      ),
+    );
   }
 
   String get staleDataTitle {
@@ -884,7 +946,7 @@ class AppController extends ChangeNotifier {
       return !permission.granted;
     }
     if (permissionId == 'android.apk_install') {
-      return !permission.granted;
+      return settings.appUpdateAutoInstall && !permission.granted;
     }
     return permission.isBlocking;
   }
@@ -1010,6 +1072,9 @@ class AppController extends ChangeNotifier {
 
   Future<void> refreshActiveDeviceRuntimeState() =>
       AppControllerDevices(this).refreshActiveDeviceRuntimeState();
+
+  Future<void> autoCheckWatchLayers() =>
+      AppControllerDevices(this).autoCheckWatchLayers();
 
   Future<void> pairActiveDevice() =>
       AppControllerDevices(this).pairActiveDevice();

@@ -1,5 +1,5 @@
 import db from "../database/connection";
-import { ApiError } from "../middleware/error-handler";
+import { ApiError, safeDbTransaction } from "../middleware/error-handler";
 import { deriveStableDeviceKey, hashText, keyPrefix } from "../utils/ids";
 import {
   devicePolicyFromMeta,
@@ -32,6 +32,19 @@ export type DeviceRow = {
   label: string | null;
 };
 
+export type AdminDeviceDataScope = "single" | "linked" | "owner";
+
+export type AdminDeviceScopeResult = {
+  scope: AdminDeviceDataScope;
+  baseDevice: JsonObject;
+  devices: JsonObject[];
+  deviceIds: string[];
+};
+
+type QueryRunner = {
+  query: <T = any>(sql: string, params?: unknown[]) => Promise<T[]>;
+};
+
 const requireStableDeviceKey = (payload: JsonObject): string => {
   const key = deriveStableDeviceKey(payload);
   if (!key) {
@@ -52,6 +65,136 @@ const optionalPlatform = (payload: JsonObject): string | null => {
     return null;
   }
   return clampPlatform(payload.platform);
+};
+
+const normalizeAdminDeviceDataScope = (value: unknown): AdminDeviceDataScope => {
+  const normalized = cleanText(value)?.toLowerCase();
+  if (normalized === "owner" || normalized === "linked" || normalized === "single") {
+    return normalized;
+  }
+  return "single";
+};
+
+const lowerText = (value: unknown): string => cleanText(value)?.toLowerCase() ?? "";
+
+const resolveCanonicalDevice = async (
+  query: QueryRunner,
+  deviceIdOrStableKey: string
+): Promise<JsonObject | null> => {
+  const rows = await query.query<JsonObject>(
+    `SELECT *
+     FROM devices
+     WHERE id = $1 OR stable_device_key = $1
+     LIMIT 1`,
+    [deviceIdOrStableKey]
+  );
+  const device = rows[0];
+  if (!device) {
+    return null;
+  }
+
+  const appInstallId = cleanText(device.app_install_id);
+  if (!appInstallId) {
+    return device;
+  }
+
+  const canonicalRows = await query.query<JsonObject>(
+    `SELECT *
+     FROM devices
+     WHERE app_install_id = $1
+     ORDER BY created_at ASC
+     LIMIT 1`,
+    [appInstallId]
+  );
+  return canonicalRows[0] ?? device;
+};
+
+export const resolveAdminDeviceScope = async (
+  deviceId: string,
+  scopeValue: unknown
+): Promise<AdminDeviceScopeResult> => {
+  const scope = normalizeAdminDeviceDataScope(scopeValue);
+  const baseRows = await db.query<JsonObject>(
+    `SELECT *
+     FROM devices
+     WHERE id = $1 OR stable_device_key = $1
+     LIMIT 1`,
+    [deviceId]
+  );
+  const baseDevice = baseRows[0];
+  if (!baseDevice) {
+    throw new ApiError("Device not found", 404);
+  }
+
+  if (scope === "single") {
+    return {
+      scope,
+      baseDevice,
+      devices: [baseDevice],
+      deviceIds: [String(baseDevice.id)]
+    };
+  }
+
+  if (scope === "owner") {
+    const rows = await db.query<JsonObject>(
+      `SELECT *
+       FROM devices
+       WHERE owner_user_id = $1
+       ORDER BY COALESCE(last_seen_at, updated_at, created_at) DESC`,
+      [baseDevice.owner_user_id]
+    );
+    return {
+      scope,
+      baseDevice,
+      devices: rows,
+      deviceIds: rows.map((row) => String(row.id))
+    };
+  }
+
+  const platform = cleanText(baseDevice.platform);
+  const vendor = lowerText(baseDevice.vendor);
+  const model = lowerText(baseDevice.model);
+  const deviceKind = cleanText(baseDevice.device_kind) ?? "phone";
+  if (!platform || !vendor || !model) {
+    return {
+      scope,
+      baseDevice,
+      devices: [baseDevice],
+      deviceIds: [String(baseDevice.id)]
+    };
+  }
+
+  const ownerRows = await db.query<JsonObject>(
+    `SELECT *
+     FROM devices
+     WHERE owner_user_id = $1
+       AND platform = $2
+       AND LOWER(COALESCE(vendor, '')) = $3
+       AND LOWER(COALESCE(model, '')) = $4
+       AND device_kind = $5
+     ORDER BY COALESCE(last_seen_at, updated_at, created_at) DESC`,
+    [baseDevice.owner_user_id, platform, vendor, model, deviceKind]
+  );
+  const rows = ownerRows.length > 1
+    ? ownerRows
+    : await db.query<JsonObject>(
+        `SELECT *
+         FROM devices
+         WHERE platform = $1
+           AND LOWER(COALESCE(vendor, '')) = $2
+           AND LOWER(COALESCE(model, '')) = $3
+           AND device_kind = $4
+         ORDER BY COALESCE(last_seen_at, updated_at, created_at) DESC
+         LIMIT 50`,
+        [platform, vendor, model, deviceKind]
+      );
+
+  return {
+    scope,
+    baseDevice,
+    devices: rows.length ? rows : [baseDevice],
+    deviceIds: (rows.length ? rows : [baseDevice]).map((row) => String(row.id))
+  };
 };
 
 export const upsertUser = async (payload: JsonObject, fallbackStableDeviceKey: string): Promise<UserRow> => {
@@ -92,39 +235,20 @@ export const upsertUser = async (payload: JsonObject, fallbackStableDeviceKey: s
 
 export const upsertDevice = async (ownerUserId: string, payload: JsonObject): Promise<DeviceRow> => {
   const stableDeviceKey = requireStableDeviceKey(payload);
+  const appInstallId = cleanText(payload.appInstallId ?? payload.app_install_id);
+  const clientDeviceId = cleanText(payload.clientDeviceId ?? payload.client_device_id);
 
-  const rows = await db.query<DeviceRow>(
-    `INSERT INTO devices (
-       owner_user_id, device_kind, platform, stable_device_key, client_device_id, app_install_id,
-       label, vendor, model, os_version, app_version, package_name,
-       capabilities, permission_state, meta, last_seen_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb, CURRENT_TIMESTAMP)
-     ON CONFLICT (stable_device_key)
-     DO UPDATE SET
-       owner_user_id = EXCLUDED.owner_user_id,
-       device_kind = EXCLUDED.device_kind,
-       platform = EXCLUDED.platform,
-       client_device_id = COALESCE(EXCLUDED.client_device_id, devices.client_device_id),
-       app_install_id = COALESCE(EXCLUDED.app_install_id, devices.app_install_id),
-       label = COALESCE(EXCLUDED.label, devices.label),
-       vendor = COALESCE(EXCLUDED.vendor, devices.vendor),
-       model = COALESCE(EXCLUDED.model, devices.model),
-       os_version = COALESCE(EXCLUDED.os_version, devices.os_version),
-       app_version = COALESCE(EXCLUDED.app_version, devices.app_version),
-       package_name = COALESCE(EXCLUDED.package_name, devices.package_name),
-       capabilities = devices.capabilities || EXCLUDED.capabilities,
-       permission_state = devices.permission_state || EXCLUDED.permission_state,
-       meta = devices.meta || EXCLUDED.meta,
-       last_seen_at = CURRENT_TIMESTAMP,
-       updated_at = CURRENT_TIMESTAMP
-     RETURNING id, owner_user_id, stable_device_key, label`,
-    [
+  return safeDbTransaction(async (tx) => {
+    const lockKey = appInstallId || stableDeviceKey;
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [`device:${lockKey}`]);
+
+    const values = [
       ownerUserId,
       clampDeviceKind(payload.deviceKind ?? payload.device_kind ?? payload.kind),
       clampPlatform(payload.platform),
       stableDeviceKey,
-      cleanText(payload.clientDeviceId ?? payload.client_device_id),
-      cleanText(payload.appInstallId ?? payload.app_install_id),
+      clientDeviceId,
+      appInstallId,
       cleanText(payload.label),
       cleanText(payload.vendor),
       cleanText(payload.model),
@@ -134,9 +258,72 @@ export const upsertDevice = async (ownerUserId: string, payload: JsonObject): Pr
       jsonbParam(asObject(payload.capabilities)),
       jsonbParam(asObject(payload.permissionState ?? payload.permission_state)),
       jsonbParam(asObject(payload.meta))
-    ]
-  );
-  return rows[0];
+    ];
+
+    if (appInstallId) {
+      const existingRows = await tx.query<DeviceRow>(
+        `UPDATE devices
+         SET owner_user_id = $1,
+             device_kind = $2,
+             platform = $3,
+             client_device_id = COALESCE($5, client_device_id),
+             app_install_id = COALESCE($6, app_install_id),
+             label = COALESCE($7, label),
+             vendor = COALESCE($8, vendor),
+             model = COALESCE($9, model),
+             os_version = COALESCE($10, os_version),
+             app_version = COALESCE($11, app_version),
+             package_name = COALESCE($12, package_name),
+             capabilities = capabilities || $13::jsonb,
+             permission_state = permission_state || $14::jsonb,
+             meta = meta || $15::jsonb,
+             last_seen_at = CURRENT_TIMESTAMP,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = (
+           SELECT id
+           FROM devices
+           WHERE app_install_id = $6
+              OR stable_device_key = $4
+           ORDER BY created_at ASC
+           LIMIT 1
+         )
+         RETURNING id, owner_user_id, stable_device_key, label`,
+        values
+      );
+      if (existingRows[0]) {
+        return existingRows[0];
+      }
+    }
+
+    const rows = await tx.query<DeviceRow>(
+      `INSERT INTO devices (
+         owner_user_id, device_kind, platform, stable_device_key, client_device_id, app_install_id,
+         label, vendor, model, os_version, app_version, package_name,
+         capabilities, permission_state, meta, last_seen_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb, CURRENT_TIMESTAMP)
+       ON CONFLICT (stable_device_key)
+       DO UPDATE SET
+         owner_user_id = EXCLUDED.owner_user_id,
+         device_kind = EXCLUDED.device_kind,
+         platform = EXCLUDED.platform,
+         client_device_id = COALESCE(EXCLUDED.client_device_id, devices.client_device_id),
+         app_install_id = COALESCE(EXCLUDED.app_install_id, devices.app_install_id),
+         label = COALESCE(EXCLUDED.label, devices.label),
+         vendor = COALESCE(EXCLUDED.vendor, devices.vendor),
+         model = COALESCE(EXCLUDED.model, devices.model),
+         os_version = COALESCE(EXCLUDED.os_version, devices.os_version),
+         app_version = COALESCE(EXCLUDED.app_version, devices.app_version),
+         package_name = COALESCE(EXCLUDED.package_name, devices.package_name),
+         capabilities = devices.capabilities || EXCLUDED.capabilities,
+         permission_state = devices.permission_state || EXCLUDED.permission_state,
+         meta = devices.meta || EXCLUDED.meta,
+         last_seen_at = CURRENT_TIMESTAMP,
+         updated_at = CURRENT_TIMESTAMP
+       RETURNING id, owner_user_id, stable_device_key, label`,
+      values
+    );
+    return rows[0];
+  }, "upsert device");
 };
 
 export const storeDeviceKey = async (deviceId: string, rawKey: unknown): Promise<string | null> => {
@@ -178,18 +365,20 @@ export const registerDevice = async (payload: JsonObject): Promise<{
 export const resolveDevice = async (payload: JsonObject): Promise<DeviceRow> => {
   const deviceId = cleanText(payload.deviceId ?? payload.device_id);
   const stableDeviceKey = deriveStableDeviceKey(payload);
-  const rows = await db.query<DeviceRow>(
-    `SELECT id, owner_user_id, stable_device_key, label
-     FROM devices
-     WHERE ($1::text IS NOT NULL AND id = $1)
-        OR ($2::text IS NOT NULL AND stable_device_key = $2)
-     LIMIT 1`,
-    [deviceId, stableDeviceKey]
-  );
-  if (!rows[0]) {
+  const device = deviceId
+    ? await resolveCanonicalDevice(db, deviceId)
+    : stableDeviceKey
+      ? await resolveCanonicalDevice(db, stableDeviceKey)
+      : null;
+  if (!device) {
     throw new ApiError("Device is not registered", 404);
   }
-  return rows[0];
+  return {
+    id: String(device.id),
+    owner_user_id: String(device.owner_user_id),
+    stable_device_key: String(device.stable_device_key),
+    label: cleanText(device.label)
+  };
 };
 
 export const verifyDeviceKeyIfConfigured = async (deviceId: string, rawKey: unknown): Promise<void> => {
@@ -219,13 +408,18 @@ export const verifyDeviceKeyIfConfigured = async (deviceId: string, rawKey: unkn
 };
 
 export const getDeviceBootstrap = async (deviceId: string): Promise<JsonObject> => {
+  const canonical = await resolveCanonicalDevice(db, deviceId);
+  if (!canonical) {
+    throw new ApiError("Device not found", 404);
+  }
+
   const devices = await db.query(
     `SELECT d.*, u.external_user_key, u.display_name
      FROM devices d
      JOIN users u ON u.id = d.owner_user_id
-     WHERE d.id = $1 OR d.stable_device_key = $1
+     WHERE d.id = $1
      LIMIT 1`,
-    [deviceId]
+    [canonical.id]
   );
   const device = devices[0];
   if (!device) {
@@ -289,11 +483,7 @@ export const getDeviceBootstrap = async (deviceId: string): Promise<JsonObject> 
 };
 
 export const getDeviceRuntimePolicy = async (deviceId: string): Promise<MobileRuntimePolicy> => {
-  const rows = await db.query<JsonObject>(
-    `SELECT * FROM devices WHERE id = $1 OR stable_device_key = $1 LIMIT 1`,
-    [deviceId]
-  );
-  const device = rows[0];
+  const device = await resolveCanonicalDevice(db, deviceId);
   if (!device) {
     throw new ApiError("Device not found", 404);
   }
@@ -305,11 +495,7 @@ export const updateDeviceRuntimePolicy = async (
   payload: JsonObject
 ): Promise<MobileRuntimePolicy> => {
   const policyPayload = asObject(payload.policy ?? payload);
-  const currentRows = await db.query<JsonObject>(
-    `SELECT * FROM devices WHERE id = $1 OR stable_device_key = $1 LIMIT 1`,
-    [deviceId]
-  );
-  const device = currentRows[0];
+  const device = await resolveCanonicalDevice(db, deviceId);
   if (!device) {
     throw new ApiError("Device not found", 404);
   }
@@ -329,10 +515,10 @@ export const updateDeviceRuntimePolicy = async (
     `UPDATE devices
      SET meta = COALESCE(meta, '{}'::jsonb) || $2::jsonb,
          updated_at = CURRENT_TIMESTAMP
-     WHERE id = $1 OR stable_device_key = $1
+     WHERE id = $1
      RETURNING *`,
     [
-      deviceId,
+      device.id,
       jsonbParam({
         runtimePolicy: requestedPolicy
       })
@@ -345,6 +531,10 @@ export const updateDeviceRuntimePolicy = async (
 export const updateDeviceState = async (deviceId: string, payload: JsonObject): Promise<JsonObject> => {
   const body = asObject(payload.device ?? payload);
   const status = cleanText(body.status);
+  const canonical = await resolveCanonicalDevice(db, deviceId);
+  if (!canonical) {
+    throw new ApiError("Device not found", 404);
+  }
   const rows = await db.query<JsonObject>(
     `UPDATE devices
      SET
@@ -362,10 +552,10 @@ export const updateDeviceState = async (deviceId: string, payload: JsonObject): 
        meta = meta || $13::jsonb,
        last_seen_at = CURRENT_TIMESTAMP,
        updated_at = CURRENT_TIMESTAMP
-     WHERE id = $1 OR stable_device_key = $1
+     WHERE id = $1
      RETURNING *`,
     [
-      deviceId,
+      canonical.id,
       optionalDeviceKind(body),
       optionalPlatform(body),
       cleanText(body.label),

@@ -296,6 +296,7 @@ class UploadService {
             error: error,
             stackTrace: stackTrace,
           );
+          await _markCurrentServerRegistrationStaleIfNeeded(error);
           uploadErrors.add('location: $error');
         }
       }
@@ -350,6 +351,7 @@ class UploadService {
             error: error,
             stackTrace: stackTrace,
           );
+          await _markCurrentServerRegistrationStaleIfNeeded(error);
           uploadErrors.add('health: $error');
         }
       }
@@ -396,6 +398,7 @@ class UploadService {
             error: error,
             stackTrace: stackTrace,
           );
+          await _markCurrentServerRegistrationStaleIfNeeded(error);
           uploadErrors.add('device_state: $error');
         }
       }
@@ -437,6 +440,7 @@ class UploadService {
             error: error,
             stackTrace: stackTrace,
           );
+          await _markCurrentServerRegistrationStaleIfNeeded(error);
           uploadErrors.add('runtime_logs: $error');
         }
       }
@@ -553,7 +557,33 @@ class UploadService {
   }) async {
     final state = await StorageLayer.loadServerSyncState();
     if (state.serverDeviceId.trim().isNotEmpty) {
-      return _RegistrationBootstrapResult(serverSyncState: state);
+      try {
+        final bootstrap = await _getJson(
+          serverBaseUrl: serverBaseUrl,
+          path: '/mobile/devices/${state.serverDeviceId}/bootstrap',
+          headers: headers,
+        );
+        final refreshedState = _applyBootstrapResponse(state, bootstrap);
+        await StorageLayer.saveServerSyncState(refreshedState);
+        return _RegistrationBootstrapResult(
+          serverSyncState: refreshedState,
+          bootstrapResponse: bootstrap,
+        );
+      } catch (error, stackTrace) {
+        if (!_isStaleServerRegistrationError(error)) {
+          rethrow;
+        }
+        runtimeLog(
+          'upload',
+          'Cached server registration is stale; registering again.',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        await _markServerRegistrationStale(
+          state,
+          reason: 'stale server registration: $error',
+        );
+      }
     }
 
     return _registerAndBootstrapDevice(
@@ -787,9 +817,7 @@ class UploadService {
       networkLogged = true;
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw StateError(
-          'HTTP ${response.statusCode}: ${response.body}',
-        );
+        throw _HttpStatusException(response.statusCode, response.body);
       }
       return _decodeResponseBody(response.body);
     } catch (error, stackTrace) {
@@ -851,9 +879,7 @@ class UploadService {
       networkLogged = true;
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw StateError(
-          'HTTP ${response.statusCode}: ${response.body}',
-        );
+        throw _HttpStatusException(response.statusCode, response.body);
       }
       return _decodeResponseBody(response.body);
     } catch (error, stackTrace) {
@@ -999,6 +1025,46 @@ class UploadService {
     final next = mutate(current);
     await StorageLayer.saveServerSyncState(next);
     return next;
+  }
+
+  static Future<void> _markServerRegistrationStale(
+    ServerSyncState state, {
+    required String reason,
+  }) async {
+    await StorageLayer.saveServerSyncState(
+      state.copyWith(
+        serverDeviceId: '',
+        registeredAtIso: '',
+        lastBootstrapStatus: 'stale_registration',
+        lastBootstrapAtIso: _nowIso(),
+        lastUploadStatus: 'needs_registration',
+        lastUploadError: reason,
+        lastUploadAtIso: _nowIso(),
+      ),
+    );
+  }
+
+  static Future<void> _markCurrentServerRegistrationStaleIfNeeded(
+    Object error,
+  ) async {
+    if (!_isStaleServerRegistrationError(error)) {
+      return;
+    }
+    final state = await StorageLayer.loadServerSyncState();
+    if (state.serverDeviceId.trim().isEmpty) {
+      return;
+    }
+    await _markServerRegistrationStale(
+      state,
+      reason: 'server rejected cached registration: $error',
+    );
+  }
+
+  static bool _isStaleServerRegistrationError(Object error) {
+    return error is _HttpStatusException &&
+        (error.statusCode == 401 ||
+            error.statusCode == 404 ||
+            error.statusCode == 410);
   }
 
   static ServerSyncState _applyBootstrapResponse(
@@ -1334,6 +1400,16 @@ class _RegistrationBootstrapResult {
   final Map<String, dynamic>? bootstrapResponse;
   final Object? bootstrapError;
   final bool didRegister;
+}
+
+class _HttpStatusException implements Exception {
+  const _HttpStatusException(this.statusCode, this.body);
+
+  final int statusCode;
+  final String body;
+
+  @override
+  String toString() => 'HTTP $statusCode: $body';
 }
 
 class _HealthPendingItem {

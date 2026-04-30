@@ -20,44 +20,68 @@ DOWNLOAD_BASE_URL="${DOWNLOAD_BASE_URL:-https://dok26.z4m.online/downloads}"
 UPDATE_CHANNEL="${UPDATE_CHANNEL:-dev}"
 MANDATORY_UPDATE="${MANDATORY_UPDATE:-false}"
 RELEASE_NOTES="${RELEASE_NOTES:-Development Android APK build.}"
+ADB_BIN="${ADB_BIN:-adb}"
+INSTALL_DEVICE_SERIAL="${INSTALL_DEVICE_SERIAL:-${ANDROID_SERIAL:-${ADB_SERIAL:-}}}"
 
 CLEAN_BUILD=0
 SKIP_UPLOAD=0
+INSTALL_DEVICE=0
+INSTALL_EXISTING=0
 VERSION_NAME=""
 VERSION_CODE=""
 
 help() {
   cat <<EOF
-Usage: bash ./app/publish_android_apk.sh [--clean] [--skip-upload]
+Usage: bash ./app/publish_android_apk.sh [--clean] [--skip-upload] [--install-device] [--install-existing]
 
 Builds the latest Android release APK, stamps it with the build date,
 replaces the previously published APK, updates web metadata and uploads
 the new files to ${SERVER}:${REMOTE_DOWNLOADS_DIR}.
 
 Options:
-  --clean        run flutter clean before building release APK
-  --skip-upload  only update local web/downloads metadata and APK
+  --clean           run flutter clean before building release APK
+  --skip-upload     only update local web/downloads metadata and APK
+  --install-device  install the uploaded release APK to one connected Android device
+  --install-existing  install the existing local web/downloads release APK without building
+  --device SERIAL   install to a specific Android device serial
 EOF
 }
 
-for arg in "$@"; do
-  case "$arg" in
+while [[ $# -gt 0 ]]; do
+  case "$1" in
     --clean)
       CLEAN_BUILD=1
       ;;
     --skip-upload)
       SKIP_UPLOAD=1
       ;;
+    --install-device)
+      INSTALL_DEVICE=1
+      ;;
+    --install-existing)
+      INSTALL_EXISTING=1
+      ;;
+    --device)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "--device requires an Android device serial" >&2
+        help >&2
+        exit 1
+      fi
+      INSTALL_DEVICE_SERIAL="$2"
+      INSTALL_DEVICE=1
+      shift
+      ;;
     -h|--help)
       help
       exit 0
       ;;
     *)
-      echo "Unknown option: $arg" >&2
+      echo "Unknown option: $1" >&2
       help >&2
       exit 1
       ;;
   esac
+  shift
 done
 
 file_size_bytes() {
@@ -186,6 +210,93 @@ upload_publish() {
     "$WEB_DOWNLOADS_DIR/" "$SERVER:$REMOTE_DOWNLOADS_DIR/"
 }
 
+resolve_existing_apk() {
+  local file_name
+  local apk_path
+
+  if [[ -f "$METADATA_FILE" ]]; then
+    file_name="$(sed -nE 's/^[[:space:]]*"fileName"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$METADATA_FILE" | head -n 1)"
+    if [[ -n "$file_name" ]]; then
+      apk_path="$WEB_DOWNLOADS_DIR/$file_name"
+      if [[ -f "$apk_path" ]]; then
+        printf '%s\n' "$apk_path"
+        return 0
+      fi
+    fi
+  fi
+
+  apk_path="$(find "$WEB_DOWNLOADS_DIR" -maxdepth 1 -type f -name 'watch_guard-android-*.apk' -print 2>/dev/null | sort | tail -n 1 || true)"
+  if [[ -n "$apk_path" && -f "$apk_path" ]]; then
+    printf '%s\n' "$apk_path"
+    return 0
+  fi
+
+  return 1
+}
+
+select_android_device() {
+  local devices
+  local count
+  local serial
+
+  if ! command -v "$ADB_BIN" >/dev/null 2>&1; then
+    echo "adb not found. Set ADB_BIN=/path/to/adb or install Android platform-tools." >&2
+    exit 1
+  fi
+
+  if [[ -n "$INSTALL_DEVICE_SERIAL" ]]; then
+    serial="$INSTALL_DEVICE_SERIAL"
+    if [[ "$("$ADB_BIN" -s "$serial" get-state 2>/dev/null || true)" != "device" ]]; then
+      echo "Android device is not ready: $serial" >&2
+      "$ADB_BIN" devices >&2 || true
+      exit 1
+    fi
+    echo "$serial"
+    return
+  fi
+
+  devices="$("$ADB_BIN" devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print $1 }' || true)"
+  count="$(printf '%s\n' "$devices" | sed '/^$/d' | wc -l | tr -d '[:space:]')"
+
+  if [[ "$count" -eq 0 ]]; then
+    echo "No ready Android device found. Connect a phone and allow USB debugging." >&2
+    "$ADB_BIN" devices >&2 || true
+    exit 1
+  fi
+
+  if [[ "$count" -gt 1 ]]; then
+    echo "More than one Android device is connected. Re-run with --device SERIAL or ANDROID_SERIAL=SERIAL." >&2
+    "$ADB_BIN" devices >&2 || true
+    exit 1
+  fi
+
+  printf '%s\n' "$devices" | sed '/^$/d' | head -n 1
+}
+
+install_published_apk() {
+  local apk_path="$1"
+  local serial
+
+  if [[ ! -f "$apk_path" ]]; then
+    echo "Published APK not found for device install: $apk_path" >&2
+    exit 1
+  fi
+
+  serial="$(select_android_device)"
+  echo "Installing release APK to Android device: $serial"
+  "$ADB_BIN" -s "$serial" install -r -d "$apk_path"
+  echo "Installed release APK on device: $serial"
+}
+
+if [[ "$INSTALL_EXISTING" -eq 1 ]]; then
+  EXISTING_APK_PATH="$(resolve_existing_apk)" || {
+    echo "No local Android release APK found in $WEB_DOWNLOADS_DIR" >&2
+    exit 2
+  }
+  install_published_apk "$EXISTING_APK_PATH"
+  exit 0
+fi
+
 bump_app_version
 build_release
 
@@ -204,4 +315,8 @@ echo "Published Android APK: $APK_NAME"
 echo "Local metadata: $METADATA_FILE"
 if [[ "$SKIP_UPLOAD" -eq 0 ]]; then
   echo "Remote URL: https://dok26.z4m.online/downloads/$APK_NAME"
+fi
+
+if [[ "$INSTALL_DEVICE" -eq 1 ]]; then
+  install_published_apk "$WEB_DOWNLOADS_DIR/$APK_NAME"
 fi

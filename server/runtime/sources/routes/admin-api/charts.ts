@@ -1,6 +1,7 @@
 import { Router } from "express";
 import db from "../../database/connection";
 import SchemaUtils from "../../database/schemaUtils";
+import { resolveAdminDeviceScope } from "../../services/devices.service";
 
 const router = Router();
 const SCHEMA = SchemaUtils.getSchemaName();
@@ -53,6 +54,37 @@ const addDateRange = (
   }
 };
 
+const addDeviceInfoFilters = (
+  where: string[],
+  values: unknown[],
+  query: Record<string, unknown>,
+  sourceAlias: string
+): void => {
+  const appVersion = firstValue(query.appVersion ?? query.app_version);
+  const packageName = firstValue(query.packageName ?? query.package_name);
+  const status = firstValue(query.status);
+  const sourceDeviceId = firstValue(
+    query.sourceDeviceId ?? query.source_device_id
+  );
+
+  if (sourceDeviceId) {
+    values.push(sourceDeviceId);
+    where.push(`${sourceAlias}.device_id = $${values.length}`);
+  }
+  if (appVersion) {
+    values.push(`%${appVersion}%`);
+    where.push(`d.app_version ILIKE $${values.length}`);
+  }
+  if (packageName) {
+    values.push(`%${packageName}%`);
+    where.push(`d.package_name ILIKE $${values.length}`);
+  }
+  if (status) {
+    values.push(status);
+    where.push(`d.status = $${values.length}`);
+  }
+};
+
 const numberOrNull = (value: unknown): number | null => {
   if (value == null || value === "") {
     return null;
@@ -63,12 +95,19 @@ const numberOrNull = (value: unknown): number | null => {
 
 router.get("/devices/:deviceId/health", async (req, res, next) => {
   try {
-    const values: unknown[] = [req.params.deviceId];
-    const where = ["hc.device_id = $1"];
+    const scope = await resolveAdminDeviceScope(req.params.deviceId, req.query.scope);
+    const values: unknown[] = [scope.deviceIds];
+    const where = ["hc.device_id = ANY($1::text[])"];
     addDateRange(where, values, req.query as Record<string, unknown>, "recorded_end_at");
+    addDeviceInfoFilters(where, values, req.query as Record<string, unknown>, "hc");
     const limit = parseLimit(req.query.limit, 500, 2000);
 
     const rows = await db.query<{
+      source_device_id: string;
+      source_app_version: string | null;
+      source_package_name: string | null;
+      source_device_label: string | null;
+      source_device_status: string | null;
       chunk_id: string;
       chunk_key: string;
       recorded_start_at: Date;
@@ -82,6 +121,11 @@ router.get("/devices/:deviceId/health", async (req, res, next) => {
     }>(
       `SELECT
          hc.id AS chunk_id,
+         hc.device_id AS source_device_id,
+         d.app_version AS source_app_version,
+         d.package_name AS source_package_name,
+         d.label AS source_device_label,
+         d.status AS source_device_status,
          hc.chunk_key,
          hc.recorded_start_at,
          hc.recorded_end_at,
@@ -92,6 +136,7 @@ router.get("/devices/:deviceId/health", async (req, res, next) => {
          sample.value ->> 'battery' AS battery,
          sample.value ->> 'source' AS source
        FROM ${quoteTable("health_chunks")} hc
+       JOIN ${quoteTable("devices")} d ON d.id = hc.device_id
        CROSS JOIN LATERAL jsonb_array_elements(
          CASE WHEN jsonb_typeof(hc.samples) = 'array' THEN hc.samples ELSE '[]'::jsonb END
        ) AS sample(value)
@@ -105,6 +150,11 @@ router.get("/devices/:deviceId/health", async (req, res, next) => {
       .map((row) => ({
         id: `${row.chunk_id}:${row.sample_time || row.recorded_end_at.toISOString()}`,
         chunk_id: row.chunk_id,
+        source_device_id: row.source_device_id,
+        source_app_version: row.source_app_version,
+        source_package_name: row.source_package_name,
+        source_device_label: row.source_device_label,
+        source_device_status: row.source_device_status,
         chunk_key: row.chunk_key,
         timestamp: row.sample_time || row.recorded_end_at.toISOString(),
         heart_rate: numberOrNull(row.heart_rate),
@@ -115,7 +165,14 @@ router.get("/devices/:deviceId/health", async (req, res, next) => {
       }))
       .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
 
-    res.json({ device_id: req.params.deviceId, points });
+    res.json({
+      device_id: req.params.deviceId,
+      scope: {
+        mode: scope.scope,
+        deviceIds: scope.deviceIds
+      },
+      points
+    });
   } catch (error) {
     next(error);
   }
@@ -123,12 +180,19 @@ router.get("/devices/:deviceId/health", async (req, res, next) => {
 
 router.get("/devices/:deviceId/location-volume", async (req, res, next) => {
   try {
-    const values: unknown[] = [req.params.deviceId];
-    const where = ["device_id = $1"];
+    const scope = await resolveAdminDeviceScope(req.params.deviceId, req.query.scope);
+    const values: unknown[] = [scope.deviceIds];
+    const where = ["lc.device_id = ANY($1::text[])"];
     addDateRange(where, values, req.query as Record<string, unknown>, "recorded_end_at");
+    addDeviceInfoFilters(where, values, req.query as Record<string, unknown>, "lc");
     const limit = parseLimit(req.query.limit, 240, 1000);
 
     const rows = await db.query<{
+      source_device_id: string;
+      source_app_version: string | null;
+      source_package_name: string | null;
+      source_device_label: string | null;
+      source_device_status: string | null;
       chunk_id: string;
       chunk_key: string;
       recorded_start_at: Date;
@@ -138,16 +202,22 @@ router.get("/devices/:deviceId/location-volume", async (req, res, next) => {
       max_accuracy_m: number | null;
     }>(
       `SELECT
-         id AS chunk_id,
-         chunk_key,
-         recorded_start_at,
-         recorded_end_at,
-         point_count,
-         min_accuracy_m,
-         max_accuracy_m
-       FROM ${quoteTable("location_chunks")}
+         lc.id AS chunk_id,
+         lc.device_id AS source_device_id,
+         d.app_version AS source_app_version,
+         d.package_name AS source_package_name,
+         d.label AS source_device_label,
+         d.status AS source_device_status,
+         lc.chunk_key,
+         lc.recorded_start_at,
+         lc.recorded_end_at,
+         lc.point_count,
+         lc.min_accuracy_m,
+         lc.max_accuracy_m
+       FROM ${quoteTable("location_chunks")} lc
+       JOIN ${quoteTable("devices")} d ON d.id = lc.device_id
        WHERE ${where.join(" AND ")}
-       ORDER BY recorded_end_at DESC
+       ORDER BY lc.recorded_end_at DESC
        LIMIT $${values.length + 1}`,
       [...values, limit]
     );
@@ -156,6 +226,11 @@ router.get("/devices/:deviceId/location-volume", async (req, res, next) => {
       .map((row) => ({
         id: row.chunk_id,
         chunk_id: row.chunk_id,
+        source_device_id: row.source_device_id,
+        source_app_version: row.source_app_version,
+        source_package_name: row.source_package_name,
+        source_device_label: row.source_device_label,
+        source_device_status: row.source_device_status,
         chunk_key: row.chunk_key,
         timestamp: row.recorded_end_at.toISOString(),
         recorded_start_at: row.recorded_start_at,
@@ -166,7 +241,14 @@ router.get("/devices/:deviceId/location-volume", async (req, res, next) => {
       }))
       .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
 
-    res.json({ device_id: req.params.deviceId, points });
+    res.json({
+      device_id: req.params.deviceId,
+      scope: {
+        mode: scope.scope,
+        deviceIds: scope.deviceIds
+      },
+      points
+    });
   } catch (error) {
     next(error);
   }

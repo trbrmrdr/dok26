@@ -375,6 +375,24 @@ class RuntimeForegroundService : Service() {
                 )
             }
 
+            "collectHaylouFitCloudMetrics" -> {
+                val address = call.argument<String>("address")
+                if (address.isNullOrBlank()) {
+                    result.success(
+                        metricsResponse(
+                            status = "error",
+                            message = "Для background Haylou/FitCloud SDK sync нужен MAC-адрес устройства.",
+                        ),
+                    )
+                    return
+                }
+                startHaylouFitCloudMetricsRequest(
+                    address = address,
+                    timeoutMs = (call.argument<Int>("timeoutMs") ?: 25_000).toLong(),
+                    result = result,
+                )
+            }
+
             "collectSystemHealthMetrics" -> {
                 startSystemMetricsRequest(
                     timeoutMs = (call.argument<Int>("timeoutMs") ?: 6_000).toLong(),
@@ -455,6 +473,65 @@ class RuntimeForegroundService : Service() {
         }
 
         beginBleMetricsCollection(address, timeoutMs, result)
+    }
+
+    private fun startHaylouFitCloudMetricsRequest(
+        address: String,
+        timeoutMs: Long,
+        result: MethodChannel.Result,
+    ) {
+        val bluetoothManager =
+            getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+                ?: run {
+                    result.success(
+                        metricsResponse(
+                            status = "error",
+                            message = "BluetoothManager недоступен на этом устройстве.",
+                        ),
+                    )
+                    return
+                }
+
+        val adapter = bluetoothManager.adapter
+            ?: run {
+                result.success(
+                    metricsResponse(
+                        status = "unsupported",
+                        message = "Телефон не поддерживает Bluetooth.",
+                    ),
+                )
+                return
+            }
+
+        val missingPermissions = missingBlePermissions()
+        if (missingPermissions.isNotEmpty()) {
+            result.success(
+                metricsResponse(
+                    status = "permissions_required",
+                    message =
+                        "Android не дал системные BLE-разрешения. Headless Haylou/FitCloud SDK sync остановлен до ручного исправления.",
+                    missingPermissions = missingPermissions,
+                ),
+            )
+            return
+        }
+
+        if (!adapter.isEnabled) {
+            result.success(
+                metricsResponse(
+                    status = "bluetooth_disabled",
+                    message = "Bluetooth выключен. Headless Haylou/FitCloud SDK sync остановлен.",
+                ),
+            )
+            return
+        }
+
+        HaylouFitCloudBridge.collectMetrics(
+            context = this,
+            address = address,
+            timeoutMs = timeoutMs,
+            result = result,
+        )
     }
 
     private fun startSystemMetricsRequest(

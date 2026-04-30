@@ -3,8 +3,12 @@ import type { ReactNode } from "react";
 import {
   Box,
   Button,
+  FormControl,
   FormControlLabel,
+  InputLabel,
+  MenuItem,
   Paper,
+  Select,
   Slider,
   Stack,
   Switch,
@@ -29,6 +33,11 @@ interface DeviceDetailResponse {
   device: AdminRecord;
   diagnostics: AdminRecord | null;
   mapLatest: AdminRecord | null;
+  scope?: {
+    mode: DeviceScopeMode;
+    deviceIds: string[];
+    devices: AdminRecord[];
+  };
   counts: Record<string, number>;
   recent: {
     locationChunks: AdminRecord[];
@@ -50,6 +59,8 @@ interface ChartResponse {
 
 type TimeRange = { startMs: number; endMs: number };
 
+type DeviceScopeMode = "single" | "linked" | "owner";
+
 type GeoGeometry =
   | { type: "LineString"; coordinates: number[][] }
   | { type: "Point"; coordinates: number[] }
@@ -65,6 +76,10 @@ interface GeoFeature {
 interface GeoJsonResponse {
   type: "FeatureCollection";
   device_id: string;
+  scope?: {
+    mode: DeviceScopeMode;
+    deviceIds: string[];
+  };
   features: GeoFeature[];
   fallbackCoordinates: number[][];
 }
@@ -87,6 +102,10 @@ interface CoordinateRow {
   accuracyM: number | null;
   chunkId: string | null;
   provider: string | null;
+  sourceAppVersion: string | null;
+  sourceDeviceId: string | null;
+  sourceDeviceLabel: string | null;
+  sourcePackageName: string | null;
   healthDeltaMin: number | null;
   matchedHealth: boolean;
   heartRate: number | null;
@@ -134,6 +153,7 @@ const useAdminFetch = <T,>(url: string | null) => {
     let active = true;
     setIsLoading(true);
     setError(null);
+    setData(null);
 
     adminHttpClient(url)
       .then(({ json }) => {
@@ -336,6 +356,50 @@ const defaultChartVisibility: ChartVisibilityState = {
 };
 
 const chartVisibilityStorageKey = "watch-guard-admin.device-chart-visibility";
+
+const buildDeviceDataQuery = (
+  scope: DeviceScopeMode,
+  filters: {
+    appVersion: string;
+    packageName: string;
+    sourceDeviceId: string;
+    status: string;
+  }
+): string => {
+  const query = new URLSearchParams({ scope });
+  if (filters.sourceDeviceId.trim()) {
+    query.set("sourceDeviceId", filters.sourceDeviceId.trim());
+  }
+  if (filters.appVersion.trim()) {
+    query.set("appVersion", filters.appVersion.trim());
+  }
+  if (filters.packageName.trim()) {
+    query.set("packageName", filters.packageName.trim());
+  }
+  if (filters.status.trim()) {
+    query.set("status", filters.status.trim());
+  }
+  return query.toString();
+};
+
+const uniqueDeviceValues = (devices: AdminRecord[], key: string): string[] => {
+  return Array.from(
+    new Set(
+      devices
+        .map((device) => String(device[key] || "").trim())
+        .filter(Boolean)
+    )
+  ).sort((left, right) => left.localeCompare(right));
+};
+
+const deviceRecordLabel = (device: AdminRecord): string => {
+  return [
+    device.label || device.id,
+    device.app_version || "no app",
+    device.package_name || "no package",
+    device.status || "no status"
+  ].join(" · ");
+};
 
 const getInitialChartVisibility = (): ChartVisibilityState => {
   try {
@@ -668,6 +732,11 @@ const geojsonFromLocationChunks = (
           chunk_key: chunk.chunk_key,
           chunk_sort: chunkIndex,
           point_index: pointIndex,
+          source_device_id: chunk.device_id || chunk.source_device_id || null,
+          source_app_version: chunk.source_app_version || null,
+          source_package_name: chunk.source_package_name || null,
+          source_device_label: chunk.source_device_label || null,
+          source_device_status: chunk.source_device_status || null,
           timestamp,
           gap_sec: gapSec,
           accuracy_m: toNumber(point.acc ?? point.accuracy),
@@ -720,6 +789,10 @@ const buildCoordinateRows = (
         lon,
         matchedHealth: health != null && health.deltaMin <= hrWindowMinutes,
         provider: feature.properties?.provider ? String(feature.properties.provider) : null,
+        sourceAppVersion: feature.properties?.source_app_version ? String(feature.properties.source_app_version) : null,
+        sourceDeviceId: feature.properties?.source_device_id ? String(feature.properties.source_device_id) : null,
+        sourceDeviceLabel: feature.properties?.source_device_label ? String(feature.properties.source_device_label) : null,
+        sourcePackageName: feature.properties?.source_package_name ? String(feature.properties.source_package_name) : null,
         spo2: toNumber(health?.point.spo2),
         steps: toNumber(health?.point.steps),
         timestamp
@@ -887,7 +960,16 @@ const LocationChunksTable = ({
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
-              {["id", "chunk_key", "recorded_start_at", "recorded_end_at", "point_count", "max_accuracy_m"].map((column) => (
+              {[
+                "id",
+                "device_id",
+                "source_app_version",
+                "source_package_name",
+                "recorded_start_at",
+                "recorded_end_at",
+                "point_count",
+                "max_accuracy_m"
+              ].map((column) => (
                 <TableCell key={column}>{column}</TableCell>
               ))}
             </TableRow>
@@ -911,7 +993,16 @@ const LocationChunksTable = ({
                       : {})
                   }}
                 >
-                  {["id", "chunk_key", "recorded_start_at", "recorded_end_at", "point_count", "max_accuracy_m"].map((column) => (
+                  {[
+                    "id",
+                    "device_id",
+                    "source_app_version",
+                    "source_package_name",
+                    "recorded_start_at",
+                    "recorded_end_at",
+                    "point_count",
+                    "max_accuracy_m"
+                  ].map((column) => (
                     <TableCell key={column}>
                       {column.includes("_at") ? formatDateTime(row[column]) : formatValue(row[column])}
                     </TableCell>
@@ -991,6 +1082,8 @@ const SelectedCoordinatesTable = ({
                 "SpO2",
                 "steps",
                 "battery",
+                "source device",
+                "app version",
                 "chunk"
               ].map((column) => (
                 <TableCell key={column}>{column}</TableCell>
@@ -1026,6 +1119,8 @@ const SelectedCoordinatesTable = ({
                   <TableCell>{row.spo2 == null ? "-" : row.spo2}</TableCell>
                   <TableCell>{row.steps == null ? "-" : row.steps}</TableCell>
                   <TableCell>{row.battery == null ? "-" : `${row.battery}%`}</TableCell>
+                  <TableCell>{row.sourceDeviceLabel || row.sourceDeviceId || "-"}</TableCell>
+                  <TableCell>{row.sourceAppVersion || "-"}</TableCell>
                   <TableCell>{row.chunkId || "-"}</TableCell>
                 </TableRow>
               );
@@ -1378,18 +1473,32 @@ export const DeviceShow = () => {
   const { id } = useParams();
   const redirect = useRedirect();
   const deviceId = id ? decodeURIComponent(id) : "";
-  const detailUrl = deviceId ? `${adminApiUrl}/devices/${encodeURIComponent(deviceId)}` : null;
+  const [deviceScope, setDeviceScope] = useState<DeviceScopeMode>("linked");
+  const [sourceDeviceIdFilter, setSourceDeviceIdFilter] = useState("");
+  const [appVersionFilter, setAppVersionFilter] = useState("");
+  const [packageNameFilter, setPackageNameFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const deviceDataQuery = useMemo(
+    () => buildDeviceDataQuery(deviceScope, {
+      appVersion: appVersionFilter,
+      packageName: packageNameFilter,
+      sourceDeviceId: sourceDeviceIdFilter,
+      status: statusFilter
+    }),
+    [appVersionFilter, deviceScope, packageNameFilter, sourceDeviceIdFilter, statusFilter]
+  );
+  const detailUrl = deviceId ? `${adminApiUrl}/devices/${encodeURIComponent(deviceId)}?scope=${deviceScope}` : null;
   const healthUrl = deviceId
-    ? `${adminApiUrl}/charts/devices/${encodeURIComponent(deviceId)}/health?limit=500`
+    ? `${adminApiUrl}/charts/devices/${encodeURIComponent(deviceId)}/health?limit=500&${deviceDataQuery}`
     : null;
   const locationUrl = deviceId
-    ? `${adminApiUrl}/charts/devices/${encodeURIComponent(deviceId)}/location-volume?limit=240`
+    ? `${adminApiUrl}/charts/devices/${encodeURIComponent(deviceId)}/location-volume?limit=240&${deviceDataQuery}`
     : null;
   const locationChunksUrl = deviceId
-    ? `${adminApiUrl}/devices/${encodeURIComponent(deviceId)}/location-chunks?page=1&perPage=50&sort=recorded_end_at&order=DESC`
+    ? `${adminApiUrl}/devices/${encodeURIComponent(deviceId)}/location-chunks?page=1&perPage=50&sort=recorded_end_at&order=DESC&${deviceDataQuery}`
     : null;
   const runtimeLogChunksUrl = deviceId
-    ? `${adminApiUrl}/devices/${encodeURIComponent(deviceId)}/runtime-log-chunks?page=1&perPage=100&sort=recorded_end_at&order=DESC`
+    ? `${adminApiUrl}/devices/${encodeURIComponent(deviceId)}/runtime-log-chunks?page=1&perPage=100&sort=recorded_end_at&order=DESC&${deviceDataQuery}`
     : null;
   const detail = useAdminFetch<DeviceDetailResponse>(detailUrl);
   const health = useAdminFetch<ChartResponse>(healthUrl);
@@ -1413,7 +1522,7 @@ export const DeviceShow = () => {
     setTimeRangeInitialized(false);
     setTimeFrom("");
     setTimeTo("");
-  }, [deviceId]);
+  }, [appVersionFilter, deviceId, deviceScope, packageNameFilter, sourceDeviceIdFilter, statusFilter]);
 
   useEffect(() => {
     try {
@@ -1424,17 +1533,54 @@ export const DeviceShow = () => {
   }, [visibleCharts]);
 
   const loadedLocationChunks = useMemo(() => {
-    return locationChunks.data?.length
+    return locationChunks.data != null
       ? locationChunks.data
       : detail.data?.recent.locationChunks || [];
   }, [detail.data, locationChunks.data]);
 
   const loadedRuntimeLogChunks = useMemo(() => {
-    return runtimeLogChunks.data?.length
+    return runtimeLogChunks.data != null
       ? runtimeLogChunks.data
       : detail.data?.recent.runtimeLogChunks || [];
   }, [detail.data, runtimeLogChunks.data]);
   const allHealthPoints = health.data?.points || [];
+  const scopedDevices = detail.data?.scope?.devices || [];
+  const appVersionOptions = useMemo(
+    () => uniqueDeviceValues(scopedDevices, "app_version"),
+    [scopedDevices]
+  );
+  const packageNameOptions = useMemo(
+    () => uniqueDeviceValues(scopedDevices, "package_name"),
+    [scopedDevices]
+  );
+  const statusOptions = useMemo(
+    () => uniqueDeviceValues(scopedDevices, "status"),
+    [scopedDevices]
+  );
+  useEffect(() => {
+    const ids = new Set(scopedDevices.map((device) => String(device.id || "")));
+    if (sourceDeviceIdFilter && !ids.has(sourceDeviceIdFilter)) {
+      setSourceDeviceIdFilter("");
+    }
+  }, [scopedDevices, sourceDeviceIdFilter]);
+  useEffect(() => {
+    if (appVersionFilter && appVersionOptions.length && !appVersionOptions.includes(appVersionFilter)) {
+      setAppVersionFilter("");
+    }
+    if (packageNameFilter && packageNameOptions.length && !packageNameOptions.includes(packageNameFilter)) {
+      setPackageNameFilter("");
+    }
+    if (statusFilter && statusOptions.length && !statusOptions.includes(statusFilter)) {
+      setStatusFilter("");
+    }
+  }, [
+    appVersionFilter,
+    appVersionOptions,
+    packageNameFilter,
+    packageNameOptions,
+    statusFilter,
+    statusOptions
+  ]);
   const dataRange = useMemo(
     () => getDataRange(loadedLocationChunks, allHealthPoints),
     [allHealthPoints, loadedLocationChunks]
@@ -1592,6 +1738,142 @@ export const DeviceShow = () => {
           Edit
         </Button>
       </Stack>
+
+      <Section title="Data scope">
+        <Stack spacing={1.5}>
+          <Stack direction="row" flexWrap="wrap" gap={1}>
+            {([
+              ["single", "Only this device"],
+              ["linked", "Linked phone"],
+              ["owner", "Whole owner"]
+            ] as Array<[DeviceScopeMode, string]>).map(([scope, label]) => (
+              <Button
+                key={scope}
+                onClick={() => setDeviceScope(scope)}
+                size="small"
+                variant={deviceScope === scope ? "contained" : "outlined"}
+              >
+                {label}
+              </Button>
+            ))}
+          </Stack>
+          <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
+            <FormControl size="small">
+              <InputLabel id="device-data-select-label">Device record</InputLabel>
+              <Select
+                label="Device record"
+                labelId="device-data-select-label"
+                onChange={(event) => setSourceDeviceIdFilter(String(event.target.value))}
+                value={sourceDeviceIdFilter}
+              >
+                <MenuItem value="">All included devices</MenuItem>
+                {scopedDevices.map((device) => (
+                  <MenuItem key={device.id} value={String(device.id)}>
+                    {deviceRecordLabel(device)}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl size="small">
+              <InputLabel id="app-version-select-label">App version</InputLabel>
+              <Select
+                label="App version"
+                labelId="app-version-select-label"
+                onChange={(event) => setAppVersionFilter(String(event.target.value))}
+                value={appVersionFilter}
+              >
+                <MenuItem value="">All app versions</MenuItem>
+                {appVersionOptions.map((value) => (
+                  <MenuItem key={value} value={value}>
+                    {value}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl size="small">
+              <InputLabel id="package-select-label">Package</InputLabel>
+              <Select
+                label="Package"
+                labelId="package-select-label"
+                onChange={(event) => setPackageNameFilter(String(event.target.value))}
+                value={packageNameFilter}
+              >
+                <MenuItem value="">All packages</MenuItem>
+                {packageNameOptions.map((value) => (
+                  <MenuItem key={value} value={value}>
+                    {value}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl size="small">
+              <InputLabel id="status-select-label">Status</InputLabel>
+              <Select
+                label="Status"
+                labelId="status-select-label"
+                onChange={(event) => setStatusFilter(String(event.target.value))}
+                value={statusFilter}
+              >
+                <MenuItem value="">All statuses</MenuItem>
+                {statusOptions.map((value) => (
+                  <MenuItem key={value} value={value}>
+                    {value}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Box>
+          <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+            Loaded after filters: {loadedLocationChunks.length} GPS chunks, {allHealthPoints.length} health samples, {loadedRuntimeLogChunks.length} runtime chunks.
+          </Typography>
+          <Box sx={{ maxHeight: 260, overflow: "auto" }}>
+            <Table size="small" stickyHeader>
+              <TableHead>
+                <TableRow>
+                  {["use", "device", "app", "package", "status", "last_seen"].map((column) => (
+                    <TableCell key={column}>{column}</TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                <TableRow selected={sourceDeviceIdFilter === ""}>
+                  <TableCell>
+                    <Button
+                      onClick={() => setSourceDeviceIdFilter("")}
+                      size="small"
+                      variant={sourceDeviceIdFilter === "" ? "contained" : "outlined"}
+                    >
+                      All
+                    </Button>
+                  </TableCell>
+                  <TableCell colSpan={5}>All device records included by the selected scope</TableCell>
+                </TableRow>
+                {scopedDevices.map((device) => {
+                  const selected = sourceDeviceIdFilter === String(device.id);
+                  return (
+                    <TableRow hover key={device.id} selected={selected}>
+                      <TableCell>
+                        <Button
+                          onClick={() => setSourceDeviceIdFilter(String(device.id))}
+                          size="small"
+                          variant={selected ? "contained" : "outlined"}
+                        >
+                          {selected ? "Selected" : "Use"}
+                        </Button>
+                      </TableCell>
+                      <TableCell>{device.label || device.id}</TableCell>
+                      <TableCell>{device.app_version || "-"}</TableCell>
+                      <TableCell>{device.package_name || "-"}</TableCell>
+                      <TableCell>{device.status || "-"}</TableCell>
+                      <TableCell>{formatDateTime(device.last_seen_at)}</TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </Box>
+        </Stack>
+      </Section>
 
       <MetricTiles counts={detail.data.counts} />
 

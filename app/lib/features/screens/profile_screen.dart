@@ -121,10 +121,40 @@ class ProfileScreen extends BaseScreen {
 
     String valueOrDash(String value) => value.trim().isEmpty ? '-' : value;
     final updateState = controller.appUpdateState;
+    final awaitingInstall = updateState.awaitingInstallConfirmation;
+    final installNotCompleted = updateState.installNotCompleted;
+    final needsInstallPermission = updateState.needsInstallPermission;
+    final waitingRetry = updateState.waitingForAutoDownloadRetry;
     final configuredApkMetadataUrl = settings.appUpdateMetadataUrl.trim();
     final effectiveApkMetadataUrl = AppEnvironment.effectiveApkMetadataUrl(
       settings.appUpdateMetadataUrl,
     );
+    final updateStatusTrailing = updateState.isBusy
+        ? '${updateState.downloadProgress}%'
+        : awaitingInstall
+            ? 'ждёт Android'
+            : installNotCompleted
+                ? 'не установлено'
+                : needsInstallPermission
+                    ? 'нужно разрешение'
+                    : waitingRetry
+                        ? 'ждёт retry'
+                        : updateState.updateAvailable
+                            ? 'доступно'
+                            : 'idle';
+    final updateStepMessage = updateState.isBusy
+        ? 'Идёт загрузка APK. Оставь приложение открытым; прогресс дублируется в системном уведомлении.'
+        : awaitingInstall
+            ? 'Системный установщик Android открыт или уже открывался. Нажми Update/Install в системном окне; после возврата приложение сверит versionCode.'
+            : installNotCompleted
+                ? 'Установка не завершилась. Частые причины: не включено "Разрешить из этого источника", APK подписан другим ключом относительно текущей установки, или установка была отменена.'
+                : needsInstallPermission
+                    ? 'Android сейчас блокирует установку APK из Watch Guard. Сначала включи разрешение источника, затем повтори установку.'
+                    : waitingRetry
+                        ? 'Автоповтор временно отложен после ошибки. Ручная кнопка ниже запускает попытку раньше.'
+                        : updateState.updateAvailable
+                            ? 'Новая сборка найдена. Кнопка ниже скачает APK и откроет системный установщик Android.'
+                            : 'Новых Android APK сейчас нет, либо проверка ещё не запускалась.';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -402,11 +432,37 @@ class ProfileScreen extends BaseScreen {
               title: 'Статус обновления',
               subtitle:
                   'Status: ${valueOrDash(updateState.status)}\nMessage: ${valueOrDash(updateState.message)}\nLast check: ${valueOrDash(controller.formatTimestampLabel(updateState.lastCheckedAtIso))}\nError: ${valueOrDash(updateState.lastError)}',
-              trailing: updateState.isBusy
-                  ? '${updateState.downloadProgress}%'
-                  : updateState.updateAvailable
-                      ? 'доступно'
-                      : 'idle',
+              trailingWidget: SizedBox(
+                width: 118,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    Text(
+                      updateStatusTrailing,
+                      textAlign: TextAlign.end,
+                      style: const TextStyle(
+                        color: AppTokens.textSoft,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (updateState.isBusy) ...<Widget>[
+                      const SizedBox(height: 8),
+                      LinearProgressIndicator(
+                        minHeight: 5,
+                        value: updateState.downloadProgress <= 0
+                            ? null
+                            : updateState.downloadProgress / 100,
+                        backgroundColor: const Color(0x1F3C6660),
+                        color: AppTokens.accent,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            layerTile(
+              title: 'Что происходит',
+              subtitle: updateStepMessage,
             ),
             layerTile(
               title: 'Опубликованная сборка',
@@ -511,7 +567,15 @@ class ProfileScreen extends BaseScreen {
                 layerActionButton(
                   label: updateState.isBusy
                       ? 'Остановить загрузку'
-                      : 'Скачать и установить',
+                      : awaitingInstall
+                          ? 'Открыть установщик ещё раз'
+                          : installNotCompleted
+                              ? 'Повторить установку'
+                              : needsInstallPermission
+                                  ? 'Проверить после разрешения'
+                                  : waitingRetry
+                                      ? 'Повторить вручную'
+                                      : 'Скачать и установить',
                   onPressed: updateState.isBusy
                       ? () => controller.cancelAppUpdate()
                       : () => controller.installAppUpdate(),
