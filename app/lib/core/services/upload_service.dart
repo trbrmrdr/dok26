@@ -9,6 +9,7 @@ import '../layers/storage_layer.dart';
 import '../models/forms.dart';
 import '../models/local_records.dart';
 import '../models/server_sync_state.dart';
+import '../runtime/app_debug_console.dart';
 import '../runtime/runtime_log.dart';
 import 'app_environment.dart';
 import 'local_cache_service.dart';
@@ -658,19 +659,65 @@ class UploadService {
     required Map<String, String> headers,
     required Map<String, Object?> body,
   }) async {
-    final response = await http
-        .post(
-          _apiUri(serverBaseUrl, path),
-          headers: headers,
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 12));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError(
-        'HTTP ${response.statusCode}: ${response.body}',
+    final uri = _apiUri(serverBaseUrl, path);
+    final sentAt = DateTime.now();
+    http.Response? response;
+    var networkLogged = false;
+
+    try {
+      response = await http
+          .post(
+            uri,
+            headers: headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 12));
+      final receivedAt = DateTime.now();
+      final responseBody = _decodeResponseBodyForLog(response.body);
+      AppDebugConsole.network(
+        method: 'POST',
+        uri: uri,
+        requestHeaders: headers,
+        requestBody: body,
+        statusCode: response.statusCode,
+        responseHeaders: response.headers,
+        responseBody: responseBody,
+        sentAt: sentAt,
+        receivedAt: receivedAt,
       );
+      networkLogged = true;
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw StateError(
+          'HTTP ${response.statusCode}: ${response.body}',
+        );
+      }
+      return _decodeResponseBody(response.body);
+    } catch (error, stackTrace) {
+      if (!networkLogged) {
+        AppDebugConsole.network(
+          method: 'POST',
+          uri: uri,
+          requestHeaders: headers,
+          requestBody: body,
+          statusCode: response?.statusCode,
+          responseHeaders: response?.headers,
+          responseBody: response == null
+              ? null
+              : _decodeResponseBodyForLog(response.body),
+          sentAt: sentAt,
+          receivedAt: DateTime.now(),
+          error: error,
+        );
+      }
+      AppDebugConsole.log(
+        'network',
+        'POST $path failed.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
     }
-    return _decodeResponseBody(response.body);
   }
 
   static Future<Map<String, dynamic>> _getJson({
@@ -678,18 +725,62 @@ class UploadService {
     required String path,
     required Map<String, String> headers,
   }) async {
-    final response = await http
-        .get(
-          _apiUri(serverBaseUrl, path),
-          headers: headers,
-        )
-        .timeout(const Duration(seconds: 12));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError(
-        'HTTP ${response.statusCode}: ${response.body}',
+    final uri = _apiUri(serverBaseUrl, path);
+    final sentAt = DateTime.now();
+    http.Response? response;
+    var networkLogged = false;
+
+    try {
+      response = await http
+          .get(
+            uri,
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 12));
+      final receivedAt = DateTime.now();
+      final responseBody = _decodeResponseBodyForLog(response.body);
+      AppDebugConsole.network(
+        method: 'GET',
+        uri: uri,
+        requestHeaders: headers,
+        statusCode: response.statusCode,
+        responseHeaders: response.headers,
+        responseBody: responseBody,
+        sentAt: sentAt,
+        receivedAt: receivedAt,
       );
+      networkLogged = true;
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw StateError(
+          'HTTP ${response.statusCode}: ${response.body}',
+        );
+      }
+      return _decodeResponseBody(response.body);
+    } catch (error, stackTrace) {
+      if (!networkLogged) {
+        AppDebugConsole.network(
+          method: 'GET',
+          uri: uri,
+          requestHeaders: headers,
+          statusCode: response?.statusCode,
+          responseHeaders: response?.headers,
+          responseBody: response == null
+              ? null
+              : _decodeResponseBodyForLog(response.body),
+          sentAt: sentAt,
+          receivedAt: DateTime.now(),
+          error: error,
+        );
+      }
+      AppDebugConsole.log(
+        'network',
+        'GET $path failed.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
     }
-    return _decodeResponseBody(response.body);
   }
 
   static Map<String, dynamic> _decodeResponseBody(String raw) {
@@ -701,6 +792,17 @@ class UploadService {
       return decoded.cast<String, dynamic>();
     }
     return <String, dynamic>{'value': decoded};
+  }
+
+  static Object? _decodeResponseBodyForLog(String raw) {
+    if (raw.trim().isEmpty) {
+      return <String, dynamic>{};
+    }
+    try {
+      return jsonDecode(raw);
+    } catch (_) {
+      return raw;
+    }
   }
 
   static Uri _apiUri(String serverBaseUrl, String path) {

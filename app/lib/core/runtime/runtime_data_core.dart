@@ -164,7 +164,7 @@ class RuntimeDataCore {
           continue;
         }
 
-        await StorageLayer.insertVital(
+        final inserted = await StorageLayer.insertVital(
           options.storageContext,
           DeviceVitalRecord(
             id: '${options.idPrefix}-${TimeHelper.utcNow().microsecondsSinceEpoch}-$index',
@@ -183,7 +183,9 @@ class RuntimeDataCore {
             uploadState: 'queued',
           ),
         );
-        insertedRows += 1;
+        if (inserted) {
+          insertedRows += 1;
+        }
       }
       return insertedRows;
     }
@@ -198,7 +200,7 @@ class RuntimeDataCore {
       return 0;
     }
 
-    await StorageLayer.insertVital(
+    final inserted = await StorageLayer.insertVital(
       options.storageContext,
       DeviceVitalRecord(
         id: '${options.idPrefix}-${TimeHelper.utcNow().microsecondsSinceEpoch}',
@@ -216,7 +218,7 @@ class RuntimeDataCore {
         uploadState: 'queued',
       ),
     );
-    return 1;
+    return inserted ? 1 : 0;
   }
 
   static Future<int> persistSupplementalMetrics({
@@ -230,7 +232,7 @@ class RuntimeDataCore {
   }) async {
     var insertedRows = 0;
     if (result.steps != null && result.steps! > 0) {
-      await StorageLayer.insertMetric(
+      final inserted = await StorageLayer.insertMetric(
         storageContext,
         DeviceMetricRecord(
           id: '$idPrefix-steps-${TimeHelper.utcNow().microsecondsSinceEpoch}',
@@ -251,7 +253,9 @@ class RuntimeDataCore {
           uploadState: 'queued',
         ),
       );
-      insertedRows += 1;
+      if (inserted) {
+        insertedRows += 1;
+      }
     }
     return insertedRows;
   }

@@ -4,6 +4,8 @@ import 'dart:developer' as developer;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_debug_console.dart';
+
 class RuntimeLogRecord {
   const RuntimeLogRecord({
     required this.id,
@@ -175,6 +177,12 @@ void runtimeLog(
 }) {
   final now = DateTime.now().toUtc();
   final line = '[$scope] $message';
+  AppDebugConsole.log(
+    scope,
+    message,
+    error: error,
+    stackTrace: stackTrace,
+  );
   if (_shouldPersistRuntimeLog(
     scope: scope,
     message: message,

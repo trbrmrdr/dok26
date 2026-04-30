@@ -1,3 +1,0 @@
-captured_at=2026-04-12T14:25:30Z
-serial=147734e1
-adb=/Users/trbrmrdr/Library/Android/sdk//platform-tools/adb

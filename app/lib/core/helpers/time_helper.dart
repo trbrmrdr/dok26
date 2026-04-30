@@ -25,7 +25,11 @@ class TimeHelper {
     return formatNextDueLabelSeconds(isoString, minutes * 60);
   }
 
-  static String formatNextDueLabelSeconds(String? isoString, int seconds) {
+  static String formatNextDueLabelSeconds(
+    String? isoString,
+    int seconds, {
+    DateTime? now,
+  }) {
     if (isoString == null || isoString.isEmpty) {
       return 'ожидаем первый запуск';
     }
@@ -34,12 +38,12 @@ class TimeHelper {
       return 'неизвестно';
     }
     final dueAt = parsed.add(Duration(seconds: seconds <= 0 ? 1 : seconds));
-    final diff = dueAt.difference(utcNow());
+    final diff = dueAt.difference((now ?? utcNow()).toUtc());
     if (diff.inSeconds <= 0) {
       return 'доступно сейчас';
     }
-    if (diff.inMinutes < 1) {
-      return 'меньше минуты';
+    if (diff.inSeconds < 60) {
+      return 'через ${diff.inSeconds} сек';
     }
     if (diff.inHours < 1) {
       return 'через ${diff.inMinutes} мин';
@@ -47,7 +51,7 @@ class TimeHelper {
     return 'через ${diff.inHours} ч';
   }
 
-  static String formatTimestampLabel(String? isoString) {
+  static String formatTimestampLabel(String? isoString, {DateTime? now}) {
     if (isoString == null || isoString.isEmpty) {
       return 'ещё не было';
     }
@@ -57,9 +61,12 @@ class TimeHelper {
     }
 
     final local = parsed.toLocal();
-    final diff = DateTime.now().difference(local);
-    if (diff.inSeconds < 45) {
+    final diff = (now ?? DateTime.now()).difference(local);
+    if (diff.inSeconds < 5) {
       return 'только что';
+    }
+    if (diff.inSeconds < 60) {
+      return '${diff.inSeconds} сек назад';
     }
     if (diff.inMinutes < 60) {
       return '${diff.inMinutes} мин назад';

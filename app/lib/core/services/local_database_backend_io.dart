@@ -18,39 +18,77 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
   final Database _db;
 
   @override
-  Future<void> insertLocation(DeviceLocationRecord record) async {
+  Future<bool> insertLocation(DeviceLocationRecord record) async {
+    final isNew = await _isNewMeasuredRecord(
+      table: 'location_samples',
+      timeColumn: 'measured_at_iso',
+      measuredAtIso: record.measuredAtIso,
+      wardId: record.wardId,
+      deviceId: record.deviceId,
+      sourceAdapterId: record.sourceAdapterId,
+    );
+    if (!isNew) {
+      return false;
+    }
     await _db.insert(
       'location_samples',
       record.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    return true;
   }
 
   @override
-  Future<void> insertMetric(DeviceMetricRecord record) async {
+  Future<bool> insertMetric(DeviceMetricRecord record) async {
+    final isNew = await _isNewMeasuredRecord(
+      table: 'metric_samples',
+      timeColumn: 'measured_at_iso',
+      measuredAtIso: record.measuredAtIso,
+      wardId: record.wardId,
+      deviceId: record.deviceId,
+      sourceAdapterId: record.sourceAdapterId,
+      metricKey: record.metricKey,
+    );
+    if (!isNew) {
+      return false;
+    }
     await _db.insert(
       'metric_samples',
       record.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    return true;
   }
 
   @override
-  Future<void> insertDeviceState(DeviceStateRecord record) async {
+  Future<bool> insertDeviceState(DeviceStateRecord record) async {
     await _db.insert(
       'device_state_samples',
       record.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    return true;
   }
 
   @override
-  Future<void> insertVital(DeviceVitalRecord record) async {
+  Future<bool> insertVital(DeviceVitalRecord record) async {
+    final isNew = await _isNewMeasuredRecord(
+      table: 'vital_samples',
+      timeColumn: 'measured_at_iso',
+      measuredAtIso: record.measuredAtIso,
+      wardId: record.wardId,
+      deviceId: record.deviceId,
+      sourceAdapterId: record.sourceAdapterId,
+    );
+    if (!isNew) {
+      return false;
+    }
     await _db.insert(
       'vital_samples',
       record.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    return true;
   }
 
   @override
@@ -397,6 +435,55 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
       'UPDATE $table SET upload_state = ? WHERE id IN ($placeholders)',
       <Object?>['uploaded', ...ids],
     );
+  }
+
+  Future<bool> _isNewMeasuredRecord({
+    required String table,
+    required String timeColumn,
+    required String measuredAtIso,
+    required String wardId,
+    required String deviceId,
+    required String sourceAdapterId,
+    String? metricKey,
+  }) async {
+    final nextMeasuredAt = DateTime.tryParse(measuredAtIso)?.toUtc();
+    if (nextMeasuredAt == null) {
+      return false;
+    }
+
+    final whereParts = <String>[
+      'ward_id = ?',
+      'device_id = ?',
+      'source_adapter_id = ?',
+    ];
+    final whereArgs = <Object?>[
+      wardId,
+      deviceId,
+      sourceAdapterId,
+    ];
+    if (metricKey != null) {
+      whereParts.add('metric_key = ?');
+      whereArgs.add(metricKey);
+    }
+
+    final rows = await _db.query(
+      table,
+      columns: <String>[timeColumn],
+      where: whereParts.join(' AND '),
+      whereArgs: whereArgs,
+      orderBy: '$timeColumn DESC',
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      return true;
+    }
+
+    final latestRaw = rows.first[timeColumn] as String?;
+    final latestMeasuredAt = DateTime.tryParse(latestRaw ?? '')?.toUtc();
+    if (latestMeasuredAt == null) {
+      return true;
+    }
+    return nextMeasuredAt.isAfter(latestMeasuredAt);
   }
 }
 

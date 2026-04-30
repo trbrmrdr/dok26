@@ -65,7 +65,6 @@ class ProfileScreen extends BaseScreen {
       bool? notifyAppRestartedDev,
       bool? notifyAppUpdateAvailable,
       bool? notifyAppUpdateProgress,
-      bool? allowDemoData,
     }) {
       return settings.copyWith(
         pushEnabled: pushEnabled,
@@ -94,7 +93,6 @@ class ProfileScreen extends BaseScreen {
         notifyAppRestartedDev: notifyAppRestartedDev,
         notifyAppUpdateAvailable: notifyAppUpdateAvailable,
         notifyAppUpdateProgress: notifyAppUpdateProgress,
-        allowDemoData: allowDemoData,
       );
     }
 
@@ -388,27 +386,6 @@ class ProfileScreen extends BaseScreen {
                       ),
                     ),
                   ]),
-                  const SizedBox(height: AppTokens.space12),
-                  Wrap(
-                    spacing: AppTokens.space10,
-                    runSpacing: AppTokens.space10,
-                    children: <Widget>[
-                      layerActionButton(
-                        label: 'Превью: new data',
-                        onPressed: () =>
-                            controller.sendNotificationPreview('new_data'),
-                        tone: LayerButtonTone.subtle,
-                        expand: false,
-                      ),
-                      layerActionButton(
-                        label: 'Превью: manual sync',
-                        onPressed: () =>
-                            controller.sendNotificationPreview('manual_sync'),
-                        tone: LayerButtonTone.subtle,
-                        expand: false,
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ],
@@ -546,13 +523,6 @@ class ProfileScreen extends BaseScreen {
                 layerActionButton(
                   label: 'Разрешить установку APK',
                   onPressed: () => controller.openInstallUnknownAppsSettings(),
-                  tone: LayerButtonTone.subtle,
-                  expand: false,
-                ),
-                layerActionButton(
-                  label: 'Превью: app update',
-                  onPressed: () =>
-                      controller.sendNotificationPreview('app_update'),
                   tone: LayerButtonTone.subtle,
                   expand: false,
                 ),
@@ -698,14 +668,6 @@ class ProfileScreen extends BaseScreen {
                 mutateSettings(
                   gpsMinDistanceM: settings.gpsMinDistanceM + 10,
                 ),
-              ),
-            ),
-            layerSwitchTile(
-              title: 'Разрешить demo data',
-              subtitle: 'Только для локальной проверки пустых состояний.',
-              value: settings.allowDemoData,
-              onChanged: (value) => controller.updateSettings(
-                mutateSettings(allowDemoData: value),
               ),
             ),
           ]),

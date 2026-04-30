@@ -274,28 +274,28 @@ class StorageLayer {
     return context.localDatabase.markDeviceStatesUploaded(ids);
   }
 
-  static Future<void> insertVital(
+  static Future<bool> insertVital(
     StorageLayerContext context,
     DeviceVitalRecord record,
   ) {
     return context.localDatabase.insertVital(record);
   }
 
-  static Future<void> insertMetric(
+  static Future<bool> insertMetric(
     StorageLayerContext context,
     DeviceMetricRecord record,
   ) {
     return context.localDatabase.insertMetric(record);
   }
 
-  static Future<void> insertLocation(
+  static Future<bool> insertLocation(
     StorageLayerContext context,
     DeviceLocationRecord record,
   ) {
     return context.localDatabase.insertLocation(record);
   }
 
-  static Future<void> insertDeviceState(
+  static Future<bool> insertDeviceState(
     StorageLayerContext context,
     DeviceStateRecord record,
   ) {

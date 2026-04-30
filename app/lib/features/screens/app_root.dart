@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/runtime/app_debug_console.dart';
 import '../../core/state/app_scope.dart';
 import '../widgets/permission_center_sheet.dart';
 import 'app_routes.dart';
@@ -65,6 +66,10 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     if (_currentRoute == normalized) {
       return;
     }
+    AppDebugConsole.action(
+      'navigate $_currentRoute -> $normalized',
+      scope: 'nav',
+    );
     setState(() {
       _currentRoute = normalized;
     });

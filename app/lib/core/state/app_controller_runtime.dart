@@ -26,31 +26,6 @@ extension AppControllerRuntime on AppController {
     await persistStateImpl();
   }
 
-  Future<void> enableDemoMode() async {
-    _prefsState = prefsState.copyWith(
-      settings: prefsState.settings.copyWith(allowDemoData: true),
-    );
-    if (uiSummary.wards.isEmpty) {
-      addDemoWard();
-      return;
-    }
-    commitStateImpl('Демо-данные включены только по ручному запросу.');
-  }
-
-  Future<void> disableDemoMode() async {
-    _prefsState = prefsState.copyWith(
-      settings: prefsState.settings.copyWith(allowDemoData: false),
-    );
-    final realWardPresent = uiSummary.wards.any(
-      (ward) => ward.name != Ward.placeholder().name,
-    );
-    if (!realWardPresent && !hasPersistedVitals && !hasPersistedLocations) {
-      _uiSummary = UiSummaryState.seed();
-    }
-    await refreshLocalDatabaseStateImpl();
-    commitStateImpl('Демо-данные отключены.');
-  }
-
   void selectWard(String wardId) {
     _uiSummary = uiSummary.copyWith(selectedWardId: wardId);
     _notify();
@@ -149,42 +124,6 @@ extension AppControllerRuntime on AppController {
     commitStateImpl('Тревога подтверждена.');
   }
 
-  void addDemoWard() {
-    final nextId = 'ward-${DateTime.now().millisecondsSinceEpoch}';
-    final nextWard = Ward(
-      id: nextId,
-      name: 'Демо-профиль',
-      age: 0,
-      relation: 'demo',
-      locationLabel: 'Демо-точка',
-      locationAge: 'только что',
-      online: true,
-      lastPulse: 82,
-      spo2: 97,
-      batteryPct: 76,
-      syncAge: 'только что',
-      note: 'Демо-данные показаны только по явному запросу.',
-      diagnosis: '',
-      medicines: '',
-      allergies: '',
-      doctor: '',
-      doctorPhone: '',
-      emergencyNote: '',
-      permissions: const WardPermissions(
-        vitals: true,
-        location: true,
-        alerts: true,
-      ),
-      pulseHistory: const <int>[80, 82, 83, 81, 82, 84, 82],
-      alerts: const <WardAlert>[],
-    );
-    _uiSummary = uiSummary.copyWith(
-      wards: <Ward>[nextWard, ...uiSummary.wards],
-      selectedWardId: nextId,
-    );
-    commitStateImpl('Демо-профиль добавлен вручную.');
-  }
-
   void toggleWardPermission(String permissionKey) {
     final ward = selectedWard;
     final permissions = ward.permissions;
@@ -205,9 +144,7 @@ extension AppControllerRuntime on AppController {
     _recentLocationRecords = const <DeviceLocationRecord>[];
     _recentDeviceStateRecords = const <DeviceStateRecord>[];
     _localDatabaseSummary = LocalDatabaseSummary.empty();
-    if (!isDemoModeEnabled) {
-      _uiSummary = UiSummaryState.seed();
-    }
+    _uiSummary = UiSummaryState.seed();
     await persistStateImpl();
     _notify();
     setFlash(
@@ -216,29 +153,6 @@ extension AppControllerRuntime on AppController {
         text: 'Локальная база очищена.',
       ),
     );
-  }
-
-  void nudgeSelectedWard() {
-    if (!isDemoModeEnabled) {
-      commitStateImpl(
-        'Preview доступен только после ручного включения демо-режима.',
-        tone: FlashTone.info,
-      );
-      return;
-    }
-    final ward = selectedWard;
-    final random = Random();
-    final nextPulse = max(60, ward.lastPulse + (random.nextBool() ? 2 : -2));
-    replaceWardImpl(
-      ward.copyWith(
-        lastPulse: nextPulse,
-        syncAge: 'сейчас',
-        locationAge: '1 мин назад',
-        batteryPct: max(12, ward.batteryPct - 1),
-        pulseHistory: <int>[...ward.pulseHistory.skip(1), nextPulse],
-      ),
-    );
-    commitStateImpl('Локальный preview обновлён.');
   }
 
   Future<void> refreshSystemPermissionStateImpl({
@@ -313,12 +227,11 @@ extension AppControllerRuntime on AppController {
       return;
     }
 
-    if (!isBluetoothEnabled) {
+    if (current.adapterId != 'health_layer' && !isBluetoothEnabled) {
       return;
     }
 
-    final latestIso =
-        latestDeviceStateRecord?.recordedAtIso ?? current.lastSyncAtIso;
+    final latestIso = _foregroundFreshnessIsoFor(current);
     if (!force && !_isRefreshStale(latestIso)) {
       return;
     }
@@ -331,6 +244,18 @@ extension AppControllerRuntime on AppController {
       isoString,
       max(1, prefsState.settings.latestSyncSeconds),
     );
+  }
+
+  String? _foregroundFreshnessIsoFor(DeviceBinding current) {
+    if (current.adapterId == 'health_layer' ||
+        (prefsState.settings.healthConnectEnabled &&
+            hasHealthConnectAvailable)) {
+      return latestMetricRecord?.measuredAtIso ??
+          latestVitalRecord?.measuredAtIso ??
+          latestDeviceStateRecord?.recordedAtIso ??
+          current.lastSyncAtIso;
+    }
+    return latestDeviceStateRecord?.recordedAtIso ?? current.lastSyncAtIso;
   }
 
   Future<AppPermissionActionOutcome> handlePermissionActionImpl(
@@ -393,17 +318,6 @@ extension AppControllerRuntime on AppController {
     }
 
     commitStateImpl('GPS обновлён. ${result.message}');
-  }
-
-  Future<void> sendNotificationPreview(String type) async {
-    final result =
-        await NotificationsLayer.sendPreview(_notificationsLayerContext, type);
-    _commit(
-      result.shown
-          ? 'Уведомление отправлено.'
-          : 'Не удалось показать уведомление. Проверь системный доступ к уведомлениям.',
-      tone: result.shown ? FlashTone.success : FlashTone.info,
-    );
   }
 
   void restartGpsPolicyLoopImpl() =>
@@ -531,6 +445,34 @@ extension AppControllerRuntime on AppController {
     if (notify || previousAvailable != _serverSyncState.serverAvailable) {
       _notify();
     }
+  }
+
+  Future<void> refreshServerSyncNowImpl() async {
+    _serverSyncState = await StorageLayer.loadServerSyncState();
+    _notify();
+
+    await refreshSystemPermissionStateImpl(notify: false);
+    await ensureBackgroundRuntimeImpl(reason: 'manual_server_sync');
+    await syncServerPolicyImpl(force: true, notifyUser: true);
+
+    if (!headlessRuntimeOwnsCollection) {
+      await _runUploadTick(force: true);
+    } else {
+      _serverSyncState = await StorageLayer.loadServerSyncState();
+    }
+
+    await refreshLocalDatabaseStateImpl(notify: true);
+    final label = formatTimestampLabelImpl(lastSuccessfulServerSyncIso);
+    setFlash(
+      FlashMessage(
+        tone: _serverSyncState.serverAvailable
+            ? FlashTone.success
+            : FlashTone.info,
+        text: _serverSyncState.serverAvailable
+            ? 'Сервер обновлён: $label'
+            : serverUnavailableLabel,
+      ),
+    );
   }
 
   Future<void> checkServerConnectionImpl() async {
@@ -722,12 +664,12 @@ extension AppControllerRuntime on AppController {
       return;
     }
 
-    if (current.isTestDevice || !isBluetoothEnabled) {
+    if (current.isTestDevice ||
+        (current.adapterId != 'health_layer' && !isBluetoothEnabled)) {
       return;
     }
 
-    final latestIso =
-        latestDeviceStateRecord?.recordedAtIso ?? current.lastSyncAtIso;
+    final latestIso = _foregroundFreshnessIsoFor(current);
     if (!_isRefreshStale(latestIso)) {
       return;
     }
@@ -826,7 +768,7 @@ extension AppControllerRuntime on AppController {
     return _isRecentHealthConnectRateLimited(latestDeviceStateRecord);
   }
 
-  Future<void> refreshLocalDatabaseStateImpl() async {
+  Future<void> refreshLocalDatabaseStateImpl({bool notify = false}) async {
     final wardId = currentWardStorageId;
     final deviceId = activeDevice?.deviceId;
     final nextLocalState = await StorageLayer.loadLocalState(
@@ -842,6 +784,9 @@ extension AppControllerRuntime on AppController {
     _recentDeviceStateRecords = nextLocalState.recentDeviceStateRecords;
     _serverSyncState = await StorageLayer.loadServerSyncState();
     rebuildSelectedWardFromLocalSummaryImpl();
+    if (notify) {
+      _notify();
+    }
   }
 
   void rebuildSelectedWardFromLocalSummaryImpl() {

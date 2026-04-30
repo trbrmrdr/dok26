@@ -213,7 +213,7 @@ CREATE TABLE IF NOT EXISTS dok26.health_chunks (
   owner_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE, -- владелец/пациент
   device_id TEXT NOT NULL REFERENCES dok26.devices(id) ON DELETE CASCADE, -- Health Connect/часы/телефонный источник
   chunk_key TEXT NOT NULL, -- идемпотентный ключ health пакета
-  source_adapter_id TEXT NOT NULL DEFAULT 'health_connect', -- health_connect, ble, vendor_cloud и т.п.
+  source_adapter_id TEXT NOT NULL DEFAULT 'health_connect', -- health_connect, android_health_layer, zepp_app_sdk, ble, vendor_cloud и т.п.
   recorded_start_at TIMESTAMPTZ NOT NULL, -- время первого sample
   recorded_end_at TIMESTAMPTZ NOT NULL, -- время последнего sample
   received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- когда сервер получил пакет
@@ -362,7 +362,8 @@ SELECT
   rlc.recorded_end_at AS latest_log_at, -- время последнего log event
   rlc.max_level AS latest_log_level, -- максимальный уровень в последнем log chunk
   rlc.summary AS latest_log_summary, -- компактное summary логов
-  d.updated_at -- когда карточка устройства менялась
+  d.updated_at, -- когда карточка устройства менялась
+  ds.app_state AS latest_app_state -- app sync/upload/server policy state
 FROM dok26.devices d
 LEFT JOIN LATERAL (
   SELECT * FROM dok26.device_snapshots item

@@ -89,13 +89,6 @@ class WatchScreen extends BaseScreen {
                     tone: LayerButtonTone.outline,
                     expand: false,
                   ),
-                  if (controller.canAddTestDevice)
-                    layerActionButton(
-                      label: 'Добавить test-device',
-                      onPressed: controller.addTestDeviceForDebug,
-                      tone: LayerButtonTone.subtle,
-                      expand: false,
-                    ),
                 ],
               ),
               if (controller.currentPlatform ==
@@ -179,7 +172,7 @@ class WatchScreen extends BaseScreen {
           child: active == null
               ? Text(
                   controller.hasHealthConnectAvailable
-                      ? 'Если Mi Fitness уже синхронизирует данные в Health Connect, можно запускать system-only sync даже без BLE-подключения часов внутри приложения.'
+                      ? 'Если Mi Fitness или Haylou Fun уже синхронизируют данные в Health Connect, можно запускать system-only sync даже без BLE-подключения часов внутри приложения.'
                       : 'Добавьте реальные часы через scan/add flow и раскройте их ниже.',
                   style: const TextStyle(color: AppTokens.textSoft),
                 )

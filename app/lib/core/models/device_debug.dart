@@ -2,10 +2,6 @@ enum DebugPlatform { android, ios, shared }
 
 enum DebugWatchState { verified, documented, pending }
 
-enum DebugMetricState { live, cached, expected }
-
-enum DebugDataOrigin { real, demo, mixed }
-
 class PermissionDefinition {
   const PermissionDefinition({
     required this.id,
@@ -32,36 +28,6 @@ class DevicePermissionState {
 
   final PermissionDefinition definition;
   final bool granted;
-}
-
-class DebugMetricSeries {
-  const DebugMetricSeries({
-    required this.id,
-    required this.label,
-    required this.unit,
-    required this.latestLabel,
-    required this.history,
-    required this.state,
-    required this.origin,
-    required this.stepSeconds,
-    required this.recordedAtLabel,
-    required this.updatedAtLabel,
-    required this.cadenceLabel,
-    required this.note,
-  });
-
-  final String id;
-  final String label;
-  final String unit;
-  final String latestLabel;
-  final List<int> history;
-  final DebugMetricState state;
-  final DebugDataOrigin origin;
-  final int stepSeconds;
-  final String recordedAtLabel;
-  final String updatedAtLabel;
-  final String cadenceLabel;
-  final String note;
 }
 
 class DebugHostDevice {
@@ -108,7 +74,6 @@ class DebugWatchDevice {
     required this.limitations,
     required this.supportedDataTypes,
     required this.requiredPermissionIds,
-    required this.metrics,
   });
 
   final String id;
@@ -133,5 +98,4 @@ class DebugWatchDevice {
   final List<String> limitations;
   final List<String> supportedDataTypes;
   final List<String> requiredPermissionIds;
-  final List<DebugMetricSeries> metrics;
 }

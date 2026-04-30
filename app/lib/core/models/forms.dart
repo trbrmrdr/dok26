@@ -157,7 +157,6 @@ class AppSettings {
     required this.notifyAppRestartedDev,
     required this.notifyAppUpdateAvailable,
     required this.notifyAppUpdateProgress,
-    required this.allowDemoData,
   });
 
   final bool pushEnabled;
@@ -191,7 +190,6 @@ class AppSettings {
   final bool notifyAppRestartedDev;
   final bool notifyAppUpdateAvailable;
   final bool notifyAppUpdateProgress;
-  final bool allowDemoData;
 
   AppSettings copyWith({
     bool? pushEnabled,
@@ -225,7 +223,6 @@ class AppSettings {
     bool? notifyAppRestartedDev,
     bool? notifyAppUpdateAvailable,
     bool? notifyAppUpdateProgress,
-    bool? allowDemoData,
   }) {
     return AppSettings(
       pushEnabled: pushEnabled ?? this.pushEnabled,
@@ -268,7 +265,6 @@ class AppSettings {
           notifyAppUpdateAvailable ?? this.notifyAppUpdateAvailable,
       notifyAppUpdateProgress:
           notifyAppUpdateProgress ?? this.notifyAppUpdateProgress,
-      allowDemoData: allowDemoData ?? this.allowDemoData,
     );
   }
 
@@ -304,7 +300,6 @@ class AppSettings {
         'notifyAppRestartedDev': notifyAppRestartedDev,
         'notifyAppUpdateAvailable': notifyAppUpdateAvailable,
         'notifyAppUpdateProgress': notifyAppUpdateProgress,
-        'allowDemoData': allowDemoData,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -316,7 +311,7 @@ class AppSettings {
           json,
           secondsKey: 'latestSyncSeconds',
           legacyMinutesKey: 'latestSyncMinutes',
-          fallbackSeconds: 30,
+          fallbackSeconds: 60,
           legacyDefaultMinutes: 5,
         ),
         alertsInstantly: json['alertsInstantly'] as bool? ?? true,
@@ -325,7 +320,7 @@ class AppSettings {
           json,
           secondsKey: 'gpsIntervalSeconds',
           legacyMinutesKey: 'gpsIntervalMinutes',
-          fallbackSeconds: 30,
+          fallbackSeconds: 60,
           legacyDefaultMinutes: 10,
         ),
         gpsAccuracyTargetM: _readInt(json, 'gpsAccuracyTargetM', 150),
@@ -371,7 +366,6 @@ class AppSettings {
             json['notifyAppUpdateAvailable'] as bool? ?? true,
         notifyAppUpdateProgress:
             json['notifyAppUpdateProgress'] as bool? ?? true,
-        allowDemoData: json['allowDemoData'] as bool? ?? false,
       );
 
   static int _readInt(
@@ -491,10 +485,10 @@ class AppPrefsState {
           telegramFallback: true,
           geofenceAlerts: true,
           weeklyDigest: false,
-          latestSyncSeconds: 30,
+          latestSyncSeconds: 60,
           alertsInstantly: true,
           gpsEnabled: true,
-          gpsIntervalSeconds: 30,
+          gpsIntervalSeconds: 60,
           gpsAccuracyTargetM: 150,
           gpsRetryPoorAccuracySeconds: 30,
           gpsMinDistanceM: 50,
@@ -518,7 +512,6 @@ class AppPrefsState {
           notifyAppRestartedDev: false,
           notifyAppUpdateAvailable: true,
           notifyAppUpdateProgress: true,
-          allowDemoData: false,
         ),
       );
 }
@@ -756,27 +749,37 @@ class DeviceRuntimeState {
       };
 
   factory DeviceRuntimeState.fromJson(Map<String, dynamic> json) => (() {
-        final binding = json['deviceBinding'] == null
+        final loadedBinding = json['deviceBinding'] == null
             ? null
             : DeviceBinding.fromJson(
                 (json['deviceBinding'] as Map<dynamic, dynamic>)
                     .cast<String, dynamic>(),
               );
+        final binding =
+            loadedBinding?.isTestDevice == true ? null : loadedBinding;
         final connected =
             ((json['connectedDevices'] as List<dynamic>? ?? <dynamic>[]).map(
           (item) => DeviceBinding.fromJson(
             (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
           ),
-        )).toList();
+        )).where((item) => !item.isTestDevice).toList();
         final fallbackConnected = connected.isEmpty && binding != null
             ? <DeviceBinding>[binding]
             : connected;
+        final requestedActiveId = json['activeDeviceId'] as String?;
+        final activeDeviceId = fallbackConnected.any(
+          (item) => item.deviceId == requestedActiveId,
+        )
+            ? requestedActiveId
+            : binding?.deviceId ??
+                (fallbackConnected.isEmpty
+                    ? null
+                    : fallbackConnected.first.deviceId);
 
         return DeviceRuntimeState(
           selectedAdapterId:
               json['selectedAdapterId'] as String? ?? 'vendor_sdk',
-          activeDeviceId:
-              json['activeDeviceId'] as String? ?? binding?.deviceId,
+          activeDeviceId: activeDeviceId,
           permissionGrants: ((json['permissionGrants']
                       as Map<dynamic, dynamic>? ??
                   <dynamic, dynamic>{})

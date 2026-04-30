@@ -69,6 +69,8 @@
 - текущие статусы пишет в `shared_prefs/MMKV`;
 - историю пишет в `Room/SQLite`;
 - app умеет синкать данные в `Health Connect`;
+- фактическая запись в `Health Connect` закрыта внутренним флагом `is_bind_google_health`;
+- текущий снимок Health Connect показывает `0` строк от `com.yingsheng.hayloufun`, хотя Zepp и Mi Fitness уже пишут данные в ту же базу;
 - app почти наверняка общается с backend через `OkHttp/Retrofit`;
 - в APK найдены следы `Firebase/GCP`, в том числе `haylou-fun.appspot.com`.
 
@@ -76,13 +78,16 @@
 
 - читать пульс из web напрямую нельзя;
 - главный технический шлюз сейчас не часы, а `Haylou Fun`;
+- production-путь L1 возможен только после ручной привязки Haylou Fun к Health Connect и реального экспорта строк Haylou в системную базу;
+- если Haylou Fun не экспортирует, нужен отдельный L2 BLE-протокол, а текущий generic GATT collector для LS05s недостаточен;
 - для MVP нам нужен свой ingestion слой по модели:
   `watch -> companion app/native bridge -> local storage -> наш сервер`;
 - web-интерфейс потом читает уже наш сервер, а не BLE напрямую.
 
 ## Next Checks
 
-1. Снять `adb_watch_logcat.sh` при открытии экранов пульса, сна и ручного измерения.
-2. Включить `adb_bt_hci_snoop.sh` и поймать низкоуровневый BLE обмен.
-3. Повторно снять root dump после появления `sleep/spo2/stress`.
-4. Отдельно проверить сетевой трафик app и SSL pinning.
+1. В Haylou Fun открыть third-party sync / `Sync to Health Connect`, выдать все write permissions и обновить данные часов.
+2. Повторить `adb_haylou_root_pull.sh` и `sqlite_healthconnect_summary.sh`, проверить строки от `com.yingsheng.hayloufun`.
+3. Снять `adb_watch_logcat.sh` при открытии экранов пульса, сна и ручного измерения.
+4. Включить `adb_bt_hci_snoop.sh` и поймать низкоуровневый BLE обмен.
+5. Отдельно проверить сетевой трафик app и SSL pinning.

@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/design/app_tokens.dart';
 import 'app_ui.dart';
 
-enum ChartDataMode { demo, mixed, real }
+enum ChartDataMode { real }
 
 class TimeSeriesChartConfig {
   const TimeSeriesChartConfig({
@@ -136,12 +136,11 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
                     const SizedBox(height: AppTokens.space16),
                     appPanel(
                       context: context,
-                      eyebrow: 'последний sample',
+                      eyebrow: 'последнее измерение',
                       title: hasPoints ? config.latestLabel : 'Данных пока нет',
-                      body:
-                          hasPoints
-                              ? '${config.unit} · ${config.recordedAtLabel}\nPinch to zoom, drag to move по шкале времени.'
-                              : 'Локальная история для этого графика ещё не накопилась. Когда появятся записи, здесь откроется timeline.',
+                      body: hasPoints
+                          ? '${config.unit} · ${config.recordedAtLabel}\nPinch to zoom, drag to move по шкале времени.'
+                          : 'Локальная история для этого графика ещё не накопилась. Когда появятся записи, здесь откроется timeline.',
                       child: Row(
                         children: <Widget>[
                           actionButton(
@@ -219,7 +218,8 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
                                         transformationController:
                                             _transformController,
                                         constrained: false,
-                                        boundaryMargin: const EdgeInsets.all(48),
+                                        boundaryMargin:
+                                            const EdgeInsets.all(48),
                                         minScale: 1,
                                         maxScale: 6,
                                         panEnabled: true,
@@ -470,18 +470,6 @@ class _ModeChip extends StatelessWidget {
           const Color(0x2546725F),
           AppTokens.success,
           'real data',
-        ),
-      ChartDataMode.mixed => (
-          const Color(0x1A8A6A53),
-          const Color(0x258A6A53),
-          AppTokens.control,
-          'demo / real',
-        ),
-      ChartDataMode.demo => (
-          const Color(0x1AAE6E44),
-          const Color(0x22AE6E44),
-          AppTokens.warning,
-          'полное demo',
         ),
     };
 

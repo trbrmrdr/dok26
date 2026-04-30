@@ -113,3 +113,57 @@ Health/часы пишут данные в локальную базу неза�
 - optional notice: `id`, `title`, `body`.
 
 Серверный policy не должен ломать web: неподдерживаемые платформенные модули просто пропускаются, но общие настройки и upload-слой остаются совместимыми.
+
+## 8. Текущая задача: Health/GPS freshness и удаление demo/sample пути
+
+Контекст задачи от 2026-04-30:
+
+- Health Connect в приложении выглядит так, будто подтягивает старые данные, хотя в источнике уже есть новые.
+- Ручной sync из UI может показать данные, а автоматический фон при этом не всегда собирает их в нужный момент.
+- GPS и Health должны работать одинаково по принципу outbox: слой собирает реальные данные, storage решает, новая ли запись, upload отправляет только pending.
+- Старые/дублирующиеся измерения нельзя сохранять в локальную базу и нельзя отправлять на сервер повторно.
+- Все demo/sample данные и видимые demo/sample подписи должны быть убраны из release-пути.
+
+Что уже видно в коде:
+
+- `BackgroundRuntime` для Health Connect местами решает freshness по `device_state_samples`, а не по последнему реальному `vital_samples` / `metric_samples`.
+- `HealthConnectBridge` отдаёт последний snapshot из lookback-window; без локальной дедупликации один и тот же старый health sample может попасть в базу повторно с новым local id.
+- Steps aggregate должен иметь timestamp последней underlying `StepsRecord`, иначе steps-only результат может получить `now` и выглядеть как новый, хотя источник не обновился.
+- GPS policy сейчас сохраняет policy-loop точки без общей storage-проверки на старый timestamp/дубликат; min-distance частично применяется только manual-flow.
+- Дефолты в rules и в коде/серверном policy должны быть сведены к одному набору значений.
+
+План исправления:
+
+1. Вынести freshness/dedupe в общий data-core/storage путь:
+   - для `vital_samples`, `metric_samples`, `location_samples` перед записью проверять фактическое `measured_at_iso`;
+   - если sample не новее последней записи того же слоя/источника или является тем же измерением, не сохранять его;
+   - не создавать pending-строку для старого sample.
+2. Разделить health timing:
+   - Health Connect due считать по последнему health sample (`lastVital` / `lastMetric`), а не по последнему `device_state`;
+   - `device_state` оставлять как след попытки/ошибки, но он не должен маскировать отсутствие новых health данных;
+   - rate-limit/backoff Health Connect остаётся отдельным стоп-сигналом.
+3. Исправить Health Connect timestamp:
+   - для steps читать latest `StepsRecord.endTime` даже при preferred source;
+   - не присваивать `now` агрегату steps, если underlying steps не обновлялись.
+4. Синхронизировать config:
+   - проверить `AppSettings.seed`, `AppSettings.fromJson`, `mobile-policy.service.ts` и UI;
+   - фактические дефолты GPS/Health/upload должны совпадать с этим rules-файлом;
+   - серверный policy должен переопределять только поддержанные поля и не ломать fallback.
+5. Доработать listing данных:
+   - экран `Данные` должен явно показывать GPS и Health (`vitals` + `metrics`) как реальные локальные списки, а не только маленький recent-срез;
+   - server/admin listing должен позволять проверить принятые GPS/Health chunks и timestamps.
+6. Убрать demo/sample release-путь:
+   - `allowDemoData` удалить из настроек и UI, старые persisted значения игнорировать;
+   - кнопки/test device/demo labels не должны существовать в runtime/UI;
+   - `ConnectorAdapter.fetchLatest` не должен генерировать pulse/SpO2/battery из текущего ward как fallback;
+   - если для слоя/платформы нет реального collector, sync должен завершаться без записи vitals/metrics;
+   - видимые подписи `demo / real`, `полное demo`, `sample` в пользовательском UI заменить на реальные нейтральные статусы или убрать.
+
+Definition of done для этой задачи:
+
+- Если Health Connect возвращает тот же старый timestamp, локальная база не получает новую строку.
+- Если Health Connect получает новый timestamp, строка появляется в локальной базе и уходит на сервер ближайшим upload tick.
+- Если Health Connect permission выдан или обновлён, модуль делает быстрый сбор без ожидания ручного sync.
+- GPS не пишет старые/повторные точки и не шлёт их повторно.
+- В приложении и серверной админке можно увидеть фактические GPS/Health timestamps и pending/uploaded состояние.
+- Release UI не показывает demo/sample надписи.

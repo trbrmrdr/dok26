@@ -621,8 +621,7 @@ object HealthConnectBridge {
         val stepsOrigin =
             if (
                 steps != null &&
-                    HealthPermission.getReadPermission(StepsRecord::class) in grantedPermissions &&
-                    preferredSourcePackageName.isNullOrBlank()
+                    HealthPermission.getReadPermission(StepsRecord::class) in grantedPermissions
             ) {
                 readLatestStepsOrigin(
                     client = client,

@@ -32,7 +32,20 @@ class _WebLocalDatabaseBackend implements LocalDatabaseBackend {
   final List<DeviceStateRecord> _deviceStates;
 
   @override
-  Future<void> insertLocation(DeviceLocationRecord record) async {
+  Future<bool> insertLocation(DeviceLocationRecord record) async {
+    if (!_isNewMeasuredRecord<DeviceLocationRecord>(
+      _locations,
+      measuredAtIso: record.measuredAtIso,
+      wardId: record.wardId,
+      deviceId: record.deviceId,
+      sourceAdapterId: record.sourceAdapterId,
+      readMeasuredAtIso: (item) => item.measuredAtIso,
+      readWardId: (item) => item.wardId,
+      readDeviceId: (item) => item.deviceId,
+      readSourceAdapterId: (item) => item.sourceAdapterId,
+    )) {
+      return false;
+    }
     _upsertRecord<DeviceLocationRecord>(
       _locations,
       record,
@@ -43,10 +56,26 @@ class _WebLocalDatabaseBackend implements LocalDatabaseBackend {
       readIso: (item) => item.measuredAtIso,
     );
     await _persistLocations();
+    return true;
   }
 
   @override
-  Future<void> insertMetric(DeviceMetricRecord record) async {
+  Future<bool> insertMetric(DeviceMetricRecord record) async {
+    if (!_isNewMeasuredRecord<DeviceMetricRecord>(
+      _metrics,
+      measuredAtIso: record.measuredAtIso,
+      wardId: record.wardId,
+      deviceId: record.deviceId,
+      sourceAdapterId: record.sourceAdapterId,
+      metricKey: record.metricKey,
+      readMeasuredAtIso: (item) => item.measuredAtIso,
+      readWardId: (item) => item.wardId,
+      readDeviceId: (item) => item.deviceId,
+      readSourceAdapterId: (item) => item.sourceAdapterId,
+      readMetricKey: (item) => item.metricKey,
+    )) {
+      return false;
+    }
     _upsertRecord<DeviceMetricRecord>(
       _metrics,
       record,
@@ -57,10 +86,11 @@ class _WebLocalDatabaseBackend implements LocalDatabaseBackend {
       readIso: (item) => item.measuredAtIso,
     );
     await _persistMetrics();
+    return true;
   }
 
   @override
-  Future<void> insertDeviceState(DeviceStateRecord record) async {
+  Future<bool> insertDeviceState(DeviceStateRecord record) async {
     _upsertRecord<DeviceStateRecord>(
       _deviceStates,
       record,
@@ -71,10 +101,24 @@ class _WebLocalDatabaseBackend implements LocalDatabaseBackend {
       readIso: (item) => item.recordedAtIso,
     );
     await _persistDeviceStates();
+    return true;
   }
 
   @override
-  Future<void> insertVital(DeviceVitalRecord record) async {
+  Future<bool> insertVital(DeviceVitalRecord record) async {
+    if (!_isNewMeasuredRecord<DeviceVitalRecord>(
+      _vitals,
+      measuredAtIso: record.measuredAtIso,
+      wardId: record.wardId,
+      deviceId: record.deviceId,
+      sourceAdapterId: record.sourceAdapterId,
+      readMeasuredAtIso: (item) => item.measuredAtIso,
+      readWardId: (item) => item.wardId,
+      readDeviceId: (item) => item.deviceId,
+      readSourceAdapterId: (item) => item.sourceAdapterId,
+    )) {
+      return false;
+    }
     _upsertRecord<DeviceVitalRecord>(
       _vitals,
       record,
@@ -85,6 +129,7 @@ class _WebLocalDatabaseBackend implements LocalDatabaseBackend {
       readIso: (item) => item.measuredAtIso,
     );
     await _persistVitals();
+    return true;
   }
 
   @override
@@ -374,6 +419,45 @@ class _WebLocalDatabaseBackend implements LocalDatabaseBackend {
         records[index] = update(item);
       }
     }
+  }
+
+  bool _isNewMeasuredRecord<T>(
+    Iterable<T> records, {
+    required String measuredAtIso,
+    required String wardId,
+    required String deviceId,
+    required String sourceAdapterId,
+    required String Function(T item) readMeasuredAtIso,
+    required String Function(T item) readWardId,
+    required String Function(T item) readDeviceId,
+    required String Function(T item) readSourceAdapterId,
+    String? metricKey,
+    String Function(T item)? readMetricKey,
+  }) {
+    final nextMeasuredAt = DateTime.tryParse(measuredAtIso)?.toUtc();
+    if (nextMeasuredAt == null) {
+      return false;
+    }
+
+    DateTime? latestMeasuredAt;
+    for (final item in records) {
+      if (readWardId(item) != wardId ||
+          readDeviceId(item) != deviceId ||
+          readSourceAdapterId(item) != sourceAdapterId) {
+        continue;
+      }
+      if (metricKey != null && readMetricKey?.call(item) != metricKey) {
+        continue;
+      }
+      final measuredAt = DateTime.tryParse(readMeasuredAtIso(item))?.toUtc();
+      if (measuredAt == null) {
+        continue;
+      }
+      if (latestMeasuredAt == null || measuredAt.isAfter(latestMeasuredAt)) {
+        latestMeasuredAt = measuredAt;
+      }
+    }
+    return latestMeasuredAt == null || nextMeasuredAt.isAfter(latestMeasuredAt);
   }
 
   void _sortRecords<T>(

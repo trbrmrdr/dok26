@@ -24,6 +24,7 @@ import '../layers/permissions_layer.dart';
 import '../layers/profile_layer.dart';
 import '../layers/storage_layer.dart';
 import '../layers/watch_layer.dart';
+import '../runtime/app_debug_console.dart';
 import '../runtime/runtime_log.dart';
 import '../services/app_update_service.dart';
 import '../services/browser_notification_service.dart';
@@ -40,9 +41,19 @@ part 'app_controller_devices.dart';
 part 'app_controller_runtime.dart';
 
 void _bootLog(String message) {
+  AppDebugConsole.log('boot', message);
   developer.log(message, name: 'WatchGuardBoot');
   // ignore: avoid_print
   print('WG_BOOT $message');
+}
+
+String _firstNotEmpty(List<String> values) {
+  for (final value in values) {
+    if (value.trim().isNotEmpty) {
+      return value.trim();
+    }
+  }
+  return '';
 }
 
 class AppController extends ChangeNotifier {
@@ -235,8 +246,13 @@ class AppController extends ChangeNotifier {
         : 'Сервер недоступен · $checkedAt';
   }
 
-  String get lastSuccessfulServerSyncIso =>
-      _serverSyncState.lastSuccessfulUploadAtIso;
+  String get lastSuccessfulServerSyncIso => _firstNotEmpty(<String>[
+        _serverSyncState.lastSuccessfulUploadAtIso,
+        _serverSyncState.lastUploadAtIso,
+        _serverSyncState.lastPolicyFetchAtIso,
+        _serverSyncState.lastBootstrapAtIso,
+        _serverSyncState.lastReachabilityAtIso,
+      ]);
 
   DeviceVitalRecord? get latestVitalRecord =>
       _recentVitalRecords.isEmpty ? null : _recentVitalRecords.first;
@@ -327,10 +343,6 @@ class AppController extends ChangeNotifier {
       return false;
     }
 
-    if (device.isTestDevice) {
-      return isDemoModeEnabled;
-    }
-
     final wardId = currentWardStorageId;
     final deviceId = device.deviceId;
     final hasLocalVitals = _recentVitalRecords.any(
@@ -360,7 +372,6 @@ class AppController extends ChangeNotifier {
   bool get isSyncingWard => _isSyncingWard;
   double get wardSyncProgress => _wardSyncProgress;
   String get wardSyncStatus => _wardSyncStatus;
-  bool get canAddTestDevice => kDebugMode && isDemoModeEnabled;
   bool get hasPersistedVitals => _localDatabaseSummary.vitalCount > 0;
   bool get hasPersistedMetrics => _localDatabaseSummary.metricCount > 0;
   bool get hasPersistedLocations => _localDatabaseSummary.locationCount > 0;
@@ -374,7 +385,6 @@ class AppController extends ChangeNotifier {
       currentFlowPermissions
           .where(_permissionNeedsAttention)
           .toList(growable: false);
-  bool get isDemoModeEnabled => prefsState.settings.allowDemoData;
   bool get hasRealVitals => latestVitalRecord != null;
   bool get hasRealMetrics => latestMetricRecord != null;
   bool get hasRealLocations => latestLocationRecord != null;
@@ -491,8 +501,8 @@ class AppController extends ChangeNotifier {
   }
 
   String get cacheStatus => kIsWeb
-      ? 'SharedPreferences/browser storage: настройки, onboarding, локальные vitals, metric samples, GPS и device trail.'
-      : 'SharedPreferences: настройки, onboarding, active ids и короткие UI-флаги. SQLite: локальные vitals, metric samples, GPS и device trail.';
+      ? 'SharedPreferences/browser storage: настройки, onboarding, локальные vitals, metric records, GPS и device trail.'
+      : 'SharedPreferences: настройки, onboarding, active ids и короткие UI-флаги. SQLite: локальные vitals, metric records, GPS и device trail.';
 
   bool get hasHealthConnectAvailable => _platformRuntime.healthConnectAvailable;
   bool get hasHealthConnectInstalled => _platformRuntime.healthConnectInstalled;
@@ -591,15 +601,23 @@ class AppController extends ChangeNotifier {
         identity.contains('mi watch') ||
         identity.contains('mi fit') ||
         identity.contains('mi fitness');
+    final haylouFlow = identity.contains('haylou') ||
+        identity.contains('yingsheng') ||
+        identity.contains('liesheng') ||
+        identity.contains('gloryfit');
 
     if (healthConnectProviderUpdateRequired) {
       return 'Health Connect требует установки или обновления provider. Открой Health Connect, заверши onboarding и затем повтори выдачу read-доступов.';
     }
 
     if (!hasHealthConnectInstalled) {
-      return xiaomiFlow
-          ? 'Health Connect не установлен. Для Xiaomi / Redmi / Mi Fitness это основной системный канал, через который companion app должен отдавать данные.'
-          : 'Health Connect не установлен в системе. Для Android health-layer без него данные не будут доступны.';
+      if (xiaomiFlow) {
+        return 'Health Connect не установлен. Для Xiaomi / Redmi / Mi Fitness это основной системный канал, через который companion app должен отдавать данные.';
+      }
+      if (haylouFlow) {
+        return 'Health Connect не установлен. Для Haylou Fun это L1-канал только после включения экспорта в companion app.';
+      }
+      return 'Health Connect не установлен в системе. Для Android health-layer без него данные не будут доступны.';
     }
 
     if (healthConnectManualPermissionMode) {
@@ -633,9 +651,13 @@ class AppController extends ChangeNotifier {
           : 'Health Connect подключён и уже отдал пакет данных из источника: $source.';
     }
 
-    return xiaomiFlow
-        ? 'Health Connect подключён и read-доступы выданы. Теперь нужен реальный sync из Mi Fitness в Health Connect, после чего здесь появится первый пакет.'
-        : 'Health Connect подключён и read-доступы выданы. Ждём первый пакет записей из системного health layer.';
+    if (xiaomiFlow) {
+      return 'Health Connect подключён и read-доступы выданы. Теперь нужен реальный sync из Mi Fitness в Health Connect, после чего здесь появится первый пакет.';
+    }
+    if (haylouFlow) {
+      return 'Health Connect подключён и read-доступы выданы. Для Haylou открой Haylou Fun -> third-party sync / Sync to Health Connect, выдай write-доступы Haylou Fun и обнови данные часов.';
+    }
+    return 'Health Connect подключён и read-доступы выданы. Ждём первый пакет записей из системного health layer.';
   }
 
   String get healthConnectPermissionMessage {
@@ -968,9 +990,6 @@ class AppController extends ChangeNotifier {
         commit: _commit,
       );
 
-  Future<void> addTestDeviceForDebug() =>
-      AppControllerDevices(this).addTestDeviceForDebug();
-
   Future<void> addScannedDevice(DiscoveredDevice device) =>
       AppControllerDevices(this).addScannedDevice(device);
 
@@ -1026,9 +1045,6 @@ class AppController extends ChangeNotifier {
       StorageLayer.hasShownPermissionCenter();
   Future<void> markPermissionCenterShown() =>
       StorageLayer.markPermissionCenterShown();
-  Future<void> sendNotificationPreview(String type) =>
-      AppControllerRuntime(this).sendNotificationPreview(type);
-
   Future<void> onAppLifecycleChanged(AppLifecycleState state) =>
       AppControllerRuntime(this).onAppLifecycleChangedImpl(state);
 
@@ -1066,6 +1082,9 @@ class AppController extends ChangeNotifier {
   Future<void> refreshServerReachability() =>
       AppControllerRuntime(this).refreshServerReachabilityImpl();
 
+  Future<void> refreshServerSyncNow() =>
+      AppControllerRuntime(this).refreshServerSyncNowImpl();
+
   Future<void> checkAppUpdate({bool force = true}) =>
       AppControllerRuntime(this).checkAppUpdateImpl(force: force);
 
@@ -1075,7 +1094,7 @@ class AppController extends ChangeNotifier {
   Future<void> cancelAppUpdate() =>
       AppControllerRuntime(this).cancelAppUpdateImpl();
 
-  List<int> pulseSeriesForSelectedWard({int fallbackLimit = 7}) {
+  List<int> pulseSeriesForSelectedWard() {
     final wardId = currentWardStorageId;
     final deviceId = activeDevice?.deviceId ?? '';
     final points = _recentVitalRecords
@@ -1091,12 +1110,7 @@ class AppController extends ChangeNotifier {
         .reversed
         .toList(growable: false);
     if (points.isEmpty) {
-      if (!isDemoModeEnabled) {
-        return const <int>[];
-      }
-      return selectedWard.pulseHistory
-          .take(fallbackLimit)
-          .toList(growable: false);
+      return const <int>[];
     }
     return points;
   }
@@ -1109,7 +1123,9 @@ class AppController extends ChangeNotifier {
     if (record.spo2 > 0) {
       metrics.add('SpO2 ${record.spo2}%');
     }
-    return metrics.isEmpty ? 'Health sample без метрик' : metrics.join(' · ');
+    return metrics.isEmpty
+        ? 'Health-измерение без метрик'
+        : metrics.join(' · ');
   }
 
   String formatVitalDetail(DeviceVitalRecord record) {

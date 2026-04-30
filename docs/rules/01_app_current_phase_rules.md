@@ -31,7 +31,7 @@
 - новый таб-бар на 4 экрана;
 - перенос полезной логики со старых экранов;
 - упрощение UI под Android-style full-width layout.
-- upload policy в настройках: default forced pending age `1 minute`, target chunk `15`, max chunk `30`.
+- upload policy в настройках: pending отправляется на ближайшем tick, max chunk `30`.
 
 ## 3. Что пока не делаем
 

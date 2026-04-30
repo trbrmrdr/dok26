@@ -90,10 +90,18 @@ class _GpsLayerRuntime {
       kIsWeb ? 'web.location' : 'android.location';
 
   Future<LocationCaptureResult> captureCurrentLocation() async {
+    runtimeLog(
+      'gps',
+      'Manual GPS capture requested: enabled=${_prefsState.settings.gpsEnabled}, targetAccuracy=${_prefsState.settings.gpsAccuracyTargetM}m, minDistance=${_prefsState.settings.gpsMinDistanceM}m.',
+    );
     if (!_prefsState.settings.gpsEnabled) {
       return _gpsDisabledResult();
     }
     final access = await context.locationCaptureService.inspectAccess();
+    runtimeLog(
+      'gps',
+      'Access snapshot before manual capture: serviceEnabled=${access.serviceEnabled}, permissionGranted=${access.permissionGranted}, backgroundGranted=${access.backgroundGranted}, deniedForever=${access.deniedForever}.',
+    );
     final permissionRequestedBefore =
         await AppPrefsStore.hasRequestedPermission(_locationPermissionKey);
     if (!permissionRequestedBefore) {
@@ -228,9 +236,17 @@ class _GpsLayerRuntime {
     bool silentOnSuccess = false,
   }) async {
     final active = _activeDevice;
+    runtimeLog(
+      'gps',
+      'Capture started: requestPermissionIfNeeded=$requestPermissionIfNeeded, fromPolicyLoop=$fromPolicyLoop, activeDevice=${active?.deviceId ?? 'phone-only'}, source=${active?.adapterId ?? 'gps_only'}.',
+    );
     final result = await context.locationCaptureService.captureCurrentPosition(
       _prefsState.settings,
       requestPermissionIfNeeded: requestPermissionIfNeeded,
+    );
+    runtimeLog(
+      'gps',
+      'Capture result: status=${result.status.name}, serviceEnabled=${result.serviceEnabled}, permissionGranted=${result.permissionGranted}, backgroundGranted=${result.backgroundGranted}, accuracyOk=${result.meetsAccuracyTarget}, point=${result.point?.coordinateLabel ?? 'none'}. ${result.message}',
     );
 
     context.syncLocationPermissionGrants(
@@ -284,12 +300,20 @@ class _GpsLayerRuntime {
         provider: point.provider,
         uploadState: 'queued',
       );
-      await StorageLayer.insertLocation(context.storageContext, record);
-      await context.refreshLocalDatabaseState();
-      runtimeLog(
-        'gps',
-        'Location persisted: ${point.coordinateLabel}, accuracy=${point.accuracyM.toStringAsFixed(0)} m, source=${active?.adapterId ?? 'gps_only'}, fromPolicyLoop=$fromPolicyLoop.',
-      );
+      final inserted =
+          await StorageLayer.insertLocation(context.storageContext, record);
+      if (inserted) {
+        await context.refreshLocalDatabaseState();
+        runtimeLog(
+          'gps',
+          'Location persisted: ${point.coordinateLabel}, accuracy=${point.accuracyM.toStringAsFixed(0)} m, source=${active?.adapterId ?? 'gps_only'}, fromPolicyLoop=$fromPolicyLoop.',
+        );
+      } else {
+        runtimeLog(
+          'gps',
+          'Location capture skipped by storage because measuredAt=${point.measuredAtIso} is not newer than the latest stored point for this source.',
+        );
+      }
     } else {
       runtimeLog(
         'gps',

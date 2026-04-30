@@ -5,9 +5,6 @@ class AppControllerDevices {
 
   final AppController controller;
 
-  Future<void> addTestDeviceForDebug() =>
-      WatchLayer.addTestDeviceForDebug(controller._watchLayerContext);
-
   Future<void> addScannedDevice(DiscoveredDevice device) =>
       WatchLayer.addScannedDevice(controller._watchLayerContext, device);
 

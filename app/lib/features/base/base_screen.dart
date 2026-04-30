@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../core/design/app_tokens.dart';
 import '../../core/models/flash_message.dart';
+import '../../core/runtime/app_debug_console.dart';
 import '../../core/state/app_controller.dart';
 import '../../core/state/app_scope.dart';
 import '../widgets/web_apk_download_strip.dart';
@@ -11,7 +13,7 @@ import '../screens/app_routes.dart';
 
 enum ScreenBranch { neutral, control, trust, signal }
 
-enum ScreenDataMode { demo, mixed, real }
+enum ScreenDataMode { real }
 
 void _dismissKeyboardOnPointerDown(PointerDownEvent event) {
   final currentFocus = FocusManager.instance.primaryFocus;
@@ -446,13 +448,18 @@ abstract class BaseScreen extends StatelessWidget {
                                     Positioned(
                                       top: showPreviewChrome ? 82 : 10,
                                       right: showPreviewChrome ? 22 : 14,
-                                      child: IgnorePointer(
-                                        child: _AppVersionBadge(
-                                          label:
-                                              controller.appVersionBadgeLabel,
-                                          hasUpdate: controller
-                                              .appUpdateState.updateAvailable,
-                                        ),
+                                      child: _AppVersionBadge(
+                                        label: controller.appVersionBadgeLabel,
+                                        hasUpdate: controller
+                                            .appUpdateState.updateAvailable,
+                                        onTap: () {
+                                          AppDebugConsole.action(
+                                            'Debug console opened from version badge.',
+                                          );
+                                          unawaited(
+                                            AppDebugConsole.open(context),
+                                          );
+                                        },
                                       ),
                                     ),
                                     Positioned(
@@ -477,8 +484,7 @@ abstract class BaseScreen extends StatelessWidget {
                                                 controller.serverSyncState
                                                     .lastUploadStatus,
                                               ),
-                                        onTap: controller
-                                            .refreshServerReachability,
+                                        onTap: controller.refreshServerSyncNow,
                                       ),
                                     ),
                                   ],
@@ -530,34 +536,49 @@ class _AppVersionBadge extends StatelessWidget {
   const _AppVersionBadge({
     required this.label,
     required this.hasUpdate,
+    required this.onTap,
   });
 
   final String label;
   final bool hasUpdate;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: hasUpdate
-            ? AppTokens.warning.withOpacity(0.96)
-            : Colors.white.withOpacity(0.72),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppTokens.line.withOpacity(0.75)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 180),
-          child: Text(
-            label,
-            overflow: TextOverflow.ellipsis,
-            maxLines: 1,
-            style: TextStyle(
-              color: hasUpdate ? AppTokens.text : AppTokens.textSoft,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0,
+    final borderRadius = BorderRadius.circular(999);
+    return Semantics(
+      button: true,
+      label: 'Открыть журнал приложения',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: borderRadius,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: hasUpdate
+                ? AppTokens.warning.withOpacity(0.96)
+                : Colors.white.withOpacity(0.72),
+            borderRadius: borderRadius,
+            border: Border.all(color: AppTokens.line.withOpacity(0.75)),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: borderRadius,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: hasUpdate ? AppTokens.text : AppTokens.textSoft,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -577,7 +598,7 @@ class _ServerSyncBadge extends StatefulWidget {
   final bool isAvailable;
   final String compactLabel;
   final String expandedLabel;
-  final VoidCallback onTap;
+  final Future<void> Function() onTap;
 
   @override
   State<_ServerSyncBadge> createState() => _ServerSyncBadgeState();
@@ -585,6 +606,36 @@ class _ServerSyncBadge extends StatefulWidget {
 
 class _ServerSyncBadgeState extends State<_ServerSyncBadge> {
   bool _expanded = false;
+  bool _refreshing = false;
+
+  Future<void> _handleTap() async {
+    if (_refreshing) {
+      return;
+    }
+    if (_expanded) {
+      AppDebugConsole.action(
+        'Server status badge collapsed.',
+        scope: 'sync',
+      );
+      setState(() => _expanded = false);
+      return;
+    }
+    AppDebugConsole.action(
+      'Server status badge tapped; manual sync check requested.',
+      scope: 'sync',
+    );
+    setState(() {
+      _expanded = true;
+      _refreshing = true;
+    });
+    try {
+      await widget.onTap();
+    } finally {
+      if (mounted) {
+        setState(() => _refreshing = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -601,12 +652,7 @@ class _ServerSyncBadgeState extends State<_ServerSyncBadge> {
       borderRadius: BorderRadius.circular(999),
       elevation: widget.isAvailable ? 0 : 8,
       child: InkWell(
-        onTap: () {
-          setState(() => _expanded = !_expanded);
-          if (!widget.isAvailable) {
-            widget.onTap();
-          }
-        },
+        onTap: () => unawaited(_handleTap()),
         borderRadius: BorderRadius.circular(999),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
@@ -620,7 +666,11 @@ class _ServerSyncBadgeState extends State<_ServerSyncBadge> {
             border: Border.all(color: borderColor),
           ),
           child: Text(
-            _expanded ? widget.expandedLabel : widget.compactLabel,
+            _refreshing
+                ? 'Обновление...'
+                : _expanded
+                    ? widget.expandedLabel
+                    : widget.compactLabel,
             overflow: TextOverflow.ellipsis,
             maxLines: 1,
             style: TextStyle(
@@ -790,18 +840,6 @@ class _DataModeChip extends StatelessWidget {
           const Color(0x2546725F),
           AppTokens.success,
           'real data',
-        ),
-      ScreenDataMode.mixed => (
-          const Color(0x1A8A6A53),
-          const Color(0x258A6A53),
-          AppTokens.control,
-          'demo / real',
-        ),
-      ScreenDataMode.demo => (
-          const Color(0x1AAE6E44),
-          const Color(0x22AE6E44),
-          AppTokens.warning,
-          'полное demo',
         ),
     };
 

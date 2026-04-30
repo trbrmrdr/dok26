@@ -4,13 +4,13 @@ import 'local_database_backend_memory.dart'
     if (dart.library.html) 'local_database_backend_web.dart';
 
 abstract class LocalDatabaseBackend {
-  Future<void> insertVital(DeviceVitalRecord record);
+  Future<bool> insertVital(DeviceVitalRecord record);
 
-  Future<void> insertMetric(DeviceMetricRecord record);
+  Future<bool> insertMetric(DeviceMetricRecord record);
 
-  Future<void> insertLocation(DeviceLocationRecord record);
+  Future<bool> insertLocation(DeviceLocationRecord record);
 
-  Future<void> insertDeviceState(DeviceStateRecord record);
+  Future<bool> insertDeviceState(DeviceStateRecord record);
 
   Future<List<DeviceVitalRecord>> loadRecentVitals({
     String? wardId,

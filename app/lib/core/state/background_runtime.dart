@@ -274,7 +274,8 @@ class BackgroundRuntime {
       provider: point.provider,
       uploadState: 'queued',
     );
-    await StorageLayer.insertLocation(_storageContext!, record);
+    final inserted =
+        await StorageLayer.insertLocation(_storageContext!, record);
     final movedMeters = lastLocation == null
         ? null
         : Geolocator.distanceBetween(
@@ -285,7 +286,9 @@ class BackgroundRuntime {
           );
     runtimeLog(
       'bg',
-      'Background location persisted: ${point.coordinateLabel}, accuracy=${point.accuracyM.toStringAsFixed(0)} m, moved=${movedMeters?.toStringAsFixed(1) ?? 'n/a'} m.',
+      inserted
+          ? 'Background location persisted: ${point.coordinateLabel}, accuracy=${point.accuracyM.toStringAsFixed(0)} m, moved=${movedMeters?.toStringAsFixed(1) ?? 'n/a'} m.'
+          : 'Background location skipped by storage because measuredAt=${point.measuredAtIso} is not newer than the latest stored point for this source.',
     );
   }
 
@@ -318,23 +321,43 @@ class BackgroundRuntime {
     );
     final lastStateIso =
         summary.lastDeviceState?.recordedAtIso ?? activeDevice.lastSyncAtIso;
-    if (!_isStale(lastStateIso, seconds: settings.latestSyncSeconds)) {
+    final healthDue = settings.healthConnectEnabled &&
+        runtime.healthConnectAvailable &&
+        !_isHealthConnectBackoffActive(
+          blockedUntilIso: runtime.healthConnectRateLimitUntilIso,
+          lastState: summary.lastDeviceState,
+        ) &&
+        _isHealthConnectBackgroundDue(
+          lastVital: summary.lastVital,
+          lastMetric: summary.lastMetric,
+          lastState: summary.lastDeviceState,
+          settings: settings,
+        );
+    final bleDue = settings.bleEnabled &&
+        _isStale(lastStateIso, seconds: settings.latestSyncSeconds);
+    if (!healthDue && !bleDue) {
       return;
     }
 
-    final systemResult = settings.healthConnectEnabled
+    final systemResult = healthDue
         ? await _deviceScanService.collectSystemHealthMetrics(
             maxLookbackHours: 3,
             expandLookback: false,
           )
         : DeviceMetricsResult.error(
-            'Health Connect module disabled by policy.',
+            settings.healthConnectEnabled
+                ? 'Health Connect latest measurement is still fresh or temporarily backed off.'
+                : 'Health Connect module disabled by policy.',
           );
-    final bleResult = settings.bleEnabled
+    final bleResult = bleDue
         ? await _deviceScanService.collectBleMetrics(
             activeDevice.deviceId,
           )
-        : DeviceMetricsResult.error('BLE module disabled by policy.');
+        : DeviceMetricsResult.error(
+            settings.bleEnabled
+                ? 'BLE latest state is still fresh.'
+                : 'BLE module disabled by policy.',
+          );
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final collectorSnapshot = RuntimeDataCore.buildCollectorSyncSnapshot(
       currentBinding: activeDevice,
@@ -397,7 +420,7 @@ class BackgroundRuntime {
         marker: nextBinding.lastSyncAtIso,
         title: 'Watch Guard',
         body:
-            'Получены новые данные collectors: $insertedVitalRows sample. ${collectorSnapshot.combinedMessage}',
+            'Получены новые данные collectors: $insertedVitalRows измерений. ${collectorSnapshot.combinedMessage}',
         notificationId: 8804,
         minMinutes: 2,
       );
@@ -443,12 +466,14 @@ class BackgroundRuntime {
       return;
     }
     if (!_isHealthConnectBackgroundDue(
+      lastVital: summary.lastVital,
+      lastMetric: summary.lastMetric,
       lastState: summary.lastDeviceState,
       settings: settings,
     )) {
       runtimeLog(
         'bg',
-        'Health Connect background sync skipped because last attempt is still inside latestSyncSeconds=${settings.latestSyncSeconds}.',
+        'Health Connect background sync skipped because latest health measurement or latest attempt is still inside latestSyncSeconds=${settings.latestSyncSeconds}.',
       );
       return;
     }
@@ -513,7 +538,7 @@ class BackgroundRuntime {
             : systemResult.sampledAtIso,
         title: 'Watch Guard',
         body:
-            'Health Connect принёс новые данные: $insertedRows sample. ${systemResult.message}',
+            'Health Connect принёс новые данные: $insertedRows измерений. ${systemResult.message}',
         notificationId: 8804,
         minMinutes: 2,
       );
@@ -659,9 +684,19 @@ class BackgroundRuntime {
   }
 
   static bool _isHealthConnectBackgroundDue({
+    required DeviceVitalRecord? lastVital,
+    required DeviceMetricRecord? lastMetric,
     required DeviceStateRecord? lastState,
     required AppSettings settings,
   }) {
+    final latestSampleIso = _latestHealthSampleIso(
+      lastVital: lastVital,
+      lastMetric: lastMetric,
+    );
+    if (latestSampleIso != null &&
+        !_isStale(latestSampleIso, seconds: settings.latestSyncSeconds)) {
+      return false;
+    }
     if (lastState == null) {
       return true;
     }
@@ -669,13 +704,33 @@ class BackgroundRuntime {
     if (recordedAt == null) {
       return true;
     }
-    return DateTime.now().toUtc().difference(recordedAt) >=
-        Duration(
-          seconds: _boundedSeconds(
-            settings.latestSyncSeconds,
-            maxSeconds: 7200,
-          ),
-        );
+    final latestSampleAt = latestSampleIso == null
+        ? null
+        : DateTime.tryParse(latestSampleIso)?.toUtc();
+    final lastAttemptIsAfterSample =
+        latestSampleAt == null || recordedAt.isAfter(latestSampleAt);
+    if (lastAttemptIsAfterSample &&
+        !_isStale(lastState.recordedAtIso,
+            seconds: settings.latestSyncSeconds)) {
+      return false;
+    }
+    return true;
+  }
+
+  static String? _latestHealthSampleIso({
+    required DeviceVitalRecord? lastVital,
+    required DeviceMetricRecord? lastMetric,
+  }) {
+    final vitalAt = DateTime.tryParse(lastVital?.measuredAtIso ?? '')?.toUtc();
+    final metricAt =
+        DateTime.tryParse(lastMetric?.measuredAtIso ?? '')?.toUtc();
+    if (vitalAt == null && metricAt == null) {
+      return null;
+    }
+    if (metricAt == null || (vitalAt != null && vitalAt.isAfter(metricAt))) {
+      return lastVital?.measuredAtIso;
+    }
+    return lastMetric?.measuredAtIso;
   }
 
   static DeviceBinding? _resolveActiveDevice(DeviceRuntimeState runtime) {

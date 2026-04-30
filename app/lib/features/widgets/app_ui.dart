@@ -8,44 +8,6 @@ enum AppActionTone { primary, secondary, ghost, danger }
 
 enum AppBadgeTone { online, warn, muted, critical }
 
-Widget demoModeStrip({
-  required BuildContext context,
-  String title = 'DEBUG / DEMO',
-  String message =
-      'Часть карточек, графиков и витальных показателей сейчас берётся из debug snapshot или demo seed. Это не release-телеметрия.',
-}) {
-  return Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(AppTokens.space14),
-    decoration: BoxDecoration(
-      color: const Color(0x1FAE6E44),
-      borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-      border: Border.all(color: AppTokens.line),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          title,
-          style: const TextStyle(
-            color: AppTokens.warning,
-            fontSize: 12,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 1.0,
-          ),
-        ),
-        const SizedBox(height: AppTokens.space8),
-        Text(
-          message,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: AppTokens.text,
-              ),
-        ),
-      ],
-    ),
-  );
-}
-
 Widget appPanel({
   required BuildContext context,
   String? eyebrow,

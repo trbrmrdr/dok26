@@ -131,7 +131,7 @@ class DeviceLabService {
           title: 'HealthKit / Apple Health',
           required: true,
           summary:
-              'Нужен для L1-слоя чтения пульса, сна, активности и других health samples.',
+              'Нужен для L1-слоя чтения пульса, сна, активности и других health-измерений.',
           missingText:
               'Не дано: приложение не сможет читать health-данные через Apple Health.',
         ),
@@ -257,7 +257,7 @@ class DeviceLabService {
           ],
           limitations: <String>[
             'Web напрямую к BLE не подключается.',
-            'В текущем дампе sleep, SpO2 и stress таблицы есть, но sample-строки пока пустые.',
+            'В текущем дампе sleep, SpO2 и stress таблицы есть, но строки измерений пока пустые.',
             'Internal companion bridge годится только для локального research/debug.',
           ],
           supportedDataTypes: <String>[
@@ -274,53 +274,6 @@ class DeviceLabService {
             'android.bluetooth',
             'android.location',
             'android.body_sensors',
-          ],
-          metrics: <DebugMetricSeries>[
-            DebugMetricSeries(
-              id: 'pulse-day',
-              label: 'Heart rate',
-              unit: 'bpm',
-              latestLabel: '74 bpm',
-              history: <int>[74, 74, 87, 90, 96, 97, 103, 101, 102, 98, 101],
-              state: DebugMetricState.cached,
-              origin: DebugDataOrigin.real,
-              stepSeconds: 600,
-              recordedAtLabel: '12 апр 2026 · 16:10',
-              updatedAtLabel: 'локальный dump SQLite/MMKV',
-              cadenceLabel: 'каждые ~10 минут · 144 слота/сутки',
-              note:
-                  'В SQLite есть дневная запись и workout-сэмплы. Текущий снимок не realtime, а локальный dump.',
-            ),
-            DebugMetricSeries(
-              id: 'steps-day',
-              label: 'Steps',
-              unit: 'steps',
-              latestLabel: '127',
-              history: <int>[0, 0, 0, 0, 0, 0, 0, 127],
-              state: DebugMetricState.cached,
-              origin: DebugDataOrigin.real,
-              stepSeconds: 3600,
-              recordedAtLabel: '12 апр 2026 · 16:00',
-              updatedAtLabel: 'часовой слот из STEP_DATA_ENTITY',
-              cadenceLabel: 'каждый час · 24 слота/сутки',
-              note:
-                  'Шаги пришли в STEP_DATA_ENTITY. Схема хранения почасовая, а не покадровая.',
-            ),
-            DebugMetricSeries(
-              id: 'workout-pulse',
-              label: 'Workout pulse',
-              unit: 'bpm',
-              latestLabel: 'avg 99 / max 108',
-              history: <int>[74, 87, 90, 96, 97, 103, 101, 104, 106, 107, 103],
-              state: DebugMetricState.live,
-              origin: DebugDataOrigin.real,
-              stepSeconds: 10,
-              recordedAtLabel: '12 апр 2026 · workout session',
-              updatedAtLabel: 'тренировочный блок c плотными samples',
-              cadenceLabel: 'примерно каждые 10 секунд',
-              note:
-                  'Тренировочный блок уже содержит плотные heart-rate samples и годится для debug-графика.',
-            ),
           ],
         ),
         DebugWatchDevice(
@@ -396,53 +349,6 @@ class DeviceLabService {
             'ios.background_refresh',
             'ios.mi_fitness_health_sync',
           ],
-          metrics: <DebugMetricSeries>[
-            DebugMetricSeries(
-              id: 'ios-pulse',
-              label: 'Heart rate',
-              unit: 'bpm',
-              latestLabel: 'ожидаем live sample',
-              history: <int>[72, 74, 73, 76, 78, 77, 79],
-              state: DebugMetricState.expected,
-              origin: DebugDataOrigin.demo,
-              stepSeconds: 600,
-              recordedAtLabel: 'после первого pairing',
-              updatedAtLabel: 'ожидаем чтение из HealthKit',
-              cadenceLabel: 'план: каждые 5–10 минут',
-              note:
-                  'Это preview-профиль для первого pairing. После реального sync заменим на фактические samples.',
-            ),
-            DebugMetricSeries(
-              id: 'ios-sleep',
-              label: 'Sleep',
-              unit: 'min',
-              latestLabel: 'ожидаем после ночи',
-              history: <int>[420, 436, 412, 448, 439, 452, 441],
-              state: DebugMetricState.expected,
-              origin: DebugDataOrigin.demo,
-              stepSeconds: 3600,
-              recordedAtLabel: 'после первого ночного блока',
-              updatedAtLabel: 'ожидаем агрегаты из Apple Health',
-              cadenceLabel: 'по завершении sleep-блока',
-              note:
-                  'Через Apple Health ожидаем агрегированные sleep-блоки, а не прямой поток с часов.',
-            ),
-            DebugMetricSeries(
-              id: 'ios-spo2',
-              label: 'SpO2',
-              unit: '%',
-              latestLabel: 'ожидаем sample',
-              history: <int>[96, 97, 97, 96, 98, 97, 97],
-              state: DebugMetricState.expected,
-              origin: DebugDataOrigin.demo,
-              stepSeconds: 1800,
-              recordedAtLabel: 'после первого sync окна',
-              updatedAtLabel: 'ожидаем sample из HealthKit/Mi Fitness',
-              cadenceLabel: 'по событию измерения или пакетно',
-              note:
-                  'SpO2 и stress рисуем как ожидаемые capability до первого реального чтения с iPhone.',
-            ),
-          ],
         ),
       ];
 
@@ -471,14 +377,6 @@ class DeviceLabService {
     }
 
     return null;
-  }
-
-  DebugWatchDevice debugTestWatchForPlatform(DebugPlatform platform) {
-    return watches.firstWhere(
-      (item) =>
-          item.platform == platform || item.platform == DebugPlatform.shared,
-      orElse: () => watches.first,
-    );
   }
 
   DebugWatchDevice watchById(String watchId) {
