@@ -22,21 +22,16 @@ void _dismissKeyboardOnPointerDown(PointerDownEvent event) {
     return;
   }
 
-  if (focusContext.widget is! EditableText) {
-    return;
-  }
-
   final renderObject = focusContext.findRenderObject();
-  if (renderObject is! RenderBox || !renderObject.hasSize) {
-    currentFocus.unfocus();
-    return;
+  if (renderObject is RenderBox && renderObject.hasSize) {
+    final localOffset = renderObject.globalToLocal(event.position);
+    final bounds = Offset.zero & renderObject.size;
+    if (bounds.contains(localOffset)) {
+      return;
+    }
   }
 
-  final localOffset = renderObject.globalToLocal(event.position);
-  final bounds = Offset.zero & renderObject.size;
-  if (!bounds.contains(localOffset)) {
-    currentFocus.unfocus();
-  }
+  currentFocus.unfocus();
 }
 
 abstract class BaseScreen extends StatelessWidget {

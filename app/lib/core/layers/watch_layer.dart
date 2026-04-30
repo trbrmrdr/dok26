@@ -7,6 +7,7 @@ import '../models/ward.dart';
 import '../services/device_lab_service.dart';
 import '../services/device_scan_service.dart';
 import '../services/platform_bridge_service.dart';
+import '../services/zepp_app_sdk_service.dart';
 import '../runtime/runtime_data_core.dart';
 import '../runtime/runtime_log.dart';
 import '../sync/connector_adapter.dart';
@@ -117,6 +118,7 @@ class _WatchLayerRuntime {
   const _WatchLayerRuntime(this.context);
 
   final WatchLayerContext context;
+  static const ZeppAppSdkService _zeppAppSdkService = ZeppAppSdkService();
 
   AppPrefsState get _prefsState => context.readPrefsState();
   DeviceBinding? get _activeDevice => context.readActiveDevice();
@@ -133,6 +135,10 @@ class _WatchLayerRuntime {
     final existing =
         connectedDevices.where((item) => item.deviceId == device.deviceId);
     final previous = existing.isEmpty ? null : existing.first;
+    runtimeLog(
+      'watch',
+      'Device layer add: ${_discoveredDeviceLabel(device)}, selectedLayer=${_layerLabelForAdapter(adapter)}, adapter=$adapterId, companion=${known?.companionApp ?? previous?.companionApp ?? 'none'}.',
+    );
 
     final binding = DeviceBinding(
       deviceId: device.deviceId,
@@ -167,8 +173,16 @@ class _WatchLayerRuntime {
   }
 
   Future<DevicePairResult> pairDiscoveredDevice(DiscoveredDevice device) async {
+    runtimeLog(
+      'watch',
+      'Device layer pair start: ${_discoveredDeviceLabel(device)}.',
+    );
     final result =
         await context.deviceScanService.pairBleDevice(device.address);
+    runtimeLog(
+      'watch',
+      'Device layer pair result: status=${result.status.name}, device=${result.device == null ? 'none' : _discoveredDeviceLabel(result.device!)}, missing=${_missingPermissionsLabel(result.missingPermissions)}. ${result.message}',
+    );
     final pairedDevice = result.device ?? device;
     if (result.isSuccess) {
       await addScannedDevice(pairedDevice);
@@ -193,13 +207,25 @@ class _WatchLayerRuntime {
     if (current == null ||
         current.isTestDevice ||
         current.deviceId.trim().isEmpty) {
+      runtimeLog(
+        'watch',
+        'Device layer probe skipped: activeDevice=${current?.deviceId ?? 'none'}.',
+      );
       return;
     }
 
+    runtimeLog(
+      'watch',
+      'Device layer probe start: device=${current.deviceId}, model=${current.watchModel}, adapter=${current.adapterId}.',
+    );
     final probe = await context.deviceScanService.probeBleDevice(
       current.deviceId,
     );
     if (probe == null) {
+      runtimeLog(
+        'watch',
+        'Device layer probe result: no runtime state returned for device=${current.deviceId}.',
+      );
       context.commit(
         'Не удалось получить состояние Bluetooth для ${current.watchModel}.',
         tone: FlashTone.danger,
@@ -213,6 +239,10 @@ class _WatchLayerRuntime {
           probe.name.trim().isEmpty ? current.bluetoothName : probe.name.trim(),
       statusText:
           _statusTextForDiscoveredDevice(probe, currentBinding: current),
+    );
+    runtimeLog(
+      'watch',
+      'Device layer probe result: ${_discoveredDeviceLabel(probe)}, connected=${probe.isConnected}, bonded=${probe.isBonded}, connectable=${probe.isConnectable ?? false}, rssi=${probe.rssi ?? 'n/a'}.',
     );
 
     context.applyConnectedDevice(nextBinding);
@@ -230,11 +260,23 @@ class _WatchLayerRuntime {
     if (current == null ||
         current.isTestDevice ||
         current.deviceId.trim().isEmpty) {
+      runtimeLog(
+        'watch',
+        'Device layer active pair skipped: activeDevice=${current?.deviceId ?? 'none'}.',
+      );
       return;
     }
 
+    runtimeLog(
+      'watch',
+      'Device layer active pair start: device=${current.deviceId}, model=${current.watchModel}, adapter=${current.adapterId}.',
+    );
     final result = await context.deviceScanService.pairBleDevice(
       current.deviceId,
+    );
+    runtimeLog(
+      'watch',
+      'Device layer active pair result: status=${result.status.name}, missing=${_missingPermissionsLabel(result.missingPermissions)}. ${result.message}',
     );
     final pairedDevice = result.device;
     if (pairedDevice != null) {
@@ -279,11 +321,23 @@ class _WatchLayerRuntime {
     if (current == null ||
         current.isTestDevice ||
         current.deviceId.trim().isEmpty) {
+      runtimeLog(
+        'watch',
+        'Device layer BLE session skipped: activeDevice=${current?.deviceId ?? 'none'}.',
+      );
       return;
     }
 
+    runtimeLog(
+      'watch',
+      'Device layer BLE session start: device=${current.deviceId}, model=${current.watchModel}, adapter=${current.adapterId}.',
+    );
     final result = await context.deviceScanService.openBleSession(
       current.deviceId,
+    );
+    runtimeLog(
+      'watch',
+      'Device layer BLE session result: status=${result.status.name}, services=${result.serviceCount}, characteristics=${result.characteristicCount}, missing=${_missingPermissionsLabel(result.missingPermissions)}. ${result.message}',
     );
     if (result.isSuccess) {
       final probedDevice = result.device;
@@ -324,7 +378,15 @@ class _WatchLayerRuntime {
   }
 
   Future<DeviceScanResult> startDeviceScan() async {
+    runtimeLog(
+      'watch',
+      'Device layer scan start: platform=${_currentPlatform.name}, selectedAdapter=${_prefsState.controlForm.sourceType}.',
+    );
     final result = await context.deviceScanService.scanNearbyDevices();
+    runtimeLog(
+      'watch',
+      'Device layer scan result: status=${result.status.name}, devices=${result.devices.length}, missing=${_missingPermissionsLabel(result.missingPermissions)}. ${_scanDevicesSummary(result)} ${result.message}',
+    );
     context.setFlash(
       FlashMessage(
         tone: result.status == DeviceScanStatus.ok
@@ -337,7 +399,12 @@ class _WatchLayerRuntime {
   }
 
   Future<void> openBluetoothSettings() async {
+    runtimeLog('watch', 'Device layer open Bluetooth settings requested.');
     final opened = await context.deviceScanService.openBluetoothSettings();
+    runtimeLog(
+      'watch',
+      'Device layer open Bluetooth settings result: opened=$opened.',
+    );
     if (!opened) {
       context.commit(
         'Не удалось открыть системные настройки Bluetooth.',
@@ -386,6 +453,19 @@ class _WatchLayerRuntime {
     }
 
     final adapter = ConnectorRegistry.byId(currentBinding.adapterId);
+
+    if (!currentBinding.isTestDevice &&
+        _currentPlatform == DebugPlatform.android &&
+        _shouldUseHaylouFitCloudSdk(currentBinding)) {
+      await _refreshSelectedWardFromHaylouFitCloudSdk(currentBinding);
+      return;
+    }
+
+    if (!currentBinding.isTestDevice &&
+        currentBinding.adapterId == 'zepp_app_sdk') {
+      await _refreshSelectedWardFromZeppAppSdk(currentBinding);
+      return;
+    }
 
     if (!currentBinding.isTestDevice &&
         _currentPlatform == DebugPlatform.android &&
@@ -573,6 +653,454 @@ class _WatchLayerRuntime {
     );
   }
 
+  Future<void> _refreshSelectedWardFromHaylouFitCloudSdk(
+    DeviceBinding currentBinding,
+  ) async {
+    if (!_prefsState.settings.bleEnabled) {
+      context.commit(
+        'Haylou/FitCloud SDK sync disabled by server/local BLE settings.',
+        tone: FlashTone.info,
+      );
+      return;
+    }
+
+    context.setWardSyncState(
+      syncing: true,
+      progress: 0.14,
+      status: 'Запрашиваем Haylou/FitCloud SDK sync...',
+    );
+    runtimeLog(
+      'watch',
+      'Haylou FitCloud SDK start: device=${_shortDeviceId(currentBinding.deviceId)}, model=${currentBinding.watchModel}, adapter=${currentBinding.adapterId}.',
+    );
+
+    final sdkResult = await context.deviceScanService
+        .collectHaylouFitCloudMetrics(currentBinding.deviceId);
+    runtimeLog(
+      'watch',
+      'Haylou FitCloud SDK result: ${_metricsResultDebugLine(sdkResult)}',
+    );
+
+    final sdkRowCount = await _persistHaylouFitCloudSdkMetrics(
+      currentBinding,
+      sdkResult,
+    );
+
+    var genericBleResult = DeviceMetricsResult.error(
+      sdkRowCount > 0 || _resultHasAnyMetrics(sdkResult)
+          ? 'Generic BLE fallback skipped: Haylou/FitCloud SDK уже вернул данные.'
+          : 'Generic BLE fallback не запускался.',
+    );
+    var genericBleRowCount = 0;
+    if (sdkRowCount == 0 && !_resultHasAnyMetrics(sdkResult)) {
+      context.setWardSyncState(
+        syncing: true,
+        progress: 0.48,
+        status: 'Haylou SDK не дал данных, пробуем generic BLE fallback...',
+      );
+      genericBleResult = await context.deviceScanService.collectBleMetrics(
+        currentBinding.deviceId,
+      );
+      runtimeLog(
+        'watch',
+        'Haylou generic BLE fallback result: ${_metricsResultDebugLine(genericBleResult)}',
+      );
+      genericBleRowCount = await _persistAndroidBleMetrics(
+        currentBinding,
+        genericBleResult,
+      );
+    }
+
+    var healthResult = DeviceMetricsResult.error(
+      context.readHealthConnectAvailable()
+          ? 'Health Connect fallback skipped: L2 collector уже вернул данные или fallback не нужен.'
+          : 'Health Connect fallback unavailable on this Android device.',
+    );
+    var healthRowCount = 0;
+    if (sdkRowCount + genericBleRowCount == 0 &&
+        _prefsState.settings.healthConnectEnabled &&
+        context.readHealthConnectAvailable()) {
+      context.setWardSyncState(
+        syncing: true,
+        progress: 0.72,
+        status: 'Проверяем Health Connect fallback для Haylou...',
+      );
+      healthResult = await context.deviceScanService.collectSystemHealthMetrics(
+        maxLookbackHours: 24,
+        expandLookback: true,
+      );
+      runtimeLog(
+        'health',
+        'Haylou Health Connect fallback result: ${_metricsResultDebugLine(healthResult)}',
+      );
+      healthRowCount = await _persistAndroidSystemHealthMetrics(
+        currentBinding,
+        healthResult,
+      );
+    }
+
+    final totalRowCount = sdkRowCount + genericBleRowCount + healthRowCount;
+    final combinedMessage = _haylouFitCloudSyncMessage(
+      sdkResult: sdkResult,
+      genericBleResult: genericBleResult,
+      healthResult: healthResult,
+    );
+    final latestSyncIso = _latestSyncIsoFromResults(
+      <DeviceMetricsResult>[sdkResult, genericBleResult, healthResult],
+    );
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final nextBinding = currentBinding.copyWith(
+      isConnected: sdkResult.isSuccess ||
+          (genericBleResult.device?.isConnected ?? currentBinding.isConnected),
+      bluetoothName: genericBleResult.device?.name.trim().isNotEmpty == true
+          ? genericBleResult.device!.name.trim()
+          : currentBinding.bluetoothName,
+      batteryPct: sdkResult.batteryPct ??
+          genericBleResult.batteryPct ??
+          currentBinding.batteryPct,
+      statusText: combinedMessage,
+      lastSyncAtIso: latestSyncIso.isEmpty ? nowIso : latestSyncIso,
+      gattServices: genericBleResult.services.isNotEmpty
+          ? RuntimeDataCore.mapGattServices(genericBleResult.services)
+          : currentBinding.gattServices,
+    );
+    context.applyConnectedDevice(nextBinding, shouldNotify: false);
+    await context.persistDeviceStateRecord(
+      nextBinding,
+      syncState: totalRowCount > 0
+          ? 'haylou_fitcloud_sdk_saved'
+          : sdkResult.isSuccess
+              ? 'haylou_fitcloud_sdk_empty'
+              : 'haylou_fitcloud_sdk_failed',
+      sourceAdapterId: _sourceAdapterIdForHaylouSync(
+        sdkRowCount: sdkRowCount,
+        genericBleRowCount: genericBleRowCount,
+        healthRowCount: healthRowCount,
+      ),
+      statusText: combinedMessage,
+    );
+    await context.refreshLocalDatabaseState();
+
+    final latestVital = context.readLatestVitalRecord();
+    final nextWard = _selectedWard.copyWith(
+      id: _currentWardStorageId,
+      online: sdkResult.isSuccess || genericBleResult.isSuccess,
+      lastPulse: latestVital != null && latestVital.pulse > 0
+          ? latestVital.pulse
+          : _selectedWard.lastPulse,
+      spo2: latestVital != null && latestVital.spo2 > 0
+          ? latestVital.spo2
+          : _selectedWard.spo2,
+      batteryPct: sdkResult.batteryPct ??
+          genericBleResult.batteryPct ??
+          currentBinding.batteryPct,
+      syncAge: totalRowCount > 0 ? 'только что' : 'ожидаем Haylou SDK data',
+      locationAge: _selectedWard.locationAge,
+      note: combinedMessage,
+      pulseHistory: context.readPulseSeries().take(7).toList(growable: false),
+    );
+    context.replaceWard(nextWard);
+    context.setWardSyncState(
+      syncing: false,
+      progress: totalRowCount > 0 ? 1 : 0,
+      status: combinedMessage,
+    );
+
+    if (_prefsState.settings.notifyNewData && totalRowCount > 0) {
+      await NotificationsLayer.notifyEventIfAllowed(
+        context.notificationsContext,
+        key: 'watch_new_data',
+        marker: nextBinding.lastSyncAtIso,
+        title: 'Watch Guard',
+        body: combinedMessage,
+        notificationId: 8804,
+        minMinutes: 2,
+      );
+    }
+
+    context.commit(
+      totalRowCount > 0
+          ? 'Haylou/FitCloud SDK обновил данные. Сохранено $totalRowCount новых измерений.'
+          : combinedMessage,
+      tone: totalRowCount > 0 ? FlashTone.success : FlashTone.info,
+    );
+  }
+
+  Future<void> _refreshSelectedWardFromZeppAppSdk(
+    DeviceBinding currentBinding,
+  ) async {
+    context.setWardSyncState(
+      syncing: true,
+      progress: 0.16,
+      status: 'Запрашиваем свежий пакет из Zepp App SDK...',
+    );
+    runtimeLog(
+      'watch',
+      'Device layer Zepp App SDK start: device=${_shortDeviceId(currentBinding.deviceId)}, model=${currentBinding.watchModel}.',
+    );
+
+    final result = await _zeppAppSdkService.collectLatest(
+      deviceId: currentBinding.deviceId,
+      watchModel: currentBinding.watchModel,
+      maxLookbackHours: 24,
+    );
+    runtimeLog(
+      'health',
+      'Zepp App SDK collector result: ${_metricsResultDebugLine(result)}',
+    );
+
+    final rowCount = await _persistZeppAppSdkMetrics(
+      currentBinding,
+      result,
+    );
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final nextBinding = currentBinding.copyWith(
+      isConnected: result.isSuccess,
+      batteryPct: result.batteryPct ?? currentBinding.batteryPct,
+      statusText: result.message,
+      lastSyncAtIso: result.sampledAtIso.isEmpty ? nowIso : result.sampledAtIso,
+    );
+    context.applyConnectedDevice(nextBinding, shouldNotify: false);
+    await context.persistDeviceStateRecord(
+      nextBinding,
+      syncState: rowCount > 0
+          ? 'zepp_app_sdk_saved'
+          : result.isSuccess
+              ? 'zepp_app_sdk_empty'
+              : 'zepp_app_sdk_failed',
+      sourceAdapterId: 'zepp_app_sdk',
+      statusText: result.message,
+    );
+    await context.refreshLocalDatabaseState();
+
+    final latestVital = context.readLatestVitalRecord();
+    final nextWard = _selectedWard.copyWith(
+      id: _currentWardStorageId,
+      online: result.isSuccess,
+      lastPulse: latestVital != null && latestVital.pulse > 0
+          ? latestVital.pulse
+          : _selectedWard.lastPulse,
+      spo2: latestVital != null && latestVital.spo2 > 0
+          ? latestVital.spo2
+          : _selectedWard.spo2,
+      batteryPct: result.batteryPct ?? currentBinding.batteryPct,
+      syncAge: rowCount > 0 ? 'только что' : 'ожидаем Zepp SDK data',
+      locationAge: _selectedWard.locationAge,
+      note: result.message,
+      pulseHistory: context.readPulseSeries().take(7).toList(growable: false),
+    );
+    context.replaceWard(nextWard);
+    context.setWardSyncState(
+      syncing: false,
+      progress: rowCount > 0 ? 1 : 0,
+      status: result.message,
+    );
+    context.commit(
+      rowCount > 0
+          ? 'Zepp App SDK обновил данные. Сохранено $rowCount новых измерений.'
+          : result.message,
+      tone: rowCount > 0 ? FlashTone.success : FlashTone.info,
+    );
+  }
+
+  Future<int> _persistZeppAppSdkMetrics(
+    DeviceBinding currentBinding,
+    DeviceMetricsResult result,
+  ) async {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final vitalRows = await RuntimeDataCore.persistMetricSeries(
+      MetricPersistenceOptions(
+        storageContext: context.storageContext,
+        wardId: _currentWardStorageId,
+        deviceId: currentBinding.deviceId,
+        result: result,
+        sourceAdapterId: 'zepp_app_sdk',
+        idPrefix: 'zepp-app-sdk-metric',
+        nowIso: nowIso,
+        initialPulse: _selectedWard.lastPulse,
+        initialSpo2: _selectedWard.spo2,
+        initialBattery: currentBinding.batteryPct,
+      ),
+    );
+    final metricRows = await RuntimeDataCore.persistSupplementalMetrics(
+      storageContext: context.storageContext,
+      wardId: _currentWardStorageId,
+      deviceId: currentBinding.deviceId,
+      sourceAdapterId: 'zepp_app_sdk',
+      result: result,
+      idPrefix: 'zepp-app-sdk-metric',
+      nowIso: nowIso,
+    );
+    runtimeLog(
+      'health',
+      'Zepp App SDK persistence: vitalRows=$vitalRows, metricRows=$metricRows, device=${_shortDeviceId(currentBinding.deviceId)}, sampledAt=${result.sampledAtIso.isEmpty ? 'none' : result.sampledAtIso}.',
+    );
+    return vitalRows + metricRows;
+  }
+
+  Future<int> _persistHaylouFitCloudSdkMetrics(
+    DeviceBinding currentBinding,
+    DeviceMetricsResult result,
+  ) async {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final vitalRows = await RuntimeDataCore.persistMetricSeries(
+      MetricPersistenceOptions(
+        storageContext: context.storageContext,
+        wardId: _currentWardStorageId,
+        deviceId: currentBinding.deviceId,
+        result: result,
+        sourceAdapterId: 'haylou_fitcloud_sdk',
+        idPrefix: 'haylou-fitcloud-sdk-metric',
+        nowIso: nowIso,
+        initialPulse: _selectedWard.lastPulse,
+        initialSpo2: _selectedWard.spo2,
+        initialBattery: currentBinding.batteryPct,
+        skipRowsWithoutData: true,
+        allowBatteryOnlySampleRows: true,
+        allowBatteryOnlySingleRow: true,
+      ),
+    );
+    final metricRows = await _persistHaylouFitCloudSupplementalMetrics(
+      currentBinding: currentBinding,
+      result: result,
+      nowIso: nowIso,
+    );
+    runtimeLog(
+      'health',
+      'Haylou FitCloud SDK persistence: vitalRows=$vitalRows, metricRows=$metricRows, device=${_shortDeviceId(currentBinding.deviceId)}, sampledAt=${result.sampledAtIso.isEmpty ? 'none' : result.sampledAtIso}.',
+    );
+    return vitalRows + metricRows;
+  }
+
+  Future<int> _persistHaylouFitCloudSupplementalMetrics({
+    required DeviceBinding currentBinding,
+    required DeviceMetricsResult result,
+    required String nowIso,
+  }) async {
+    final samplesWithMetrics = result.samples
+        .where(
+          (sample) =>
+              sample.steps != null ||
+              sample.activeCaloriesKcal != null ||
+              sample.totalCaloriesKcal != null,
+        )
+        .toList(growable: false);
+    var insertedRows = 0;
+    if (samplesWithMetrics.isNotEmpty) {
+      for (var index = 0; index < samplesWithMetrics.length; index += 1) {
+        final sample = samplesWithMetrics[index];
+        final measuredAtIso =
+            sample.sampledAtIso.isEmpty ? nowIso : sample.sampledAtIso;
+        insertedRows += await _insertHaylouMetricIfPresent(
+          id: 'haylou-fitcloud-sdk-step-$index',
+          currentBinding: currentBinding,
+          metricKey: 'steps',
+          unit: 'steps',
+          measuredAtIso: measuredAtIso,
+          receivedAtIso: nowIso,
+          value: sample.steps,
+          sourcePackageName: sample.sourcePackageName,
+          sourceLabel: sample.sourceLabel,
+        );
+        insertedRows += await _insertHaylouMetricIfPresent(
+          id: 'haylou-fitcloud-sdk-active-calories-$index',
+          currentBinding: currentBinding,
+          metricKey: 'active_calories',
+          unit: 'kcal',
+          measuredAtIso: measuredAtIso,
+          receivedAtIso: nowIso,
+          value: sample.activeCaloriesKcal,
+          sourcePackageName: sample.sourcePackageName,
+          sourceLabel: sample.sourceLabel,
+        );
+        insertedRows += await _insertHaylouMetricIfPresent(
+          id: 'haylou-fitcloud-sdk-total-calories-$index',
+          currentBinding: currentBinding,
+          metricKey: 'total_calories',
+          unit: 'kcal',
+          measuredAtIso: measuredAtIso,
+          receivedAtIso: nowIso,
+          value: sample.totalCaloriesKcal,
+          sourcePackageName: sample.sourcePackageName,
+          sourceLabel: sample.sourceLabel,
+        );
+      }
+      return insertedRows;
+    }
+
+    insertedRows += await _insertHaylouMetricIfPresent(
+      id: 'haylou-fitcloud-sdk-step-latest',
+      currentBinding: currentBinding,
+      metricKey: 'steps',
+      unit: 'steps',
+      measuredAtIso: result.sampledAtIso.isEmpty ? nowIso : result.sampledAtIso,
+      receivedAtIso: nowIso,
+      value: result.steps,
+      sourcePackageName: result.sourcePackageName,
+      sourceLabel: result.sourceLabel,
+    );
+    insertedRows += await _insertHaylouMetricIfPresent(
+      id: 'haylou-fitcloud-sdk-active-calories-latest',
+      currentBinding: currentBinding,
+      metricKey: 'active_calories',
+      unit: 'kcal',
+      measuredAtIso: result.sampledAtIso.isEmpty ? nowIso : result.sampledAtIso,
+      receivedAtIso: nowIso,
+      value: result.activeCaloriesKcal,
+      sourcePackageName: result.sourcePackageName,
+      sourceLabel: result.sourceLabel,
+    );
+    insertedRows += await _insertHaylouMetricIfPresent(
+      id: 'haylou-fitcloud-sdk-total-calories-latest',
+      currentBinding: currentBinding,
+      metricKey: 'total_calories',
+      unit: 'kcal',
+      measuredAtIso: result.sampledAtIso.isEmpty ? nowIso : result.sampledAtIso,
+      receivedAtIso: nowIso,
+      value: result.totalCaloriesKcal,
+      sourcePackageName: result.sourcePackageName,
+      sourceLabel: result.sourceLabel,
+    );
+    return insertedRows;
+  }
+
+  Future<int> _insertHaylouMetricIfPresent({
+    required String id,
+    required DeviceBinding currentBinding,
+    required String metricKey,
+    required String unit,
+    required String measuredAtIso,
+    required String receivedAtIso,
+    required int? value,
+    required String? sourcePackageName,
+    required String? sourceLabel,
+  }) async {
+    if (value == null || value <= 0) {
+      return 0;
+    }
+    final inserted = await StorageLayer.insertMetric(
+      context.storageContext,
+      DeviceMetricRecord(
+        id: '$id-${DateTime.now().toUtc().microsecondsSinceEpoch}',
+        wardId: _currentWardStorageId,
+        deviceId: currentBinding.deviceId,
+        sourceAdapterId: 'haylou_fitcloud_sdk',
+        metricKey: metricKey,
+        unit: unit,
+        measuredAtIso: measuredAtIso,
+        receivedAtIso: receivedAtIso,
+        valueInt: value,
+        valueDouble: null,
+        windowStartIso: null,
+        windowEndIso: null,
+        sourcePackageName: sourcePackageName ?? '',
+        sourceLabel: sourceLabel ?? '',
+        uploadState: 'queued',
+      ),
+    );
+    return inserted ? 1 : 0;
+  }
+
   Future<void> _refreshSelectedWardFromAndroidHealthOnly() async {
     if (!_prefsState.settings.healthConnectEnabled) {
       runtimeLog(
@@ -728,6 +1256,117 @@ class _WatchLayerRuntime {
     );
   }
 
+  bool _shouldUseHaylouFitCloudSdk(DeviceBinding binding) {
+    return binding.adapterId == 'haylou_fitcloud_sdk' ||
+        (binding.adapterId == 'vendor_sdk' &&
+            _isHaylouFitCloudIdentity(
+              binding.watchModel,
+              binding.bluetoothName,
+              binding.companionApp,
+            ));
+  }
+
+  bool _isHaylouFitCloudIdentity(
+    String watchModel,
+    String bluetoothName,
+    String companionApp,
+  ) {
+    final identity = '$watchModel $bluetoothName $companionApp'.toLowerCase();
+    return identity.contains('haylou') ||
+        identity.contains('fitcloud') ||
+        identity.contains('yingsheng') ||
+        identity.contains('liesheng') ||
+        identity.contains('gloryfit') ||
+        identity.contains('ls05');
+  }
+
+  bool _resultHasAnyMetrics(DeviceMetricsResult result) {
+    return result.hasAnyMetrics ||
+        result.samples.any((sample) => sample.hasAnyMetric);
+  }
+
+  String _latestSyncIsoFromResults(List<DeviceMetricsResult> results) {
+    final samples = results
+        .map((result) => result.sampledAtIso)
+        .where((item) => item.trim().isNotEmpty)
+        .toList(growable: false);
+    if (samples.isEmpty) {
+      return '';
+    }
+    samples.sort();
+    return samples.last;
+  }
+
+  String _sourceAdapterIdForHaylouSync({
+    required int sdkRowCount,
+    required int genericBleRowCount,
+    required int healthRowCount,
+  }) {
+    if (sdkRowCount > 0) {
+      return 'haylou_fitcloud_sdk';
+    }
+    if (genericBleRowCount > 0) {
+      return 'android_ble_metrics';
+    }
+    if (healthRowCount > 0) {
+      return 'android_health_layer';
+    }
+    return 'haylou_fitcloud_sdk';
+  }
+
+  String _haylouFitCloudSyncMessage({
+    required DeviceMetricsResult sdkResult,
+    required DeviceMetricsResult genericBleResult,
+    required DeviceMetricsResult healthResult,
+  }) {
+    final parts = <String>[];
+    if (sdkResult.message.trim().isNotEmpty) {
+      parts.add('L2 SDK: ${sdkResult.message.trim()}');
+    }
+    if (genericBleResult.message.trim().isNotEmpty &&
+        !genericBleResult.message.contains('skipped') &&
+        !genericBleResult.message.contains('не запускался')) {
+      parts.add('L2 generic: ${genericBleResult.message.trim()}');
+    }
+    if (healthResult.message.trim().isNotEmpty &&
+        !healthResult.message.contains('skipped') &&
+        !healthResult.message.contains('unavailable')) {
+      parts.add('L1: ${healthResult.message.trim()}');
+    }
+    return parts.isEmpty
+        ? 'Haylou/FitCloud SDK sync завершился без новых данных.'
+        : parts.join(' ');
+  }
+
+  String _discoveredDeviceLabel(DiscoveredDevice device) {
+    return 'name=${device.displayName}, id=${_shortDeviceId(device.deviceId)}, source=${device.source}';
+  }
+
+  String _scanDevicesSummary(DeviceScanResult result) {
+    if (result.devices.isEmpty) {
+      return 'found=none.';
+    }
+    return result.devices
+        .take(4)
+        .map(
+          (device) =>
+              '${device.displayName}/${_shortDeviceId(device.deviceId)} rssi=${device.rssi ?? 'n/a'} connected=${device.isConnected}',
+        )
+        .join('; ');
+  }
+
+  String _shortDeviceId(String value) {
+    final trimmed = value.trim();
+    if (trimmed.length <= 8) {
+      return trimmed.isEmpty ? 'none' : trimmed;
+    }
+    return '...${trimmed.substring(trimmed.length - 6)}';
+  }
+
+  String _missingPermissionsLabel(List<String> permissions) {
+    return permissions.isEmpty ? 'none' : permissions.join(', ');
+  }
+
   String _metricsResultDebugLine(DeviceMetricsResult result) {
     final source = result.sourceLabel?.trim().isNotEmpty == true
         ? result.sourceLabel!.trim()
@@ -847,6 +1486,8 @@ class _WatchLayerRuntime {
   String _layerLabelForAdapter(ConnectorAdapter adapter) {
     return switch (adapter.layer) {
       ConnectorLayer.healthLayer => 'L1 · Health layer',
+      ConnectorLayer.zeppAppSdk => 'L0 · Zepp App SDK',
+      ConnectorLayer.haylouFitCloudSdk => 'L2 · Haylou FitCloud SDK',
       ConnectorLayer.vendorSdk => 'L2 · Vendor SDK',
       ConnectorLayer.internalCompanion => 'L3 · Internal companion',
     };

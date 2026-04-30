@@ -223,7 +223,7 @@ class _AppLayerLogsTab extends StatelessWidget {
                 indicatorColor: Color(0xFF58A6FF),
                 tabs: <Widget>[
                   Tab(text: 'GPS'),
-                  Tab(text: 'Health layer'),
+                  Tab(text: 'Device layer'),
                 ],
               ),
             ),
@@ -260,7 +260,7 @@ class _LayerLogList extends StatelessWidget {
             child: Text(
               kind == _AppLayerLogKind.gps
                   ? 'GPS событий пока нет'
-                  : 'Health layer событий пока нет',
+                  : 'Device layer событий пока нет',
               style: const TextStyle(
                 color: Color(0xFF7D8590),
                 fontSize: 13,
@@ -284,18 +284,31 @@ class _LayerLogList extends StatelessWidget {
   }
 
   bool _matches(LogarteEntry entry) {
+    if (entry is NetworkLogarteEntry) {
+      return false;
+    }
     final text = _entrySearchText(entry);
     return switch (kind) {
       _AppLayerLogKind.gps => text.contains('/gps') ||
           text.contains('[gps]') ||
-          text.contains('gps ') ||
-          text.contains('/mobile/location'),
+          text.contains('gps '),
       _AppLayerLogKind.health => text.contains('/health') ||
+          text.contains('/watch') ||
           text.contains('[health]') ||
+          text.contains('[watch]') ||
+          text.contains('device layer') ||
           text.contains('health connect') ||
           text.contains('health layer') ||
+          text.contains('vendor sdk') ||
+          text.contains('vendor_sdk') ||
+          text.contains('ble') ||
+          text.contains('gatt') ||
+          text.contains('pair') ||
+          text.contains('scan') ||
+          text.contains('collector') ||
           text.contains('android_health_layer') ||
-          text.contains('/mobile/health'),
+          text.contains('android_ble_metrics') ||
+          text.contains('zepp_app_sdk'),
     };
   }
 

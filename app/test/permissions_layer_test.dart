@@ -239,6 +239,11 @@ PlatformRuntimeSnapshot _runtimeSnapshot({
 }) {
   return PlatformRuntimeSnapshot(
     platform: 'android',
+    vendor: 'test',
+    model: 'test-device',
+    osVersion: 'test-os',
+    appVersion: 'test-app',
+    packageName: 'com.example.watch_guard_flutter',
     bluetoothEnabled: bluetoothEnabled,
     bluetoothPermissionGranted: bluetoothPermissionGranted,
     activityRecognitionPermissionGranted: activityRecognitionPermissionGranted,

@@ -211,12 +211,12 @@ class DeviceLabService {
           stateLabel: 'локально подтверждено',
           stateNote:
               'BLE-адрес, firmware, companion app и SQLite-таблицы уже подтверждены локальным дампом.',
-          recommendedAdapterId: 'vendor_sdk',
+          recommendedAdapterId: 'haylou_fitcloud_sdk',
           companionApp: 'Haylou Fun / com.yingsheng.hayloufun',
           bluetoothName: 'HAYLOU RT · 20:1B:88:F8:99:F4',
           firmware: 'LS05s · V21.01.004.2.1.1.3.51',
           dataRoute:
-              'Watch -> BLE GATT -> companion app и/или системный health layer -> наш локальный sync',
+              'Watch -> FitCloud SDK BLE bridge -> WatchLayer -> local outbox. Health Connect и generic BLE остаются fallback.',
           syncCadence:
               'По локальной базе: heart rate 144 слота/сутки (~10 минут), steps 24 слота/сутки (~1 час), workout HR ~10 секунд.',
           freshnessTarget:
@@ -274,6 +274,74 @@ class DeviceLabService {
             'android.bluetooth',
             'android.location',
             'android.body_sensors',
+          ],
+        ),
+        DebugWatchDevice(
+          id: 'amazfit-zepp-app-sdk-reference',
+          title: 'Amazfit / Zepp App SDK reference',
+          platform: DebugPlatform.shared,
+          hostDeviceLabel: 'Zepp App on Android / iOS',
+          state: DebugWatchState.pending,
+          stateLabel: 'phone SDK-канал в разработке',
+          stateNote:
+              'Целевая ветка: часы синхронизируются в Zepp App на телефоне, а Zepp SDK отдаёт разрешённые health data нашему приложению или серверу.',
+          recommendedAdapterId: 'zepp_app_sdk',
+          companionApp: 'Zepp App',
+          bluetoothName: 'Amazfit / Zepp watch via Zepp App',
+          firmware: 'Zepp App SDK target',
+          dataRoute:
+              'Watch -> Zepp App -> Zepp SDK bridge -> наш /mobile/health/chunks ingest',
+          syncCadence:
+              'Цель: читать свежий пакет сразу после sync часов в Zepp App; Health Connect не участвует в основном пути.',
+          freshnessTarget:
+              'Боевой быстрый путь без зависимости от Health Connect: свежий health chunk должен приходить после Zepp App sync / SDK callback.',
+          availableActions: <String>[
+            'получать heart rate из Zepp App SDK',
+            'получать SpO2 из Zepp App SDK',
+            'получать steps из Zepp App SDK',
+            'получать sleep/workout history из Zepp App SDK, если разрешено SDK',
+            'отправлять health chunks на сервер как source_adapter_id=zepp_app_sdk',
+          ],
+          syncNowSteps: <String>[
+            'Установить Zepp App и подключить часы штатным pairing flow.',
+            'Выдать Zepp App все нужные permissions и выполнить sync часов.',
+            'Авторизовать наш SDK bridge / app access к данным Zepp.',
+            'Запустить SDK read/sync и проверить новый health chunk на сервере.',
+          ],
+          freshnessChecks: <String>[
+            'В health_chunks появляется source_adapter_id=zepp_app_sdk.',
+            'В samples есть hr/spo2/steps/battery с timestamp из Zepp data.',
+            'meta содержит zeppAccountId, zeppDeviceId, zeppAppVersion и sdkVersion, если SDK их отдаёт.',
+            'Health Connect может быть выключен, но Zepp SDK chunk всё равно приходит после sync Zepp App.',
+          ],
+          stepsToConnect: <String>[
+            'Приоритет теста: любые популярные Amazfit-часы, которые штатно работают с Zepp App.',
+            'Подключить phone-side SDK bridge в Android/iOS слой.',
+            'Смаппить SDK model в наш DeviceVitalRecord / DeviceMetricRecord / health chunk contract.',
+            'Проверить ручной sync Zepp App -> SDK -> сервер, затем фоновый callback/refresh.',
+          ],
+          troubleshooting: <String>[
+            'Если chunks не приходят: проверить, что Zepp App действительно сделал sync часов и SDK session авторизована.',
+            'Если pulse пустой: проверить, отдаёт ли SDK continuous/latest heart-rate или только history после sync.',
+            'Если SpO2 не обновляется: проверить, отдаёт ли SDK ручные измерения отдельно от автоматического мониторинга.',
+            'Если фон молчит: проверить, есть ли у SDK push/callback, или нужен наш periodic refresh после Zepp App sync.',
+          ],
+          limitations: <String>[
+            'Это не Health Connect и не приложение на часах: нужен именно SDK/API доступ к данным Zepp App.',
+            'Свежесть ограничена тем, как быстро часы синхронизируются в Zepp App и что отдаёт SDK.',
+            'Без SDK callbacks придётся делать controlled polling, но источник всё равно Zepp App SDK.',
+          ],
+          supportedDataTypes: <String>[
+            'heart rate',
+            'SpO2',
+            'steps',
+            'sleep',
+            'workouts',
+            'device battery',
+            'Zepp account/device metadata',
+          ],
+          requiredPermissionIds: <String>[
+            'android.notifications',
           ],
         ),
         DebugWatchDevice(

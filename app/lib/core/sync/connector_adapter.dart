@@ -1,8 +1,16 @@
-enum ConnectorLayer { healthLayer, vendorSdk, internalCompanion }
+enum ConnectorLayer {
+  healthLayer,
+  zeppAppSdk,
+  haylouFitCloudSdk,
+  vendorSdk,
+  internalCompanion,
+}
 
 class ConnectorRegistry {
   static const List<ConnectorAdapter> items = <ConnectorAdapter>[
     HealthLayerAdapter(),
+    ZeppAppSdkAdapter(),
+    HaylouFitCloudSdkAdapter(),
     VendorSdkAdapter(),
     InternalCompanionAdapter(),
   ];
@@ -44,6 +52,52 @@ class HealthLayerAdapter extends ConnectorAdapter {
 
   @override
   bool get productionReady => false;
+
+  @override
+  bool get debugOnly => false;
+}
+
+class ZeppAppSdkAdapter extends ConnectorAdapter {
+  const ZeppAppSdkAdapter();
+
+  @override
+  String get id => 'zepp_app_sdk';
+
+  @override
+  String get label => 'Zepp App SDK';
+
+  @override
+  String get description =>
+      'Прямой канал через Zepp app / phone SDK: часы синхронизируются в Zepp, SDK отдаёт health data нашему приложению или серверу без Health Connect.';
+
+  @override
+  ConnectorLayer get layer => ConnectorLayer.zeppAppSdk;
+
+  @override
+  bool get productionReady => false;
+
+  @override
+  bool get debugOnly => false;
+}
+
+class HaylouFitCloudSdkAdapter extends ConnectorAdapter {
+  const HaylouFitCloudSdkAdapter();
+
+  @override
+  String get id => 'haylou_fitcloud_sdk';
+
+  @override
+  String get label => 'Haylou FitCloud SDK';
+
+  @override
+  String get description =>
+      'Прямой Android L2-канал для Haylou/FitCloud часов через официальный FitCloud SDK: connect, latest health, history sync и battery без чтения приватной базы Haylou Fun.';
+
+  @override
+  ConnectorLayer get layer => ConnectorLayer.haylouFitCloudSdk;
+
+  @override
+  bool get productionReady => true;
 
   @override
   bool get debugOnly => false;

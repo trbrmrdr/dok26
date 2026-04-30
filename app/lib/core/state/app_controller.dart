@@ -47,13 +47,25 @@ void _bootLog(String message) {
   print('WG_BOOT $message');
 }
 
-String _firstNotEmpty(List<String> values) {
+String _latestIso(List<String> values) {
+  String latestRaw = '';
+  DateTime? latestDate;
   for (final value in values) {
-    if (value.trim().isNotEmpty) {
-      return value.trim();
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      continue;
+    }
+    final parsed = DateTime.tryParse(trimmed)?.toUtc();
+    if (parsed == null) {
+      latestRaw = latestRaw.isEmpty ? trimmed : latestRaw;
+      continue;
+    }
+    if (latestDate == null || parsed.isAfter(latestDate)) {
+      latestDate = parsed;
+      latestRaw = trimmed;
     }
   }
-  return '';
+  return latestRaw;
 }
 
 class AppController extends ChangeNotifier {
@@ -246,7 +258,7 @@ class AppController extends ChangeNotifier {
         : 'Сервер недоступен · $checkedAt';
   }
 
-  String get lastSuccessfulServerSyncIso => _firstNotEmpty(<String>[
+  String get lastSuccessfulServerSyncIso => _latestIso(<String>[
         _serverSyncState.lastSuccessfulUploadAtIso,
         _serverSyncState.lastUploadAtIso,
         _serverSyncState.lastPolicyFetchAtIso,

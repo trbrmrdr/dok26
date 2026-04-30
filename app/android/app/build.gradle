@@ -53,6 +53,7 @@ android {
 
     buildTypes {
         release {
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             signingConfig = releasePropertiesFile.exists()
                 ? signingConfigs.release
                 : signingConfigs.debug
@@ -62,4 +63,14 @@ android {
 
 dependencies {
     implementation "androidx.health.connect:connect-client:1.1.0-alpha11"
+    implementation "com.topstep.wearkit:sdk-base:3.0.2.3"
+    implementation "com.topstep.wearkit:sdk-fitcloud:3.0.2.3"
+    implementation "androidx.annotation:annotation:1.7.1"
+    implementation "androidx.core:core-ktx:1.12.0"
+    implementation "androidx.palette:palette-ktx:1.0.0"
+    implementation "com.jakewharton.timber:timber:5.0.1"
+    implementation "com.polidea.rxandroidble3:rxandroidble:1.17.2"
+    implementation "com.squareup.okhttp3:okhttp:4.10.0"
+    implementation "io.reactivex.rxjava3:rxandroid:3.0.2"
+    implementation "io.reactivex.rxjava3:rxjava:3.1.5"
 }

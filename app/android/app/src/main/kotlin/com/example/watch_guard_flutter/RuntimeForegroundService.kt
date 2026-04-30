@@ -1121,7 +1121,7 @@ class RuntimeForegroundService : Service() {
                 AndroidNotificationHelper.notificationPermissionGranted(this),
             "apkInstallPermissionGranted" to canRequestPackageInstalls(),
             "missingBlePermissions" to missingBlePermissions,
-        ) + RuntimePrefs.runtimeServiceSnapshot(this)
+        ) + DeviceIdentity.snapshot(this) + RuntimePrefs.runtimeServiceSnapshot(this)
     }
 
     private fun lightweightRuntimeSnapshot(): Map<String, Any?> {

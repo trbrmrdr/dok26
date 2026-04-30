@@ -175,6 +175,43 @@ class DeviceScanService {
     }
   }
 
+  Future<DeviceMetricsResult> collectHaylouFitCloudMetrics(
+    String address, {
+    int timeoutMs = 25000,
+  }) async {
+    if (kIsWeb) {
+      return DeviceMetricsResult.error(
+        'Web-версия не умеет читать Haylou/FitCloud SDK metrics.',
+      );
+    }
+
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return DeviceMetricsResult.error(
+        'Haylou/FitCloud SDK bridge пока реализован только для Android.',
+      );
+    }
+
+    try {
+      final result = await _channel.invokeMapMethod<String, dynamic>(
+        'collectHaylouFitCloudMetrics',
+        <String, dynamic>{
+          'address': address,
+          'timeoutMs': timeoutMs,
+        },
+      );
+      return DeviceMetricsResult.fromMap(result ?? <String, dynamic>{});
+    } on PlatformException catch (error) {
+      return DeviceMetricsResult.error(
+        error.message ??
+            'Haylou/FitCloud SDK bridge завершился с ошибкой платформы.',
+      );
+    } catch (error) {
+      return DeviceMetricsResult.error(
+        'Haylou/FitCloud SDK bridge не удалось запустить: $error',
+      );
+    }
+  }
+
   Future<DeviceMetricsResult> collectSystemHealthMetrics({
     int timeoutMs = 6000,
     int maxLookbackHours = 3,

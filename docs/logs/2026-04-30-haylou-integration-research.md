@@ -8,9 +8,11 @@ Purpose: continue Haylou / HAYLOU RT LS05s integration research after context lo
 - Do not mix source channels:
   - L1: `android_health_layer` / Health Connect.
   - L2: `android_ble_metrics` / direct BLE collector.
+  - L2 SDK: `haylou_fitcloud_sdk` / FitCloud SDK collector.
   - L3: `internal_app` / companion-app research only.
 - Real health/watch samples must go through local storage/outbox before upload.
 - No production code should depend on root access or private companion-app databases.
+- Task-specific rules now live in `docs/rules/04_haylou_fitcloud_sdk_rules.md`.
 
 ## Files Checked In This Session
 
@@ -208,3 +210,76 @@ Small runtime diagnostic added:
 ## Current Working Conclusion
 
 For HAYLOU RT / LS05s, do not assume Health Connect currently works just because Haylou Fun asks for Health Connect permissions. In the current 2026-04-30 capture, Haylou data exists in Haylou Fun SQLite, while Health Connect has zero Haylou records. The first production attempt should be L1 diagnostics and Haylou Fun export setup; the reliable non-root path after that is a Haylou-specific BLE protocol adapter, not the current generic GATT reader.
+
+## FitCloud SDK Direction
+
+User decision: integrate Haylou SDK path.
+
+Task rules added:
+
+- `docs/rules/04_haylou_fitcloud_sdk_rules.md`
+
+FitCloud SDK repository checked:
+
+- `https://github.com/htangsmart/FitCloudPro-SDK-Android`
+- Current cloned research path: `/tmp/dok26_fitcloud_sdk`
+- SDK shows version `3.0.2` local AARs and remote dependency examples `com.topstep.wearkit:sdk-base:3.0.2.3`, `com.topstep.wearkit:sdk-fitcloud:3.0.2.3`.
+- The sample initializes `FcSDK.Builder(...)`, then uses `fcSDK.connector.connect(...)`.
+- Historical sync API: `connector.dataFeature().syncData()`, emits `FcSyncData`.
+- Relevant data types in sample:
+  - `FcSyncDataType.STEP -> data.toStep()`
+  - `FcSyncDataType.TODAY_TOTAL_DATA -> data.toTodayTotal()`
+  - `FcSyncDataType.HEART_RATE / HEART_RATE_MEASURE -> data.toHeartRate() / toHeartRateMeasure()`
+  - `FcSyncDataType.OXYGEN / OXYGEN_MEASURE -> data.toOxygen() / toOxygenMeasure()`
+- Latest measurement API:
+  - `connector.settingsFeature().requestLatestHealthData()`
+- Real-time measurement API:
+  - `connector.dataFeature().openHealthRealTimeData(FcHealthDataType.HEART_RATE | FcHealthDataType.OXYGEN, 1)`
+
+Implementation direction:
+
+- Add `haylou_fitcloud_sdk` as separate Android/Dart collector entrypoint.
+- Prefer a small native helper instead of growing `MainActivity`.
+- Keep generic `collectBleMetrics` as fallback.
+- Do not read Haylou Fun private DB in production.
+
+## FitCloud SDK Bridge Implementation
+
+Implemented in app code:
+
+- Android Gradle now pulls `com.topstep.wearkit:sdk-base:3.0.2.3` and `com.topstep.wearkit:sdk-fitcloud:3.0.2.3` from TopStep Maven.
+- Native helper added: `app/android/app/src/main/kotlin/com/example/watch_guard_flutter/HaylouFitCloudBridge.kt`.
+- Main MethodChannel method added: `collectHaylouFitCloudMetrics`.
+- Dart entrypoint added: `DeviceScanService.collectHaylouFitCloudMetrics(...)`.
+- Connector registry now has `haylou_fitcloud_sdk` with label `Haylou FitCloud SDK`.
+- Device lab now recommends `haylou_fitcloud_sdk` for `HAYLOU RT / LS05s`.
+- `WatchLayer.refreshSelectedWard()` now routes Haylou/FitCloud/Liesheng/GloryFit/LS05 identities through the SDK collector.
+- Haylou SDK samples persist under `sourceAdapterId=haylou_fitcloud_sdk`.
+- Generic BLE fallback is still available as `android_ble_metrics`.
+- Health Connect fallback is still available as `android_health_layer` when SDK/generic BLE yield no rows.
+
+SDK calls wired:
+
+- `FcSDK.Builder(...)`
+- `connector.connect(...)`
+- `sdk.batteryAbility.requestBattery()`
+- `connector.settingsFeature().requestLatestHealthData()`
+- `connector.dataFeature().syncData()`
+- `FcSyncData` mapping for steps, today total, heart rate, heart-rate measure, oxygen, and oxygen measure.
+
+Verification:
+
+- `/Users/trbrmrdr/Library/Flutter/bin/flutter analyze` -> no issues.
+- `./gradlew :app:compileDebugKotlin` from `app/android` -> build successful.
+- `./gradlew :app:assembleDebug` from `app/android` -> build successful.
+- `./gradlew :app:assembleRelease` from `app/android` -> build successful.
+- Release APK installed successfully on Redmi Note 8T `147734e1` over existing app without uninstalling local data.
+- App launches on Redmi Note 8T after update; package versionCode is `25` and process starts without a fresh `AndroidRuntime` crash in the latest logcat slice.
+- Remaining build output includes existing warnings for deprecated Android BLE APIs and AGP compileSdk 35 support warning; no Haylou/FitCloud compile errors.
+
+Next runtime check:
+
+- Install/run this build on Redmi Note 8T.
+- Pair/select `HAYLOU RT / LS05s`.
+- Run foreground sync and inspect logs for `Haylou FitCloud SDK result`.
+- If SDK returns auth/connect failure, test `bindOrLogin=true` flow or a stored user/device binding before history sync.

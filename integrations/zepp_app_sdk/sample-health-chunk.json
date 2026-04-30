@@ -1,0 +1,41 @@
+{
+  "device": {
+    "stableDeviceKey": "zepp-app:account-id:device-id",
+    "deviceKind": "watch",
+    "platform": "android",
+    "vendor": "Amazfit",
+    "model": "Amazfit watch",
+    "packageName": "com.huami.watch.hmwatchmanager",
+    "capabilities": {
+      "zeppAppSdk": true,
+      "heartRate": true,
+      "spo2": true,
+      "steps": true,
+      "sleep": true,
+      "workouts": true
+    }
+  },
+  "sourceAdapterId": "zepp_app_sdk",
+  "samples": [
+    {
+      "t": "2026-04-30T04:00:00.000Z",
+      "heartRateBpm": 84,
+      "bloodOxygen": 97,
+      "stepCount": 4200,
+      "batteryPercent": 78,
+      "source": "Zepp App SDK",
+      "sampleMode": "sdk_sync",
+      "zeppAccountId": "account-id",
+      "zeppDeviceId": "device-id",
+      "zeppAppVersion": "9.14.2",
+      "sdkVersion": "unknown"
+    }
+  ],
+  "meta": {
+    "source": "zepp_app_sdk",
+    "zeppAccountId": "account-id",
+    "zeppDeviceId": "device-id",
+    "zeppAppVersion": "9.14.2",
+    "sdkVersion": "unknown"
+  }
+}

@@ -39,12 +39,22 @@ const normalizeHealthSample = (item: unknown): JsonObject | null => {
   const measuredAt = toIso(raw.t ?? raw.time ?? raw.measuredAtIso ?? raw.measured_at_iso ?? raw.measuredAt);
   const sample: JsonObject = {
     t: measuredAt,
-    hr: numberOrNull(raw.hr ?? raw.heartRate ?? raw.heart_rate ?? raw.pulse),
-    spo2: numberOrNull(raw.spo2 ?? raw.oxygenSaturation ?? raw.oxygen_saturation),
-    steps: numberOrNull(raw.steps),
-    battery: numberOrNull(raw.battery ?? raw.batteryPct ?? raw.battery_pct),
+    hr: numberOrNull(raw.hr ?? raw.heartRate ?? raw.heart_rate ?? raw.heartRateBpm ?? raw.heart_rate_bpm ?? raw.pulse ?? raw.pulseBpm),
+    spo2: numberOrNull(raw.spo2 ?? raw.oxygenSaturation ?? raw.oxygen_saturation ?? raw.bloodOxygen ?? raw.blood_oxygen),
+    steps: numberOrNull(raw.steps ?? raw.stepCount ?? raw.step_count),
+    battery: numberOrNull(raw.battery ?? raw.batteryPct ?? raw.battery_pct ?? raw.batteryPercent ?? raw.battery_percent),
     source: cleanText(raw.source ?? raw.sourceLabel ?? raw.source_label),
-    pkg: cleanText(raw.packageName ?? raw.sourcePackageName ?? raw.source_package_name)
+    pkg: cleanText(raw.packageName ?? raw.sourcePackageName ?? raw.source_package_name),
+    sampleMode: cleanText(raw.sampleMode ?? raw.sample_mode ?? raw.mode),
+    zeppDeviceSource: cleanText(raw.zeppDeviceSource ?? raw.zepp_device_source ?? raw.deviceSource ?? raw.device_source),
+    zeppAccountId: cleanText(raw.zeppAccountId ?? raw.zepp_account_id),
+    zeppDeviceId: cleanText(raw.zeppDeviceId ?? raw.zepp_device_id),
+    zeppAppVersion: cleanText(raw.zeppAppVersion ?? raw.zepp_app_version),
+    sdkVersion: cleanText(raw.sdkVersion ?? raw.sdk_version),
+    apiLevel: numberOrNull(raw.apiLevel ?? raw.api_level),
+    sequence: numberOrNull(raw.sequence ?? raw.seq),
+    quality: numberOrNull(raw.quality),
+    retCode: numberOrNull(raw.retCode ?? raw.ret_code)
   };
   const hasValue = sample.hr != null || sample.spo2 != null || sample.steps != null || sample.battery != null;
   return hasValue ? sample : null;

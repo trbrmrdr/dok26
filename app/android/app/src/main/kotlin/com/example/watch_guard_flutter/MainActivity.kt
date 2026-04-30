@@ -466,6 +466,22 @@ class MainActivity : FlutterActivity() {
                 startMetricsRequest(address, timeoutMs, result)
             }
 
+            "collectHaylouFitCloudMetrics" -> {
+                val address = call.argument<String>("address")
+                if (address.isNullOrBlank()) {
+                    result.success(
+                        metricsResponse(
+                            status = "error",
+                            message = "Для Haylou/FitCloud SDK sync нужен MAC-адрес устройства.",
+                        ),
+                    )
+                    return
+                }
+
+                val timeoutMs = (call.argument<Int>("timeoutMs") ?: 25000).toLong()
+                startHaylouFitCloudMetricsRequest(address, timeoutMs, result)
+            }
+
             "collectSystemHealthMetrics" -> {
                 val timeoutMs = (call.argument<Int>("timeoutMs") ?: 6000).toLong()
                 val maxLookbackHours = (call.argument<Int>("maxLookbackHours") ?: 3).toLong()
@@ -899,6 +915,70 @@ class MainActivity : FlutterActivity() {
         beginBleMetricsCollection(address, timeoutMs, result)
     }
 
+    private fun startHaylouFitCloudMetricsRequest(
+        address: String,
+        timeoutMs: Long,
+        result: MethodChannel.Result,
+    ) {
+        if (pendingPermissionAction == "haylou_fitcloud_metrics") {
+            result.error(
+                "haylou_fitcloud_metrics_in_progress",
+                "Haylou/FitCloud SDK sync уже выполняется. Дождитесь завершения текущего запроса.",
+                null,
+            )
+            return
+        }
+
+        val bluetoothManager =
+            getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+                ?: run {
+                    result.success(
+                        metricsResponse(
+                            status = "error",
+                            message = "BluetoothManager недоступен на этом устройстве.",
+                        ),
+                    )
+                    return
+                }
+
+        val adapter = bluetoothManager.adapter
+            ?: run {
+                result.success(
+                    metricsResponse(
+                        status = "unsupported",
+                        message = "Телефон не поддерживает Bluetooth.",
+                    ),
+                )
+                return
+            }
+
+        if (!adapter.isEnabled) {
+            result.success(
+                metricsResponse(
+                    status = "bluetooth_disabled",
+                    message = "Bluetooth выключен. Включите его и повторите Haylou/FitCloud SDK sync.",
+                ),
+            )
+            return
+        }
+
+        val missingPermissions = missingBlePermissions()
+        if (missingPermissions.isNotEmpty()) {
+            pendingPermissionResult = result
+            pendingPermissionAction = "haylou_fitcloud_metrics"
+            pendingPermissionAddress = address
+            metricsTimeoutMs = timeoutMs
+            ActivityCompat.requestPermissions(
+                this,
+                missingPermissions.toTypedArray(),
+                REQUEST_BLE_PERMISSIONS,
+            )
+            return
+        }
+
+        beginHaylouFitCloudMetricsCollection(address, timeoutMs, result)
+    }
+
     private fun startSystemMetricsRequest(
         timeoutMs: Long,
         maxLookbackHours: Long,
@@ -1114,6 +1194,12 @@ class MainActivity : FlutterActivity() {
                         missingPermissions = denied,
                     )
 
+                    "haylou_fitcloud_metrics" -> metricsResponse(
+                        status = "permissions_required",
+                        message = "Android не дал системные BLE-разрешения. Повторите Haylou/FitCloud SDK sync после выдачи доступа.",
+                        missingPermissions = denied,
+                    )
+
                     "system_metrics" -> metricsResponse(
                         status = "permissions_required",
                         message = "Android не дал доступ к body sensors. Повторите сбор L1 после выдачи разрешения.",
@@ -1159,6 +1245,8 @@ class MainActivity : FlutterActivity() {
             beginBleSession(address, sessionTimeoutMs, result)
         } else if (action == "metrics" && !address.isNullOrBlank()) {
             beginBleMetricsCollection(address, metricsTimeoutMs, result)
+        } else if (action == "haylou_fitcloud_metrics" && !address.isNullOrBlank()) {
+            beginHaylouFitCloudMetricsCollection(address, metricsTimeoutMs, result)
         } else if (action == "system_metrics") {
             beginSystemMetricsCollection(
                 timeoutMs = systemMetricsTimeoutMs,
@@ -1615,8 +1703,21 @@ class MainActivity : FlutterActivity() {
 
         return required.filter { permission ->
             ContextCompat.checkSelfPermission(this, permission) !=
-                PackageManager.PERMISSION_GRANTED
+            PackageManager.PERMISSION_GRANTED
         }
+    }
+
+    private fun beginHaylouFitCloudMetricsCollection(
+        address: String,
+        timeoutMs: Long,
+        result: MethodChannel.Result,
+    ) {
+        HaylouFitCloudBridge.collectMetrics(
+            context = this,
+            address = address,
+            timeoutMs = timeoutMs,
+            result = result,
+        )
     }
 
     @SuppressLint("MissingPermission")
@@ -2169,7 +2270,7 @@ class MainActivity : FlutterActivity() {
             "notificationPermissionGranted" to AndroidNotificationHelper.notificationPermissionGranted(this),
             "apkInstallPermissionGranted" to canRequestPackageInstalls(),
             "missingBlePermissions" to missingBlePermissions,
-        ) + RuntimePrefs.runtimeServiceSnapshot(this)
+        ) + DeviceIdentity.snapshot(this) + RuntimePrefs.runtimeServiceSnapshot(this)
     }
 
     private fun lightweightRuntimeSnapshot(): Map<String, Any?> {

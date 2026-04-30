@@ -114,6 +114,7 @@ class AppPrefsStore {
 
   static Future<ServerSyncState> loadServerSyncState() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
     final raw = prefs.getString(_serverSyncStateKey);
     if (raw != null && raw.isNotEmpty) {
       return ServerSyncState.fromJson(_decode(raw));
@@ -137,13 +138,58 @@ class AppPrefsStore {
 
   static Future<void> saveServerSyncState(ServerSyncState state) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_serverSyncStateKey, jsonEncode(state.toJson()));
-    await prefs.setString(_serverDeviceIdKey, state.serverDeviceId);
+    await prefs.reload();
+    final currentRaw = prefs.getString(_serverSyncStateKey);
+    final current = currentRaw == null || currentRaw.isEmpty
+        ? null
+        : ServerSyncState.fromJson(_decode(currentRaw));
+    final next = _mergeServerSyncStateForSave(current, state);
+    await prefs.setString(_serverSyncStateKey, jsonEncode(next.toJson()));
+    await prefs.setString(_serverDeviceIdKey, next.serverDeviceId);
     await prefs.setString(
       _serverStableDeviceKey,
-      state.serverStableDeviceKey,
+      next.serverStableDeviceKey,
     );
-    await prefs.setString(_serverRegisteredAtIsoKey, state.registeredAtIso);
+    await prefs.setString(_serverRegisteredAtIsoKey, next.registeredAtIso);
+  }
+
+  static ServerSyncState _mergeServerSyncStateForSave(
+    ServerSyncState? current,
+    ServerSyncState next,
+  ) {
+    if (current == null) {
+      return next;
+    }
+
+    var merged = next;
+    if (_isIsoAfter(
+      current.lastSuccessfulUploadAtIso,
+      merged.lastSuccessfulUploadAtIso,
+    )) {
+      merged = merged.copyWith(
+        lastSuccessfulUploadAtIso: current.lastSuccessfulUploadAtIso,
+      );
+    }
+    if (_isIsoAfter(current.lastUploadAtIso, merged.lastUploadAtIso)) {
+      merged = merged.copyWith(
+        lastUploadStatus: current.lastUploadStatus,
+        lastUploadError: current.lastUploadError,
+        lastUploadAtIso: current.lastUploadAtIso,
+      );
+    }
+    return merged;
+  }
+
+  static bool _isIsoAfter(String left, String right) {
+    final leftDate = DateTime.tryParse(left)?.toUtc();
+    final rightDate = DateTime.tryParse(right)?.toUtc();
+    if (leftDate == null) {
+      return false;
+    }
+    if (rightDate == null) {
+      return true;
+    }
+    return leftDate.isAfter(rightDate);
   }
 
   static Future<Map<String, bool>> loadRequestedPermissionMap() async {

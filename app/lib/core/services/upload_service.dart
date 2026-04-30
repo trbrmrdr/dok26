@@ -8,11 +8,13 @@ import 'package:http/http.dart' as http;
 import '../layers/storage_layer.dart';
 import '../models/forms.dart';
 import '../models/local_records.dart';
+import '../models/platform_bridge_models.dart';
 import '../models/server_sync_state.dart';
 import '../runtime/app_debug_console.dart';
 import '../runtime/runtime_log.dart';
 import 'app_environment.dart';
 import 'local_cache_service.dart';
+import 'platform_bridge_service.dart';
 
 class UploadRunResult {
   const UploadRunResult({
@@ -108,19 +110,27 @@ class UploadService {
     }
 
     try {
+      final headers = _headers();
       final registered = await _resolveServerDeviceForUpload(
         serverBaseUrl: serverBaseUrl,
-        headers: _headers(),
+        headers: headers,
         prefsState: prefsState,
         deviceRuntime: deviceRuntime,
       );
       var state = registered.serverSyncState;
       var bootstrap = registered.bootstrapResponse;
+      if (!registered.didRegister && state.serverDeviceId.trim().isNotEmpty) {
+        await _syncPhoneIdentityToServer(
+          serverBaseUrl: serverBaseUrl,
+          headers: headers,
+          serverDeviceId: state.serverDeviceId,
+        );
+      }
       if (bootstrap == null && state.serverDeviceId.trim().isNotEmpty) {
         bootstrap = await _getJson(
           serverBaseUrl: serverBaseUrl,
           path: '/mobile/devices/${state.serverDeviceId}/bootstrap',
-          headers: _headers(),
+          headers: headers,
         );
         state = _applyBootstrapResponse(state, bootstrap);
         await StorageLayer.saveServerSyncState(state);
@@ -570,6 +580,8 @@ class UploadService {
     final binding = _activeDevice(deviceRuntime);
     final control = prefsState.controlForm;
     final watchModel = (binding?.watchModel ?? control.watchModel).trim();
+    final phoneIdentity = await _loadPhoneIdentity();
+    final phoneIdentityPayload = _phoneIdentityPayload(phoneIdentity);
     final registration = await _postJson(
       serverBaseUrl: serverBaseUrl,
       path: '/mobile/devices/register',
@@ -587,7 +599,7 @@ class UploadService {
           'appInstallId': appInstallId,
           'clientDeviceId': binding?.deviceId,
           'deviceKind': 'phone',
-          'platform': _platformName(),
+          ...phoneIdentityPayload,
           if (watchModel.isNotEmpty) 'label': watchModel,
           'capabilities': <String, Object?>{
             'gps': true,
@@ -633,6 +645,7 @@ class UploadService {
       return _RegistrationBootstrapResult(
         serverSyncState: nextState,
         bootstrapResponse: bootstrap,
+        didRegister: true,
       );
     } catch (error, stackTrace) {
       runtimeLog(
@@ -649,11 +662,98 @@ class UploadService {
       return _RegistrationBootstrapResult(
         serverSyncState: nextState,
         bootstrapError: error,
+        didRegister: true,
       );
     }
   }
 
+  static Future<void> _syncPhoneIdentityToServer({
+    required String serverBaseUrl,
+    required Map<String, String> headers,
+    required String serverDeviceId,
+  }) async {
+    final payload = _phoneIdentityPayload(await _loadPhoneIdentity());
+    if (payload.isEmpty) {
+      return;
+    }
+    try {
+      await _patchJson(
+        serverBaseUrl: serverBaseUrl,
+        path: '/mobile/devices/$serverDeviceId/state',
+        headers: headers,
+        body: <String, Object?>{
+          'device': payload,
+        },
+      );
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'upload',
+        'Phone identity update failed.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  static Map<String, Object?> _phoneIdentityPayload(
+    PlatformRuntimeSnapshot phoneIdentity,
+  ) {
+    final payload = <String, Object?>{
+      'platform': _firstNotEmpty(<String>[
+        phoneIdentity.platform,
+        _platformName(),
+      ]),
+    };
+    if (phoneIdentity.vendor.isNotEmpty) {
+      payload['vendor'] = phoneIdentity.vendor;
+    }
+    if (phoneIdentity.model.isNotEmpty) {
+      payload['model'] = phoneIdentity.model;
+    }
+    if (phoneIdentity.osVersion.isNotEmpty) {
+      payload['osVersion'] = phoneIdentity.osVersion;
+    }
+    if (phoneIdentity.appVersion.isNotEmpty) {
+      payload['appVersion'] = phoneIdentity.appVersion;
+    }
+    if (phoneIdentity.packageName.isNotEmpty) {
+      payload['packageName'] = phoneIdentity.packageName;
+    }
+    return payload;
+  }
+
   static Future<Map<String, dynamic>> _postJson({
+    required String serverBaseUrl,
+    required String path,
+    required Map<String, String> headers,
+    required Map<String, Object?> body,
+  }) async {
+    return _sendJson(
+      method: 'POST',
+      serverBaseUrl: serverBaseUrl,
+      path: path,
+      headers: headers,
+      body: body,
+    );
+  }
+
+  static Future<Map<String, dynamic>> _patchJson({
+    required String serverBaseUrl,
+    required String path,
+    required Map<String, String> headers,
+    required Map<String, Object?> body,
+  }) async {
+    return _sendJson(
+      method: 'PATCH',
+      serverBaseUrl: serverBaseUrl,
+      path: path,
+      headers: headers,
+      body: body,
+    );
+  }
+
+  static Future<Map<String, dynamic>> _sendJson({
+    required String method,
     required String serverBaseUrl,
     required String path,
     required Map<String, String> headers,
@@ -665,17 +765,16 @@ class UploadService {
     var networkLogged = false;
 
     try {
-      response = await http
-          .post(
-            uri,
-            headers: headers,
-            body: jsonEncode(body),
-          )
-          .timeout(const Duration(seconds: 12));
+      final encodedBody = jsonEncode(body);
+      final request = switch (method) {
+        'PATCH' => http.patch(uri, headers: headers, body: encodedBody),
+        _ => http.post(uri, headers: headers, body: encodedBody),
+      };
+      response = await request.timeout(const Duration(seconds: 12));
       final receivedAt = DateTime.now();
       final responseBody = _decodeResponseBodyForLog(response.body);
       AppDebugConsole.network(
-        method: 'POST',
+        method: method,
         uri: uri,
         requestHeaders: headers,
         requestBody: body,
@@ -696,7 +795,7 @@ class UploadService {
     } catch (error, stackTrace) {
       if (!networkLogged) {
         AppDebugConsole.network(
-          method: 'POST',
+          method: method,
           uri: uri,
           requestHeaders: headers,
           requestBody: body,
@@ -712,7 +811,7 @@ class UploadService {
       }
       AppDebugConsole.log(
         'network',
-        'POST $path failed.',
+        '$method $path failed.',
         error: error,
         stackTrace: stackTrace,
       );
@@ -1044,6 +1143,23 @@ class UploadService {
     return defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
   }
 
+  static Future<PlatformRuntimeSnapshot> _loadPhoneIdentity() async {
+    if (kIsWeb) {
+      return PlatformRuntimeSnapshot.fallback(platform: 'web');
+    }
+    try {
+      return const PlatformBridgeService().inspectRuntime();
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'upload',
+        'Failed to inspect phone identity.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return PlatformRuntimeSnapshot.fallback(platform: _platformName());
+    }
+  }
+
   static DeviceBinding? _activeDevice(DeviceRuntimeState runtime) {
     final activeId = runtime.activeDeviceId;
     if (activeId != null && activeId.isNotEmpty) {
@@ -1211,11 +1327,13 @@ class _RegistrationBootstrapResult {
     required this.serverSyncState,
     this.bootstrapResponse,
     this.bootstrapError,
+    this.didRegister = false,
   });
 
   final ServerSyncState serverSyncState;
   final Map<String, dynamic>? bootstrapResponse;
   final Object? bootstrapError;
+  final bool didRegister;
 }
 
 class _HealthPendingItem {

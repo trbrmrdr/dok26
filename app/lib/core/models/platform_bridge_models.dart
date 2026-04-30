@@ -1,6 +1,11 @@
 class PlatformRuntimeSnapshot {
   const PlatformRuntimeSnapshot({
     required this.platform,
+    this.vendor = '',
+    this.model = '',
+    this.osVersion = '',
+    this.appVersion = '',
+    this.packageName = '',
     required this.bluetoothEnabled,
     required this.bluetoothPermissionGranted,
     required this.activityRecognitionPermissionGranted,
@@ -27,6 +32,11 @@ class PlatformRuntimeSnapshot {
   });
 
   final String platform;
+  final String vendor;
+  final String model;
+  final String osVersion;
+  final String appVersion;
+  final String packageName;
   final bool bluetoothEnabled;
   final bool bluetoothPermissionGranted;
   final bool activityRecognitionPermissionGranted;
@@ -58,6 +68,11 @@ class PlatformRuntimeSnapshot {
   }) {
     return PlatformRuntimeSnapshot(
       platform: platform,
+      vendor: '',
+      model: '',
+      osVersion: '',
+      appVersion: '',
+      packageName: '',
       bluetoothEnabled: false,
       bluetoothPermissionGranted: false,
       activityRecognitionPermissionGranted: false,
@@ -87,6 +102,11 @@ class PlatformRuntimeSnapshot {
   factory PlatformRuntimeSnapshot.fromMap(Map<String, dynamic> map) {
     return PlatformRuntimeSnapshot(
       platform: map['platform'] as String? ?? 'unsupported',
+      vendor: _textValue(map['vendor']),
+      model: _textValue(map['model']),
+      osVersion: _textValue(map['osVersion']),
+      appVersion: _textValue(map['appVersion']),
+      packageName: _textValue(map['packageName']),
       bluetoothEnabled: map['bluetoothEnabled'] == true,
       bluetoothPermissionGranted: map['bluetoothPermissionGranted'] == true,
       activityRecognitionPermissionGranted:
@@ -129,6 +149,8 @@ class PlatformRuntimeSnapshot {
     );
   }
 }
+
+String _textValue(Object? value) => value?.toString().trim() ?? '';
 
 class BootRecoverySignal {
   const BootRecoverySignal({

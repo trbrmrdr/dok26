@@ -104,12 +104,12 @@ GPS хранится не отдельными координатами, а ча
 
 ### health_chunks
 
-Health Connect / BLE / vendor cloud данные чанками.
+Health Connect / BLE / Zepp App SDK / vendor cloud данные чанками.
 
 - `chunk_key`.
 - `recorded_start_at`, `recorded_end_at`.
 - `sample_count` — 1-30.
-- `samples` — compact JSON array: `t`, `hr`, `spo2`, `steps`, `battery`, `source`, `pkg`.
+- `samples` — compact JSON array: `t`, `hr`, `spo2`, `steps`, `battery`, `source`, `pkg`, `sampleMode`, `zeppAccountId`, `zeppDeviceId`, `sdkVersion`.
 - `summary` — latest values и counts для быстрого просмотра.
 
 ### device_snapshots

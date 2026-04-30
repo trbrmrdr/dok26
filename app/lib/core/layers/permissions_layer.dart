@@ -434,6 +434,13 @@ class _PermissionsLayerRuntime {
             'ios.healthkit',
             'ios.background_refresh',
           ],
+        'zepp_app_sdk' => <String>[
+            'ios.notifications',
+          ],
+        'haylou_fitcloud_sdk' => <String>[
+            'ios.notifications',
+            'ios.bluetooth',
+          ],
         'vendor_sdk' => <String>[
             'ios.notifications',
             'ios.bluetooth',
@@ -450,6 +457,15 @@ class _PermissionsLayerRuntime {
       'health_layer' => <String>[
           'android.notifications',
           'android.health_connect',
+          'android.background_location',
+        ],
+      'zepp_app_sdk' => <String>[
+          'android.notifications',
+        ],
+      'haylou_fitcloud_sdk' => <String>[
+          'android.notifications',
+          'android.bluetooth',
+          'android.location',
           'android.background_location',
         ],
       'vendor_sdk' => <String>[

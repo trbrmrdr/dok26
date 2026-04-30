@@ -227,7 +227,9 @@ extension AppControllerRuntime on AppController {
       return;
     }
 
-    if (current.adapterId != 'health_layer' && !isBluetoothEnabled) {
+    if (current.adapterId != 'health_layer' &&
+        current.adapterId != 'zepp_app_sdk' &&
+        !isBluetoothEnabled) {
       return;
     }
 
@@ -665,7 +667,9 @@ extension AppControllerRuntime on AppController {
     }
 
     if (current.isTestDevice ||
-        (current.adapterId != 'health_layer' && !isBluetoothEnabled)) {
+        (current.adapterId != 'health_layer' &&
+            current.adapterId != 'zepp_app_sdk' &&
+            !isBluetoothEnabled)) {
       return;
     }
 
@@ -688,8 +692,12 @@ extension AppControllerRuntime on AppController {
 
   String _fallbackFreshnessTarget() {
     return switch (deviceRuntime.selectedAdapterId) {
+      'zepp_app_sdk' =>
+        'Нормальная свежесть: часы синхронизируются в Zepp app, а Zepp SDK отдаёт данные нашему приложению или серверу напрямую. Health Connect здесь только fallback.',
       'health_layer' =>
         'Нормальная свежесть: системный health-слой обновляет summary пакетно. Если данные старые, открой companion app и затем запроси sync.',
+      'haylou_fitcloud_sdk' =>
+        'Нормальная свежесть: Haylou/FitCloud SDK подтягивает latest health и history sync после foreground-сессии. Если данных нет, открой Haylou Fun и повтори sync рядом с часами.',
       'vendor_sdk' =>
         'Нормальная свежесть: vendor/BLE слой должен подтягивать новые данные после foreground-сессии и ручного refresh.',
       _ =>

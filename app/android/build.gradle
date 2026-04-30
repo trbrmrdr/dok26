@@ -18,6 +18,9 @@ ext.flutter = [
 
 allprojects {
     repositories {
+        maven { url "https://maven.topstepht.com/repository/maven-public/" }
+        maven { url "https://jitpack.io" }
+        maven { url "https://maven.aliyun.com/nexus/content/groups/public/" }
         google()
         mavenCentral()
     }
