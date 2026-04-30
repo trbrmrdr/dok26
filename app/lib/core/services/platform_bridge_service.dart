@@ -110,6 +110,21 @@ class PlatformBridgeService {
     }
   }
 
+  Future<bool> openInstallUnknownAppsSettings() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+
+    try {
+      return await _channel.invokeMethod<bool>(
+            'openInstallUnknownAppsSettings',
+          ) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   Future<bool> openLocationSettings() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return false;

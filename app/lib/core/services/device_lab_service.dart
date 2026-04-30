@@ -49,6 +49,15 @@ class DeviceLabService {
               'Не дано: приложение не сможет гарантированно доставлять тревоги и статусы.',
         ),
         AppPermissionDefinition(
+          id: 'android.apk_install',
+          title: 'Автообновление APK',
+          required: false,
+          summary:
+              'Нужно только для dev-автообновления: приложение сможет скачать новый APK и открыть системную установку.',
+          missingText:
+              'Не дано: новую версию можно скачать, но Android попросит вручную разрешить установку из этого приложения.',
+        ),
+        AppPermissionDefinition(
           id: 'android.bluetooth',
           title: 'Bluetooth / BLE scan',
           required: true,
@@ -175,6 +184,7 @@ class DeviceLabService {
 
   Map<String, bool> get defaultPermissionGrants => const <String, bool>{
         'android.notifications': false,
+        'android.apk_install': false,
         'android.bluetooth': false,
         'android.location': false,
         'android.body_sensors': false,

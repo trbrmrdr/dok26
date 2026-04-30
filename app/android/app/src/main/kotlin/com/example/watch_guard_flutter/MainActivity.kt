@@ -335,6 +335,21 @@ class MainActivity : FlutterActivity() {
                 result.success(true)
             }
 
+            "openInstallUnknownAppsSettings" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                            data = android.net.Uri.parse("package:$packageName")
+                        },
+                    )
+                } else {
+                    startActivity(
+                        Intent(Settings.ACTION_SECURITY_SETTINGS),
+                    )
+                }
+                result.success(true)
+            }
+
             "openLocationSettings" -> {
                 startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 result.success(true)
@@ -2105,12 +2120,18 @@ class MainActivity : FlutterActivity() {
             "healthConnectAvailable" to healthConnectStatus.available,
             "notificationsEnabled" to AndroidNotificationHelper.notificationsEnabled(this),
             "notificationPermissionGranted" to AndroidNotificationHelper.notificationPermissionGranted(this),
+            "apkInstallPermissionGranted" to canRequestPackageInstalls(),
             "missingBlePermissions" to missingBlePermissions,
         ) + RuntimePrefs.runtimeServiceSnapshot(this)
     }
 
     private fun lightweightRuntimeSnapshot(): Map<String, Any?> {
         return runtimeSnapshot(resolveHealthConnectPermissions = false)
+    }
+
+    private fun canRequestPackageInstalls(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            packageManager.canRequestPackageInstalls()
     }
 
     private fun missingActivityRecognitionPermissions(): List<String> {

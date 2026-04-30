@@ -26,6 +26,7 @@ import '../layers/storage_layer.dart';
 import '../layers/watch_layer.dart';
 import '../runtime/runtime_log.dart';
 import '../services/app_environment.dart';
+import '../services/app_update_service.dart';
 import '../services/browser_notification_service.dart';
 import '../services/device_lab_service.dart';
 import '../services/device_scan_service.dart';
@@ -62,6 +63,7 @@ class AppController extends ChangeNotifier {
     required List<DeviceLocationRecord> recentLocationRecords,
     required List<DeviceStateRecord> recentDeviceStateRecords,
     required ServerSyncState serverSyncState,
+    required AppUpdateState appUpdateState,
     required String appVersionLabel,
   })  : _storageContext = storageContext,
         _locationCaptureService = locationCaptureService,
@@ -79,6 +81,7 @@ class AppController extends ChangeNotifier {
         _recentLocationRecords = recentLocationRecords,
         _recentDeviceStateRecords = recentDeviceStateRecords,
         _serverSyncState = serverSyncState,
+        _appUpdateState = appUpdateState,
         _appVersionLabel = appVersionLabel;
 
   final StorageLayerContext _storageContext;
@@ -98,6 +101,7 @@ class AppController extends ChangeNotifier {
   List<DeviceLocationRecord> _recentLocationRecords;
   List<DeviceStateRecord> _recentDeviceStateRecords;
   ServerSyncState _serverSyncState;
+  AppUpdateState _appUpdateState;
   final String _appVersionLabel;
   LocationAccessSnapshot _locationAccess = const LocationAccessSnapshot(
     serviceEnabled: false,
@@ -112,8 +116,10 @@ class AppController extends ChangeNotifier {
   Timer? _watchRefreshTimer;
   Timer? _uploadTimer;
   Timer? _serverHealthTimer;
+  Timer? _appUpdateTimer;
   Future<void>? _runtimeInitializationFuture;
   bool _isSyncingWard = false;
+  bool _appUpdateInFlight = false;
   double _wardSyncProgress = 0;
   String _wardSyncStatus = 'Ожидание синхронизации.';
 
@@ -182,6 +188,7 @@ class AppController extends ChangeNotifier {
       recentDeviceStateRecords:
           storageBootstrap.localState.recentDeviceStateRecords,
       serverSyncState: storageBootstrap.uiState.serverSyncState,
+      appUpdateState: await AppUpdateService.loadState(),
       appVersionLabel: appVersionLabel,
     );
     _bootLog('controller.bootstrap: controller constructed');
@@ -208,7 +215,16 @@ class AppController extends ChangeNotifier {
   List<DeviceStateRecord> get recentDeviceStateRecords =>
       _recentDeviceStateRecords;
   ServerSyncState get serverSyncState => _serverSyncState;
+  AppUpdateState get appUpdateState => _appUpdateState;
   String get appVersionLabel => _appVersionLabel;
+  String get appVersionBadgeLabel {
+    if (_appUpdateState.updateAvailable &&
+        _appUpdateState.latestVersionCode > 0) {
+      return '$_appVersionLabel -> ${_appUpdateState.latestVersionLabel}';
+    }
+    return _appVersionLabel;
+  }
+
   String get effectiveServerBaseUrl =>
       AppEnvironment.effectiveServerBaseUrl(settings.serverBaseUrl);
   bool get showServerUnavailableBadge => !_serverSyncState.serverAvailable;
@@ -797,6 +813,9 @@ class AppController extends ChangeNotifier {
     if (permissionId == 'android.background_location') {
       return !permission.granted;
     }
+    if (permissionId == 'android.apk_install') {
+      return !permission.granted;
+    }
     return permission.isBlocking;
   }
 
@@ -959,6 +978,8 @@ class AppController extends ChangeNotifier {
       AppControllerRuntime(this).handlePermissionActionImpl(permissionId);
   Future<AppPermissionActionOutcome> openAppSettings() =>
       AppControllerRuntime(this).openAppSettingsImpl();
+  Future<AppPermissionActionOutcome> openInstallUnknownAppsSettings() =>
+      AppControllerRuntime(this).openInstallUnknownAppsSettingsImpl();
   Future<AppPermissionActionOutcome> openLocationSettings() =>
       AppControllerRuntime(this).openLocationSettingsImpl();
   Future<AppPermissionActionOutcome> openHealthConnectSettings() =>
@@ -1008,6 +1029,12 @@ class AppController extends ChangeNotifier {
 
   Future<void> refreshServerReachability() =>
       AppControllerRuntime(this).refreshServerReachabilityImpl();
+
+  Future<void> checkAppUpdate({bool force = true}) =>
+      AppControllerRuntime(this).checkAppUpdateImpl(force: force);
+
+  Future<void> installAppUpdate() =>
+      AppControllerRuntime(this).installAppUpdateImpl();
 
   List<int> pulseSeriesForSelectedWard({int fallbackLimit = 7}) {
     final wardId = currentWardStorageId;

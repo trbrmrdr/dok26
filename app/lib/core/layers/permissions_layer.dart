@@ -211,6 +211,18 @@ class _PermissionsLayerRuntime {
         );
       }
 
+      if (permissionId == 'android.apk_install') {
+        return AppPermissionState(
+          definition: definition,
+          status: AppPermissionStatus.granted,
+          statusLabel: 'готово',
+          statusNote:
+              'Android разрешил этому приложению открывать установку скачанных APK для dev-автообновления.',
+          actionLabel: 'Проверить',
+          actionIntent: AppPermissionActionIntent.refresh,
+        );
+      }
+
       return AppPermissionState(
         definition: definition,
         status: AppPermissionStatus.granted,
@@ -259,6 +271,17 @@ class _PermissionsLayerRuntime {
           );
         }
         break;
+      case 'android.apk_install':
+        return AppPermissionState(
+          definition: definition,
+          status: AppPermissionStatus.needsSettings,
+          statusLabel: 'нужны настройки',
+          statusNote:
+              'Для автоматического обновления Android должен разрешить установку APK из Watch Guard. Это не влияет на GPS, BLE или Health Connect.',
+          actionLabel: 'Разрешить установку',
+          actionIntent:
+              AppPermissionActionIntent.openInstallUnknownAppsSettings,
+        );
       case 'android.bluetooth':
         if (!_platformRuntime.bluetoothEnabled) {
           return AppPermissionState(
@@ -441,6 +464,7 @@ class _PermissionsLayerRuntime {
       'android.body_sensors': runtime.bodySensorsPermissionGranted,
       'android.health_connect': runtime.healthConnectPermissionsGranted,
       'android.notifications': runtime.notificationPermissionGranted,
+      'android.apk_install': runtime.apkInstallPermissionGranted,
       'android.location': locationAccess.permissionGranted,
       'android.background_location': locationAccess.backgroundGranted,
       'web.location': kIsWeb && locationAccess.permissionGranted,
@@ -508,6 +532,13 @@ class _PermissionsLayerRuntime {
       if (permissionId == 'android.location' ||
           permissionId == 'android.background_location') {
         return _handleLocationPermissionAction(permissionId, beforeSnapshot);
+      }
+
+      if (permissionId == 'android.apk_install') {
+        return _handleApkInstallPermissionAction(
+          permissionId,
+          beforeSnapshot,
+        );
       }
 
       if (permissionId == 'android.bluetooth' ||
@@ -712,6 +743,32 @@ class _PermissionsLayerRuntime {
           ? AppPermissionActionOutcomeStatus.granted
           : AppPermissionActionOutcomeStatus.denied,
       message: 'Android location request completed.',
+    );
+  }
+
+  Future<AppPermissionActionOutcome> _handleApkInstallPermissionAction(
+    String permissionId,
+    Map<String, bool> beforeSnapshot,
+  ) async {
+    final opened =
+        await context.platformBridgeService.openInstallUnknownAppsSettings();
+    await refreshSystemPermissionState(notify: false);
+    context.commit(
+      opened
+          ? 'Открыл настройки установки APK. Включи "Разрешить из этого источника" только если хочешь dev-автообновления.'
+          : 'Не удалось открыть настройки установки APK.',
+      tone: opened ? FlashTone.info : FlashTone.danger,
+    );
+    return _finishOutcome(
+      permissionId: permissionId,
+      beforeSnapshot: beforeSnapshot,
+      status: opened
+          ? AppPermissionActionOutcomeStatus.openedSettings
+          : AppPermissionActionOutcomeStatus.failed,
+      message: opened
+          ? 'Opened install unknown apps settings.'
+          : 'Failed to open install unknown apps settings.',
+      openedExternalSurface: opened,
     );
   }
 
@@ -945,6 +1002,9 @@ class _PermissionsLayerRuntime {
       return permission.status != AppPermissionStatus.granted;
     }
     if (permissionId == 'android.background_location') {
+      return !permission.granted;
+    }
+    if (permissionId == 'android.apk_install') {
       return !permission.granted;
     }
     return permission.isBlocking;

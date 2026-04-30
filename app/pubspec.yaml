@@ -1,7 +1,7 @@
 name: watch_guard_flutter
 description: Watch Guard mobile shell for Android, iOS and web preview.
 publish_to: 'none'
-version: 1.0.1+2
+version: 1.0.1+9
 
 environment:
   sdk: ^3.5.0
@@ -21,6 +21,7 @@ dependencies:
   url_launcher: ^6.3.1
   http: ^1.6.0
   package_info_plus: ^9.0.1
+  ota_update: ^6.0.0
 
 dev_dependencies:
   flutter_test:
@@ -35,3 +36,5 @@ dependency_overrides:
     path: vendor/geolocator_android
   package_info_plus:
     path: vendor/package_info_plus
+  shared_preferences_android:
+    path: vendor/shared_preferences_android

@@ -143,10 +143,17 @@ class AppSettings {
     required this.serverStableDeviceKey,
     required this.uploadIntervalSeconds,
     required this.uploadMaxChunkSize,
+    required this.appUpdateEnabled,
+    required this.appUpdateMetadataUrl,
+    required this.appUpdateCheckIntervalSeconds,
+    required this.appUpdateAutoDownload,
+    required this.appUpdateAutoInstall,
     required this.notifyNewData,
     required this.notifyUploadSuccess,
     required this.notifyManualSyncNeeded,
     required this.notifyAppRestartedDev,
+    required this.notifyAppUpdateAvailable,
+    required this.notifyAppUpdateProgress,
     required this.allowDemoData,
   });
 
@@ -167,10 +174,17 @@ class AppSettings {
   final String serverStableDeviceKey;
   final int uploadIntervalSeconds;
   final int uploadMaxChunkSize;
+  final bool appUpdateEnabled;
+  final String appUpdateMetadataUrl;
+  final int appUpdateCheckIntervalSeconds;
+  final bool appUpdateAutoDownload;
+  final bool appUpdateAutoInstall;
   final bool notifyNewData;
   final bool notifyUploadSuccess;
   final bool notifyManualSyncNeeded;
   final bool notifyAppRestartedDev;
+  final bool notifyAppUpdateAvailable;
+  final bool notifyAppUpdateProgress;
   final bool allowDemoData;
 
   AppSettings copyWith({
@@ -191,10 +205,17 @@ class AppSettings {
     String? serverStableDeviceKey,
     int? uploadIntervalSeconds,
     int? uploadMaxChunkSize,
+    bool? appUpdateEnabled,
+    String? appUpdateMetadataUrl,
+    int? appUpdateCheckIntervalSeconds,
+    bool? appUpdateAutoDownload,
+    bool? appUpdateAutoInstall,
     bool? notifyNewData,
     bool? notifyUploadSuccess,
     bool? notifyManualSyncNeeded,
     bool? notifyAppRestartedDev,
+    bool? notifyAppUpdateAvailable,
+    bool? notifyAppUpdateProgress,
     bool? allowDemoData,
   }) {
     return AppSettings(
@@ -218,12 +239,23 @@ class AppSettings {
       uploadIntervalSeconds:
           uploadIntervalSeconds ?? this.uploadIntervalSeconds,
       uploadMaxChunkSize: uploadMaxChunkSize ?? this.uploadMaxChunkSize,
+      appUpdateEnabled: appUpdateEnabled ?? this.appUpdateEnabled,
+      appUpdateMetadataUrl: appUpdateMetadataUrl ?? this.appUpdateMetadataUrl,
+      appUpdateCheckIntervalSeconds:
+          appUpdateCheckIntervalSeconds ?? this.appUpdateCheckIntervalSeconds,
+      appUpdateAutoDownload:
+          appUpdateAutoDownload ?? this.appUpdateAutoDownload,
+      appUpdateAutoInstall: appUpdateAutoInstall ?? this.appUpdateAutoInstall,
       notifyNewData: notifyNewData ?? this.notifyNewData,
       notifyUploadSuccess: notifyUploadSuccess ?? this.notifyUploadSuccess,
       notifyManualSyncNeeded:
           notifyManualSyncNeeded ?? this.notifyManualSyncNeeded,
       notifyAppRestartedDev:
           notifyAppRestartedDev ?? this.notifyAppRestartedDev,
+      notifyAppUpdateAvailable:
+          notifyAppUpdateAvailable ?? this.notifyAppUpdateAvailable,
+      notifyAppUpdateProgress:
+          notifyAppUpdateProgress ?? this.notifyAppUpdateProgress,
       allowDemoData: allowDemoData ?? this.allowDemoData,
     );
   }
@@ -246,10 +278,17 @@ class AppSettings {
         'serverStableDeviceKey': serverStableDeviceKey,
         'uploadIntervalSeconds': uploadIntervalSeconds,
         'uploadMaxChunkSize': uploadMaxChunkSize,
+        'appUpdateEnabled': appUpdateEnabled,
+        'appUpdateMetadataUrl': appUpdateMetadataUrl,
+        'appUpdateCheckIntervalSeconds': appUpdateCheckIntervalSeconds,
+        'appUpdateAutoDownload': appUpdateAutoDownload,
+        'appUpdateAutoInstall': appUpdateAutoInstall,
         'notifyNewData': notifyNewData,
         'notifyUploadSuccess': notifyUploadSuccess,
         'notifyManualSyncNeeded': notifyManualSyncNeeded,
         'notifyAppRestartedDev': notifyAppRestartedDev,
+        'notifyAppUpdateAvailable': notifyAppUpdateAvailable,
+        'notifyAppUpdateProgress': notifyAppUpdateProgress,
         'allowDemoData': allowDemoData,
       };
 
@@ -295,10 +334,25 @@ class AppSettings {
           legacyDefaultMinutes: 1,
         ),
         uploadMaxChunkSize: _readInt(json, 'uploadMaxChunkSize', 30),
+        appUpdateEnabled: json['appUpdateEnabled'] as bool? ?? true,
+        appUpdateMetadataUrl: json['appUpdateMetadataUrl'] as String? ?? '',
+        appUpdateCheckIntervalSeconds: _readSeconds(
+          json,
+          secondsKey: 'appUpdateCheckIntervalSeconds',
+          legacyMinutesKey: 'appUpdateCheckIntervalMinutes',
+          fallbackSeconds: 60,
+          legacyDefaultMinutes: 5,
+        ),
+        appUpdateAutoDownload: json['appUpdateAutoDownload'] as bool? ?? true,
+        appUpdateAutoInstall: json['appUpdateAutoInstall'] as bool? ?? true,
         notifyNewData: json['notifyNewData'] as bool? ?? true,
         notifyUploadSuccess: json['notifyUploadSuccess'] as bool? ?? false,
         notifyManualSyncNeeded: json['notifyManualSyncNeeded'] as bool? ?? true,
         notifyAppRestartedDev: json['notifyAppRestartedDev'] as bool? ?? false,
+        notifyAppUpdateAvailable:
+            json['notifyAppUpdateAvailable'] as bool? ?? true,
+        notifyAppUpdateProgress:
+            json['notifyAppUpdateProgress'] as bool? ?? true,
         allowDemoData: json['allowDemoData'] as bool? ?? false,
       );
 
@@ -432,10 +486,17 @@ class AppPrefsState {
           serverStableDeviceKey: '',
           uploadIntervalSeconds: 30,
           uploadMaxChunkSize: 30,
+          appUpdateEnabled: true,
+          appUpdateMetadataUrl: '',
+          appUpdateCheckIntervalSeconds: 60,
+          appUpdateAutoDownload: true,
+          appUpdateAutoInstall: true,
           notifyNewData: true,
           notifyUploadSuccess: false,
           notifyManualSyncNeeded: true,
           notifyAppRestartedDev: false,
+          notifyAppUpdateAvailable: true,
+          notifyAppUpdateProgress: true,
           allowDemoData: false,
         ),
       );

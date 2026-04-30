@@ -11,6 +11,7 @@ enum AppPermissionActionIntent {
   request,
   refresh,
   openAppSettings,
+  openInstallUnknownAppsSettings,
   openLocationSettings,
   openBluetoothSettings,
   openHealthConnectSettings,

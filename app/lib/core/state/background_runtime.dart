@@ -13,6 +13,7 @@ import '../layers/storage_layer.dart';
 import '../runtime/runtime_data_core.dart';
 import '../runtime/runtime_log.dart';
 import '../services/browser_notification_service.dart';
+import '../services/app_update_service.dart';
 import '../services/device_scan_service.dart';
 import '../services/location_capture_service.dart';
 import '../services/platform_bridge_service.dart';
@@ -88,6 +89,7 @@ class BackgroundRuntime {
         prefsState: prefsState,
         deviceRuntime: latestDeviceRuntime,
       );
+      await _checkAppUpdate(prefsState: prefsState);
     } catch (error, stackTrace) {
       runtimeLog(
         'bg',
@@ -122,6 +124,22 @@ class BackgroundRuntime {
     );
     if (result.didUpload || result.status == 'failed') {
       runtimeLog('upload', 'Background ${result.message}');
+    }
+  }
+
+  static Future<void> _checkAppUpdate({
+    required AppPrefsState prefsState,
+  }) async {
+    final result = await AppUpdateService.checkForUpdate(
+      settings: prefsState.settings,
+      notificationsContext: NotificationsLayerContext(
+        platformBridgeService: _platformBridgeService,
+        browserNotificationService: createBrowserNotificationService(),
+      ),
+      allowInstall: false,
+    );
+    if (result.updateAvailable || result.status == 'failed') {
+      runtimeLog('update', 'Background ${result.message}');
     }
   }
 

@@ -1084,12 +1084,18 @@ class RuntimeForegroundService : Service() {
             "notificationsEnabled" to AndroidNotificationHelper.notificationsEnabled(this),
             "notificationPermissionGranted" to
                 AndroidNotificationHelper.notificationPermissionGranted(this),
+            "apkInstallPermissionGranted" to canRequestPackageInstalls(),
             "missingBlePermissions" to missingBlePermissions,
         ) + RuntimePrefs.runtimeServiceSnapshot(this)
     }
 
     private fun lightweightRuntimeSnapshot(): Map<String, Any?> {
         return runtimeSnapshot(resolveHealthConnectPermissions = false)
+    }
+
+    private fun canRequestPackageInstalls(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            packageManager.canRequestPackageInstalls()
     }
 
     private fun missingActivityRecognitionPermissions(): List<String> {

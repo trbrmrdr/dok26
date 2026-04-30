@@ -174,8 +174,9 @@ object HealthConnectBridge {
             when {
                 sdkStatus != HealthConnectClient.SDK_AVAILABLE -> emptyList()
                 resolveGrantedPermissions -> (requestedPermissions - grantedPermissions).sorted()
-                cached.missingPermissions.isNotEmpty() -> cached.missingPermissions
-                else -> requestedPermissions.sorted()
+                cached.permissionsGranted || cached.missingPermissions.isNotEmpty() ->
+                    cached.missingPermissions
+                else -> emptyList()
             }
         val hasAnyReadPermission =
             grantedPermissions.any { permission -> permission in requestedPermissions }

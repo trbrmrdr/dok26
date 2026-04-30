@@ -55,9 +55,17 @@ class ProfileScreen extends BaseScreen {
       String? serverStableDeviceKey,
       int? uploadIntervalSeconds,
       int? uploadMaxChunkSize,
+      bool? appUpdateEnabled,
+      String? appUpdateMetadataUrl,
+      int? appUpdateCheckIntervalSeconds,
+      bool? appUpdateAutoDownload,
+      bool? appUpdateAutoInstall,
       bool? notifyNewData,
+      bool? notifyUploadSuccess,
       bool? notifyManualSyncNeeded,
       bool? notifyAppRestartedDev,
+      bool? notifyAppUpdateAvailable,
+      bool? notifyAppUpdateProgress,
       bool? allowDemoData,
     }) {
       return settings.copyWith(
@@ -77,9 +85,17 @@ class ProfileScreen extends BaseScreen {
         serverStableDeviceKey: serverStableDeviceKey,
         uploadIntervalSeconds: uploadIntervalSeconds,
         uploadMaxChunkSize: uploadMaxChunkSize,
+        appUpdateEnabled: appUpdateEnabled,
+        appUpdateMetadataUrl: appUpdateMetadataUrl,
+        appUpdateCheckIntervalSeconds: appUpdateCheckIntervalSeconds,
+        appUpdateAutoDownload: appUpdateAutoDownload,
+        appUpdateAutoInstall: appUpdateAutoInstall,
         notifyNewData: notifyNewData,
+        notifyUploadSuccess: notifyUploadSuccess,
         notifyManualSyncNeeded: notifyManualSyncNeeded,
         notifyAppRestartedDev: notifyAppRestartedDev,
+        notifyAppUpdateAvailable: notifyAppUpdateAvailable,
+        notifyAppUpdateProgress: notifyAppUpdateProgress,
         allowDemoData: allowDemoData,
       );
     }
@@ -110,6 +126,11 @@ class ProfileScreen extends BaseScreen {
     String valueOrDash(String value) => value.trim().isEmpty ? '-' : value;
     final configuredServerUrl = settings.serverBaseUrl.trim();
     final effectiveServerUrl = controller.effectiveServerBaseUrl;
+    final updateState = controller.appUpdateState;
+    final configuredApkMetadataUrl = settings.appUpdateMetadataUrl.trim();
+    final effectiveApkMetadataUrl = AppEnvironment.effectiveApkMetadataUrl(
+      settings.appUpdateMetadataUrl,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -350,6 +371,13 @@ class ProfileScreen extends BaseScreen {
                       ),
                     ),
                     layerSwitchTile(
+                      title: 'Notify upload success',
+                      value: settings.notifyUploadSuccess,
+                      onChanged: (value) => controller.updateSettings(
+                        mutateSettings(notifyUploadSuccess: value),
+                      ),
+                    ),
+                    layerSwitchTile(
                       title: 'Notify manual sync needed',
                       value: settings.notifyManualSyncNeeded,
                       onChanged: (value) => controller.updateSettings(
@@ -389,6 +417,146 @@ class ProfileScreen extends BaseScreen {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: AppTokens.space16),
+        layerSection(
+          context: context,
+          title: 'Автообновление APK',
+          subtitle:
+              'Dev-обновления Android идут через /downloads/android-apk.json. Приложение скачивает APK, проверяет sha256 и открывает системную установку Android.',
+          child: layerGroup(<Widget>[
+            layerTile(
+              title: 'Статус обновления',
+              subtitle:
+                  'Status: ${valueOrDash(updateState.status)}\nMessage: ${valueOrDash(updateState.message)}\nLast check: ${valueOrDash(controller.formatTimestampLabel(updateState.lastCheckedAtIso))}\nError: ${valueOrDash(updateState.lastError)}',
+              trailing: updateState.isBusy
+                  ? '${updateState.downloadProgress}%'
+                  : updateState.updateAvailable
+                      ? 'доступно'
+                      : 'idle',
+            ),
+            layerTile(
+              title: 'Опубликованная сборка',
+              subtitle:
+                  'Version: ${valueOrDash(updateState.latestVersionLabel)}\nFile: ${valueOrDash(updateState.latestFileName)}\nBuilt: ${valueOrDash(updateState.latestBuiltAtLabel)}\nSHA256: ${valueOrDash(updateState.latestSha256)}',
+            ),
+            layerSwitchTile(
+              title: 'Проверять обновления',
+              subtitle:
+                  'Фоновая проверка metadata с cooldown по интервалу ниже.',
+              value: settings.appUpdateEnabled,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(appUpdateEnabled: value),
+              ),
+            ),
+            layerSwitchTile(
+              title: 'Скачивать автоматически',
+              subtitle:
+                  'Если найдена версия с большим versionCode, приложение начнёт загрузку APK.',
+              value: settings.appUpdateAutoDownload,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(
+                  appUpdateAutoDownload: value,
+                  appUpdateAutoInstall:
+                      value ? settings.appUpdateAutoInstall : false,
+                ),
+              ),
+            ),
+            layerSwitchTile(
+              title: 'Пытаться установить автоматически',
+              subtitle:
+                  'После загрузки откроется системный установщик Android. На обычном телефоне подтверждение пользователя всё равно обязательно.',
+              value: settings.appUpdateAutoDownload &&
+                  settings.appUpdateAutoInstall,
+              onChanged: settings.appUpdateAutoDownload
+                  ? (value) => controller.updateSettings(
+                        mutateSettings(appUpdateAutoInstall: value),
+                      )
+                  : (_) {},
+            ),
+            layerSwitchTile(
+              title: 'Уведомлять о новой версии',
+              value: settings.notifyAppUpdateAvailable,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(notifyAppUpdateAvailable: value),
+              ),
+            ),
+            layerSwitchTile(
+              title: 'Уведомлять о загрузке APK',
+              value: settings.notifyAppUpdateProgress,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(notifyAppUpdateProgress: value),
+              ),
+            ),
+            layerTextField(
+              label: 'APK metadata URL',
+              initialValue: configuredApkMetadataUrl.isEmpty
+                  ? effectiveApkMetadataUrl
+                  : configuredApkMetadataUrl,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(appUpdateMetadataUrl: value.trim()),
+              ),
+            ),
+            layerTile(
+              title: 'Effective metadata URL',
+              subtitle: effectiveApkMetadataUrl,
+              trailing: configuredApkMetadataUrl.isEmpty ? 'auto' : 'manual',
+            ),
+            layerStepperTile(
+              title: 'Check interval',
+              subtitle: 'Как часто фоновый tick может проверять metadata.',
+              value: settings.appUpdateCheckIntervalSeconds,
+              suffix: ' сек',
+              onDecrease: () => controller.updateSettings(
+                mutateSettings(
+                  appUpdateCheckIntervalSeconds: clampToMin(
+                    settings.appUpdateCheckIntervalSeconds,
+                    -30,
+                    30,
+                  ),
+                ),
+              ),
+              onIncrease: () => controller.updateSettings(
+                mutateSettings(
+                  appUpdateCheckIntervalSeconds:
+                      settings.appUpdateCheckIntervalSeconds + 30,
+                ),
+              ),
+            ),
+            Wrap(
+              spacing: AppTokens.space10,
+              runSpacing: AppTokens.space10,
+              children: <Widget>[
+                layerActionButton(
+                  label: 'Проверить обновление',
+                  onPressed: () => controller.checkAppUpdate(),
+                  tone: LayerButtonTone.outline,
+                  expand: false,
+                ),
+                layerActionButton(
+                  label: 'Скачать и установить',
+                  onPressed: updateState.isBusy
+                      ? null
+                      : () => controller.installAppUpdate(),
+                  tone: LayerButtonTone.filled,
+                  expand: false,
+                ),
+                layerActionButton(
+                  label: 'Разрешить установку APK',
+                  onPressed: () => controller.openInstallUnknownAppsSettings(),
+                  tone: LayerButtonTone.subtle,
+                  expand: false,
+                ),
+                layerActionButton(
+                  label: 'Превью: app update',
+                  onPressed: () =>
+                      controller.sendNotificationPreview('app_update'),
+                  tone: LayerButtonTone.subtle,
+                  expand: false,
+                ),
+              ],
+            ),
+          ]),
         ),
         const SizedBox(height: AppTokens.space16),
         layerSection(

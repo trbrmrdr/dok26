@@ -20,6 +20,7 @@ class UploadRunResult {
     required this.locationRows,
     required this.healthRows,
     required this.deviceStateRows,
+    required this.runtimeLogRows,
     this.serverDeviceId,
     this.lastError,
     this.bootstrapStatus,
@@ -31,13 +32,17 @@ class UploadRunResult {
   final int locationRows;
   final int healthRows;
   final int deviceStateRows;
+  final int runtimeLogRows;
   final String? serverDeviceId;
   final String? lastError;
   final String? bootstrapStatus;
   final List<String> lastUploadedChunkKeys;
 
   bool get didUpload =>
-      locationRows > 0 || healthRows > 0 || deviceStateRows > 0;
+      locationRows > 0 ||
+      healthRows > 0 ||
+      deviceStateRows > 0 ||
+      runtimeLogRows > 0;
   bool get isSuccess => status == 'ok' || status == 'skipped';
 
   factory UploadRunResult.skipped(String message) => UploadRunResult(
@@ -46,6 +51,7 @@ class UploadRunResult {
         locationRows: 0,
         healthRows: 0,
         deviceStateRows: 0,
+        runtimeLogRows: 0,
       );
 
   factory UploadRunResult.failed(
@@ -55,6 +61,7 @@ class UploadRunResult {
     int locationRows = 0,
     int healthRows = 0,
     int deviceStateRows = 0,
+    int runtimeLogRows = 0,
     List<String> lastUploadedChunkKeys = const <String>[],
   }) =>
       UploadRunResult(
@@ -63,6 +70,7 @@ class UploadRunResult {
         locationRows: locationRows,
         healthRows: healthRows,
         deviceStateRows: deviceStateRows,
+        runtimeLogRows: runtimeLogRows,
         serverDeviceId: serverDeviceId,
         lastError: lastError,
         lastUploadedChunkKeys: lastUploadedChunkKeys,
@@ -100,6 +108,7 @@ class UploadService {
         locationRows: 0,
         healthRows: 0,
         deviceStateRows: 0,
+        runtimeLogRows: 0,
         serverDeviceId: state.serverDeviceId,
         bootstrapStatus: state.lastBootstrapStatus,
       );
@@ -147,6 +156,7 @@ class UploadService {
     var uploadedLocations = 0;
     var uploadedHealth = 0;
     var uploadedDeviceStates = 0;
+    var uploadedRuntimeLogs = 0;
     var serverDeviceId = '';
     final uploadedChunkKeys = <String>[];
     final uploadErrors = <String>[];
@@ -168,6 +178,9 @@ class UploadService {
         storageContext,
         limit: effectiveMaxChunkSize,
       );
+      final runtimeLogs = await RuntimeLogStore.loadPending(
+        limit: effectiveMaxChunkSize,
+      );
 
       final emptyVitalIds = vitals
           .where((item) => !_isUploadableVital(item))
@@ -185,7 +198,10 @@ class UploadService {
       final deviceKey = settings.serverDeviceKey.trim();
       final headers = _headers(settings);
 
-      if (locations.isEmpty && healthItems.isEmpty && deviceStates.isEmpty) {
+      if (locations.isEmpty &&
+          healthItems.isEmpty &&
+          deviceStates.isEmpty &&
+          runtimeLogs.isEmpty) {
         return UploadRunResult.skipped(
           emptyVitalIds.isEmpty
               ? 'No pending rows to upload.'
@@ -345,6 +361,48 @@ class UploadService {
         }
       }
 
+      if (runtimeLogs.isNotEmpty) {
+        final chunk =
+            runtimeLogs.take(effectiveMaxChunkSize).toList(growable: false);
+        final chunkKey = _runtimeLogChunkKey(chunk);
+        try {
+          await _postJson(
+            serverBaseUrl: serverBaseUrl,
+            path: '/mobile/runtime/log-chunks',
+            headers: headers,
+            body: <String, Object?>{
+              'deviceId': serverDeviceId,
+              'chunkKey': chunkKey,
+              if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
+              'events':
+                  chunk.map(_runtimeLogEvent).toList(growable: false),
+            },
+          );
+          await RuntimeLogStore.markUploaded(
+            chunk.map((item) => item.id).toList(growable: false),
+          );
+          uploadedRuntimeLogs = chunk.length;
+          uploadedChunkKeys.add(chunkKey);
+          await _recordAcceptedChunk(
+            scope: 'runtime_logs',
+            chunkKey: chunkKey,
+            pendingCount: max(0, runtimeLogs.length - chunk.length),
+            serverBaseUrl: serverBaseUrl,
+            headers: headers,
+            deviceKey: deviceKey,
+            deviceId: serverDeviceId,
+          );
+        } catch (error, stackTrace) {
+          runtimeLog(
+            'upload',
+            'Runtime log chunk upload failed.',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          uploadErrors.add('runtime_logs: $error');
+        }
+      }
+
       final uploadedAtIso = _nowIso();
       if (uploadErrors.isNotEmpty) {
         await _updateServerSyncState(
@@ -361,6 +419,7 @@ class UploadService {
           locationRows: uploadedLocations,
           healthRows: uploadedHealth,
           deviceStateRows: uploadedDeviceStates,
+          runtimeLogRows: uploadedRuntimeLogs,
           lastUploadedChunkKeys: uploadedChunkKeys,
         );
       }
@@ -377,10 +436,11 @@ class UploadService {
       return UploadRunResult(
         status: 'ok',
         message:
-            'Uploaded location=$uploadedLocations health=$uploadedHealth device_state=$uploadedDeviceStates rows.',
+            'Uploaded location=$uploadedLocations health=$uploadedHealth device_state=$uploadedDeviceStates runtime_logs=$uploadedRuntimeLogs rows.',
         locationRows: uploadedLocations,
         healthRows: uploadedHealth,
         deviceStateRows: uploadedDeviceStates,
+        runtimeLogRows: uploadedRuntimeLogs,
         serverDeviceId: serverDeviceId,
         bootstrapStatus: resolvedIdentity.serverSyncState.lastBootstrapStatus,
         lastUploadedChunkKeys: uploadedChunkKeys,
@@ -406,6 +466,7 @@ class UploadService {
         locationRows: uploadedLocations,
         healthRows: uploadedHealth,
         deviceStateRows: uploadedDeviceStates,
+        runtimeLogRows: uploadedRuntimeLogs,
         lastUploadedChunkKeys: uploadedChunkKeys,
       );
     }
@@ -773,6 +834,27 @@ class UploadService {
     }
     return 'health:${chunk.first.localKey}:${chunk.last.localKey}:'
         '${chunk.length}';
+  }
+
+  static String _runtimeLogChunkKey(List<RuntimeLogRecord> chunk) {
+    if (chunk.isEmpty) {
+      return 'runtime:empty';
+    }
+    return 'runtime:${chunk.first.id}:${chunk.last.id}:${chunk.length}';
+  }
+
+  static Map<String, Object?> _runtimeLogEvent(RuntimeLogRecord record) {
+    return <String, Object?>{
+      't': record.recordedAtIso,
+      'level': record.level,
+      'scope': record.scope,
+      'message': record.message,
+      if (record.error != null || record.stackTrace != null)
+        'context': <String, Object?>{
+          if (record.error != null) 'error': record.error,
+          if (record.stackTrace != null) 'stackTrace': record.stackTrace,
+        },
+    };
   }
 
   static Map<String, dynamic> _objectValue(Object? value) {

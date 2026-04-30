@@ -54,6 +54,12 @@ class NotificationsLayer {
               'Проверка уведомления: пакет данных успешно отправлен. Реально сработает после серверного этапа.',
           id: 8805,
         ),
+      'app_update' => const NotificationPreviewPayload(
+          title: 'Watch Guard update',
+          body:
+              'Проверка уведомления: вышла новая Android-сборка, APK будет скачан и открыт для установки.',
+          id: 8811,
+        ),
       _ => const NotificationPreviewPayload(
           title: 'Watch Guard',
           body:

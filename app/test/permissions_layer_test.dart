@@ -73,6 +73,35 @@ void main() {
     expect(outcome.openedExternalSurface, isTrue);
     expect(harness.openAppSettingsCalls, 1);
   });
+
+  test('APK install permission reflects Android unknown-app setting', () {
+    final missingHarness = _PermissionHarness(
+      runtime: _runtimeSnapshot(apkInstallPermissionGranted: false),
+    );
+
+    final missingState = PermissionsLayer.permissionStateForId(
+      missingHarness.context,
+      'android.apk_install',
+    );
+
+    expect(missingState.status, AppPermissionStatus.needsSettings);
+    expect(
+      missingState.actionIntent,
+      AppPermissionActionIntent.openInstallUnknownAppsSettings,
+    );
+
+    final grantedHarness = _PermissionHarness(
+      grants: <String, bool>{'android.apk_install': true},
+      runtime: _runtimeSnapshot(apkInstallPermissionGranted: true),
+    );
+
+    final grantedState = PermissionsLayer.permissionStateForId(
+      grantedHarness.context,
+      'android.apk_install',
+    );
+
+    expect(grantedState.status, AppPermissionStatus.granted);
+  });
 }
 
 class _PermissionHarness {
@@ -206,6 +235,7 @@ PlatformRuntimeSnapshot _runtimeSnapshot({
   List<String> missingHealthConnectPermissions = const <String>[],
   bool notificationsEnabled = true,
   bool notificationPermissionGranted = false,
+  bool apkInstallPermissionGranted = false,
 }) {
   return PlatformRuntimeSnapshot(
     platform: 'android',
@@ -223,6 +253,7 @@ PlatformRuntimeSnapshot _runtimeSnapshot({
     missingHealthConnectPermissions: missingHealthConnectPermissions,
     notificationsEnabled: notificationsEnabled,
     notificationPermissionGranted: notificationPermissionGranted,
+    apkInstallPermissionGranted: apkInstallPermissionGranted,
     missingBlePermissions: const <String>[],
     runtimeServiceActive: false,
     runtimeServiceStartedAtIso: null,

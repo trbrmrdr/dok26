@@ -448,7 +448,10 @@ abstract class BaseScreen extends StatelessWidget {
                                       right: showPreviewChrome ? 22 : 14,
                                       child: IgnorePointer(
                                         child: _AppVersionBadge(
-                                          label: controller.appVersionLabel,
+                                          label:
+                                              controller.appVersionBadgeLabel,
+                                          hasUpdate: controller
+                                              .appUpdateState.updateAvailable,
                                         ),
                                       ),
                                     ),
@@ -526,27 +529,36 @@ String _expandedSyncLabel(String isoString, String status) {
 class _AppVersionBadge extends StatelessWidget {
   const _AppVersionBadge({
     required this.label,
+    required this.hasUpdate,
   });
 
   final String label;
+  final bool hasUpdate;
 
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.72),
+        color: hasUpdate
+            ? AppTokens.warning.withOpacity(0.96)
+            : Colors.white.withOpacity(0.72),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: AppTokens.line.withOpacity(0.75)),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        child: Text(
-          label,
-          style: const TextStyle(
-            color: AppTokens.textSoft,
-            fontSize: 10,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.2,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 180),
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            maxLines: 1,
+            style: TextStyle(
+              color: hasUpdate ? AppTokens.text : AppTokens.textSoft,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0,
+            ),
           ),
         ),
       ),

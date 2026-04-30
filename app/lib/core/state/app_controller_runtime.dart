@@ -20,6 +20,7 @@ extension AppControllerRuntime on AppController {
     await refreshLocalDatabaseStateImpl();
     restartCollectionLoopsImpl();
     await refreshServerReachabilityImpl(notify: false);
+    await checkAppUpdateImpl(notify: false);
     await restoreAfterBootIfNeeded();
     await tryAutoRefreshAfterResume();
     await persistStateImpl();
@@ -256,6 +257,7 @@ extension AppControllerRuntime on AppController {
       await refreshSystemPermissionStateImpl();
       await ensureBackgroundRuntimeImpl(reason: 'resume');
       restartCollectionLoopsImpl();
+      await checkAppUpdateImpl(notify: false);
       await tryAutoRefreshAfterResume();
       return;
     }
@@ -263,6 +265,7 @@ extension AppControllerRuntime on AppController {
     if (state == AppLifecycleState.detached) {
       _gpsPolicyService.stop();
       _watchRefreshTimer?.cancel();
+      _appUpdateTimer?.cancel();
     }
   }
 
@@ -348,6 +351,13 @@ extension AppControllerRuntime on AppController {
     return PermissionsLayer.openAppSettings(_permissionsLayerContext);
   }
 
+  Future<AppPermissionActionOutcome> openInstallUnknownAppsSettingsImpl() {
+    return PermissionsLayer.handlePermissionAction(
+      _permissionsLayerContext,
+      'android.apk_install',
+    );
+  }
+
   Future<AppPermissionActionOutcome> openLocationSettingsImpl() async {
     return PermissionsLayer.openLocationSettings(_permissionsLayerContext);
   }
@@ -397,6 +407,73 @@ extension AppControllerRuntime on AppController {
     restartWatchRefreshLoopImpl();
     restartUploadLoopImpl();
     restartServerReachabilityLoopImpl();
+    restartAppUpdateLoopImpl();
+  }
+
+  void restartAppUpdateLoopImpl() {
+    _appUpdateTimer?.cancel();
+    if (kIsWeb) {
+      return;
+    }
+
+    unawaited(checkAppUpdateImpl(notify: false));
+    _appUpdateTimer = Timer.periodic(
+      Duration(
+        seconds: max(30, prefsState.settings.appUpdateCheckIntervalSeconds),
+      ),
+      (_) => unawaited(checkAppUpdateImpl(notify: false)),
+    );
+  }
+
+  Future<void> checkAppUpdateImpl({
+    bool force = false,
+    bool notify = true,
+  }) async {
+    if (_appUpdateInFlight) {
+      return;
+    }
+    _appUpdateInFlight = true;
+    try {
+      _appUpdateState = await AppUpdateService.checkForUpdate(
+        settings: prefsState.settings,
+        notificationsContext: _notificationsLayerContext,
+        force: force,
+        allowInstall: true,
+      );
+      runtimeLog('update', _appUpdateState.message);
+      if (notify ||
+          _appUpdateState.updateAvailable ||
+          _appUpdateState.status == 'failed' ||
+          _appUpdateState.status == 'installing') {
+        _notify();
+      }
+    } finally {
+      _appUpdateInFlight = false;
+    }
+  }
+
+  Future<void> installAppUpdateImpl() async {
+    if (_appUpdateInFlight) {
+      return;
+    }
+    _appUpdateInFlight = true;
+    try {
+      _appUpdateState = await AppUpdateService.installLatest(
+        settings: prefsState.settings,
+        notificationsContext: _notificationsLayerContext,
+      );
+      setFlash(
+        FlashMessage(
+          tone: _appUpdateState.status == 'failed'
+              ? FlashTone.danger
+              : FlashTone.info,
+          text: _appUpdateState.message,
+        ),
+      );
+      _notify();
+    } finally {
+      _appUpdateInFlight = false;
+    }
   }
 
   void restartUploadLoopImpl() {
@@ -465,7 +542,7 @@ extension AppControllerRuntime on AppController {
               '${result.locationRows}:${result.healthRows}:${DateTime.now().toUtc().toIso8601String()}',
           title: 'Watch Guard',
           body:
-              'Сервер принял данные: GPS ${result.locationRows}, health ${result.healthRows}, state ${result.deviceStateRows}.',
+              'Сервер принял данные: GPS ${result.locationRows}, health ${result.healthRows}, state ${result.deviceStateRows}, logs ${result.runtimeLogRows}.',
           notificationId: 8805,
           minMinutes: 5,
         );

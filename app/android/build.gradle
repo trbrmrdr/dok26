@@ -27,6 +27,15 @@ rootProject.buildDir = "../build"
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }
+subprojects { subproject ->
+    subproject.afterEvaluate {
+        if (subproject.plugins.hasPlugin("com.android.library")) {
+            subproject.android {
+                compileSdkVersion rootProject.ext.flutter.compileSdkVersion
+            }
+        }
+    }
+}
 subprojects {
     project.evaluationDependsOn(":app")
 }

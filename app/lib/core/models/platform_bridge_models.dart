@@ -15,6 +15,7 @@ class PlatformRuntimeSnapshot {
     required this.missingHealthConnectPermissions,
     required this.notificationsEnabled,
     required this.notificationPermissionGranted,
+    required this.apkInstallPermissionGranted,
     required this.missingBlePermissions,
     required this.runtimeServiceActive,
     required this.runtimeServiceStartedAtIso,
@@ -37,6 +38,7 @@ class PlatformRuntimeSnapshot {
   final List<String> missingHealthConnectPermissions;
   final bool notificationsEnabled;
   final bool notificationPermissionGranted;
+  final bool apkInstallPermissionGranted;
   final List<String> missingBlePermissions;
   final bool runtimeServiceActive;
   final String? runtimeServiceStartedAtIso;
@@ -64,6 +66,7 @@ class PlatformRuntimeSnapshot {
       missingHealthConnectPermissions: const <String>[],
       notificationsEnabled: false,
       notificationPermissionGranted: false,
+      apkInstallPermissionGranted: false,
       missingBlePermissions: const <String>[],
       runtimeServiceActive: false,
       runtimeServiceStartedAtIso: null,
@@ -99,6 +102,7 @@ class PlatformRuntimeSnapshot {
       notificationsEnabled: map['notificationsEnabled'] == true,
       notificationPermissionGranted:
           map['notificationPermissionGranted'] == true,
+      apkInstallPermissionGranted: map['apkInstallPermissionGranted'] == true,
       missingBlePermissions:
           ((map['missingBlePermissions'] as List<dynamic>? ?? <dynamic>[])
               .map((item) => item.toString())).toList(growable: false),

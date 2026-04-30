@@ -214,6 +214,9 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
         case AppPermissionActionIntent.openAppSettings:
           outcome = await widget.controller.openAppSettings();
           break;
+        case AppPermissionActionIntent.openInstallUnknownAppsSettings:
+          outcome = await widget.controller.openInstallUnknownAppsSettings();
+          break;
         case AppPermissionActionIntent.openLocationSettings:
           outcome = await widget.controller.openLocationSettings();
           break;
@@ -308,6 +311,12 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
           final remaining = _guidedPermissions(
             widget.controller.currentFlowPermissions,
           );
+          if (remaining.isNotEmpty) {
+            runtimeLog(
+              'perm-ui',
+              'Guided flow completed one pass. Waiting for user retry or system return. remaining=${remaining.map((item) => item.definition.id).join(', ')}.',
+            );
+          }
           runtimeLog(
             'perm-ui',
             'Guided flow has no next step. remaining=${remaining.map((item) => item.definition.id).join(', ')}.',
@@ -379,7 +388,9 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
       return;
     }
 
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    await Future<void>.delayed(
+      _systemReturnRefreshDelay(_systemSurfacePermissionId),
+    );
     if (!mounted) {
       return;
     }
@@ -405,16 +416,18 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
     });
 
     _resumeGuidedFlowOnReturn = false;
-    if (!_hasPendingGuidedAttempts(widget.controller.currentFlowPermissions)) {
-      if (remaining.isNotEmpty) {
-        runtimeLog(
-          'perm-ui',
-          'Returned from settings but all guided attempts are exhausted. remaining=${remaining.map((item) => item.definition.id).join(', ')}.',
-        );
-      }
+    if (remaining.isEmpty) {
       return;
     }
     await _runGuidedFlow(resetAttempts: false);
+  }
+
+  Duration _systemReturnRefreshDelay(String? permissionId) {
+    return switch (permissionId) {
+      'android.apk_install' => const Duration(milliseconds: 900),
+      'android.health_connect' => const Duration(milliseconds: 700),
+      _ => const Duration(milliseconds: 450),
+    };
   }
 
   AppPermissionState? _firstPendingGuidedPermission(
@@ -423,16 +436,11 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
   ) {
     for (final permission in _guidedPermissions(permissions)) {
       final attemptCount = attemptCounts[permission.definition.id] ?? 0;
-      if (attemptCount < _maxGuidedAttempts(permission)) {
+      if (attemptCount == 0) {
         return permission;
       }
     }
     return null;
-  }
-
-  bool _hasPendingGuidedAttempts(List<AppPermissionState> permissions) {
-    return _firstPendingGuidedPermission(permissions, _guidedAttemptCounts) !=
-        null;
   }
 
   List<AppPermissionState> _guidedPermissions(
@@ -452,6 +460,7 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
       'android.bluetooth' => 20,
       'android.location' => 30,
       'android.health_connect' => 40,
+      'android.apk_install' => 85,
       'android.background_location' => 90,
       'web.notifications' => 10,
       'web.location' => 20,
@@ -472,21 +481,15 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
     if (permissionId == 'android.background_location') {
       return !permission.granted;
     }
-    return permission.isBlocking;
-  }
-
-  int _maxGuidedAttempts(AppPermissionState permission) {
-    if (_requiresSystemSurfaceStep(permission)) {
-      return 1;
+    if (permissionId == 'android.apk_install') {
+      return !permission.granted;
     }
-    return switch (permission.definition.id) {
-      'android.health_connect' => 3,
-      _ => 2,
-    };
+    return permission.isBlocking;
   }
 
   bool _opensExternalSurface(AppPermissionActionIntent intent) {
     return intent == AppPermissionActionIntent.openAppSettings ||
+        intent == AppPermissionActionIntent.openInstallUnknownAppsSettings ||
         intent == AppPermissionActionIntent.openLocationSettings ||
         intent == AppPermissionActionIntent.openBluetoothSettings ||
         intent == AppPermissionActionIntent.openHealthConnectSettings ||
@@ -534,6 +537,8 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
         'Мы откроем настройки Bluetooth. Включи Bluetooth, затем вернись назад в приложение. После возврата список продолжит выдачу дальше.',
       'android.health_connect' =>
         'Мы откроем Health Connect. Заверши onboarding, обновление или Manage access, если Android просит это сделать. После возврата приложение проверит права и продолжит следующий шаг.',
+      'android.apk_install' =>
+        'Мы откроем настройки установки неизвестных приложений для Watch Guard. Включи "Разрешить из этого источника", если хочешь dev-автообновления APK, затем вернись назад.',
       _ =>
         'Мы откроем системный экран для этого доступа. Включи нужный пункт и вернись назад в приложение. После возврата выдача продолжится со следующего пункта.',
     };
@@ -793,8 +798,8 @@ class _PermissionIntroCard extends StatelessWidget {
           const SizedBox(height: AppTokens.space8),
           Text(
             autoRequest
-                ? 'Сейчас запросы запустятся автоматически. Если системный экран закроется или доступ останется частичным, при следующем запуске ты снова увидишь это окно.'
-                : 'Нажми кнопку ниже, чтобы пройти выдачу в правильном порядке. Если Android откроет настройки, включи доступ вручную и вернись в приложение.',
+                ? 'Сейчас запросы запустятся автоматически. Если системный экран закроется или доступ останется частичным, приложение продолжит следующий шаг после возврата; повторный проход можно запустить кнопкой.'
+                : 'Нажми кнопку ниже, чтобы пройти выдачу в правильном порядке. Если Android откроет настройки, включи доступ вручную и вернись в приложение: выдача продолжится автоматически.',
             style: const TextStyle(
               color: AppTokens.textSoft,
               height: 1.45,
