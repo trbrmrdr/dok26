@@ -340,10 +340,17 @@ extension AppControllerRuntime on AppController {
       _permissionsLayerContext,
       permissionId,
     );
-    await ensureBackgroundRuntimeImpl(reason: 'permission_$permissionId');
-    restartCollectionLoopsImpl();
-    await tryAutoRefreshAfterResume(force: true);
-    await _runUploadTick(force: true);
+    final shouldRestartRuntime = !outcome.openedExternalSurface &&
+        (outcome.changed ||
+            outcome.status == AppPermissionActionOutcomeStatus.granted ||
+            outcome.status == AppPermissionActionOutcomeStatus.partial ||
+            outcome.status == AppPermissionActionOutcomeStatus.refreshed);
+    if (shouldRestartRuntime) {
+      await ensureBackgroundRuntimeImpl(reason: 'permission_$permissionId');
+      restartCollectionLoopsImpl();
+      await tryAutoRefreshAfterResume(force: true);
+      await _runUploadTick(force: true);
+    }
     return outcome;
   }
 
@@ -407,6 +414,13 @@ extension AppControllerRuntime on AppController {
     restartWatchRefreshLoopImpl();
     restartUploadLoopImpl();
     restartServerReachabilityLoopImpl();
+    restartAppUpdateLoopImpl();
+  }
+
+  void _restartPolicyDrivenLoops() {
+    restartGpsPolicyLoopImpl();
+    restartWatchRefreshLoopImpl();
+    restartUploadLoopImpl();
     restartAppUpdateLoopImpl();
   }
 
@@ -476,6 +490,19 @@ extension AppControllerRuntime on AppController {
     }
   }
 
+  Future<void> cancelAppUpdateImpl() async {
+    _appUpdateState = await AppUpdateService.cancelActiveDownload(
+      notificationsContext: _notificationsLayerContext,
+    );
+    setFlash(
+      FlashMessage(
+        tone: FlashTone.info,
+        text: _appUpdateState.message,
+      ),
+    );
+    _notify();
+  }
+
   void restartUploadLoopImpl() {
     _uploadTimer?.cancel();
 
@@ -498,6 +525,9 @@ extension AppControllerRuntime on AppController {
   Future<void> refreshServerReachabilityImpl({bool notify = true}) async {
     final previousAvailable = _serverSyncState.serverAvailable;
     _serverSyncState = await UploadService.checkServerReachability(settings);
+    if (_serverSyncState.serverAvailable) {
+      await syncServerPolicyImpl(notifyUser: notify);
+    }
     if (notify || previousAvailable != _serverSyncState.serverAvailable) {
       _notify();
     }
@@ -509,6 +539,10 @@ extension AppControllerRuntime on AppController {
       deviceRuntime: deviceRuntime,
     );
     _serverSyncState = await StorageLayer.loadServerSyncState();
+    await _applyServerPolicyFromBootstrap(
+      result.bootstrapResponse,
+      notifyUser: true,
+    );
     await refreshServerReachabilityImpl(notify: false);
     runtimeLog('upload', result.message);
     setFlash(
@@ -518,6 +552,89 @@ extension AppControllerRuntime on AppController {
       ),
     );
     _notify();
+  }
+
+  Future<void> syncServerPolicyImpl({
+    bool force = false,
+    bool notifyUser = true,
+  }) async {
+    final policyIntervalSeconds = max(
+      30,
+      prefsState.settings.uploadIntervalSeconds,
+    );
+    if (!force &&
+        !TimeHelper.isIsoOlderThanSeconds(
+          _serverSyncState.lastPolicyFetchAtIso,
+          policyIntervalSeconds,
+        )) {
+      return;
+    }
+
+    final result = await UploadService.refreshServerBootstrap(
+      prefsState: prefsState,
+      deviceRuntime: deviceRuntime,
+    );
+    _serverSyncState = await StorageLayer.loadServerSyncState();
+    if (result.bootstrapResponse == null) {
+      _serverSyncState = _serverSyncState.copyWith(
+        lastPolicyStatus: result.isSuccess
+            ? 'missing'
+            : 'failed: ${result.lastError ?? result.message}',
+        lastPolicyFetchAtIso: DateTime.now().toUtc().toIso8601String(),
+      );
+      await StorageLayer.saveServerSyncState(_serverSyncState);
+      return;
+    }
+
+    await _applyServerPolicyFromBootstrap(
+      result.bootstrapResponse,
+      notifyUser: notifyUser,
+    );
+  }
+
+  Future<void> _applyServerPolicyFromBootstrap(
+    Map<String, dynamic>? response, {
+    required bool notifyUser,
+  }) async {
+    if (response == null) {
+      return;
+    }
+    final result = ServerPolicyService.applyBootstrapResponse(
+      prefsState: prefsState,
+      serverSyncState: _serverSyncState,
+      response: response,
+    );
+    _prefsState = result.prefsState;
+    _serverSyncState = result.serverSyncState;
+    await StorageLayer.savePrefsState(_prefsState);
+    await StorageLayer.saveServerSyncState(_serverSyncState);
+
+    if (result.settingsChanged) {
+      _restartPolicyDrivenLoops();
+    }
+
+    if (notifyUser && result.revisionChanged) {
+      await NotificationsLayer.notifyEventIfAllowed(
+        _notificationsLayerContext,
+        key: 'server_policy_changed',
+        marker: _serverSyncState.lastPolicyRevision,
+        title: 'Watch Guard',
+        body:
+            'Серверный конфиг активирован: GPS ${settings.gpsIntervalSeconds} сек, upload ${settings.uploadIntervalSeconds} сек.',
+        notificationId: 8812,
+      );
+    }
+
+    if (notifyUser && result.notice != null) {
+      await NotificationsLayer.notifyEventIfAllowed(
+        _notificationsLayerContext,
+        key: 'server_notice',
+        marker: result.notice!.id,
+        title: result.notice!.title,
+        body: result.notice!.body,
+        notificationId: 8813,
+      );
+    }
   }
 
   Future<void> _runUploadTick({bool force = false}) async {
@@ -561,7 +678,7 @@ extension AppControllerRuntime on AppController {
 
     unawaited(_runWatchRuntimeTick());
     _watchRefreshTimer = Timer.periodic(
-      const Duration(minutes: 1),
+      const Duration(seconds: 30),
       (_) => unawaited(_runWatchRuntimeTick()),
     );
   }

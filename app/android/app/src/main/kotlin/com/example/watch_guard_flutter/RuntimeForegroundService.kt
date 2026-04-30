@@ -324,8 +324,37 @@ class RuntimeForegroundService : Service() {
                         notificationId =
                             notificationId
                                 ?: ((System.currentTimeMillis() / 1000L) % Int.MAX_VALUE).toInt(),
+                        ),
+                )
+            }
+
+            "showProgressNotification" -> {
+                val title = call.argument<String>("title").orEmpty()
+                val body = call.argument<String>("body").orEmpty()
+                val notificationId = call.argument<Int>("notificationId")
+                    ?: ((System.currentTimeMillis() / 1000L) % Int.MAX_VALUE).toInt()
+                val progress = call.argument<Int>("progress") ?: 0
+                val indeterminate = call.argument<Boolean>("indeterminate") ?: false
+                val ongoing = call.argument<Boolean>("ongoing") ?: true
+                result.success(
+                    AndroidNotificationHelper.showProgressNotification(
+                        context = this,
+                        title = title.ifBlank { "Watch Guard update" },
+                        body = body.ifBlank { "Загрузка обновления..." },
+                        notificationId = notificationId,
+                        progress = progress,
+                        indeterminate = indeterminate,
+                        ongoing = ongoing,
                     ),
                 )
+            }
+
+            "cancelNotification" -> {
+                val notificationId = call.argument<Int>("notificationId")
+                if (notificationId != null) {
+                    AndroidNotificationHelper.cancelNotification(this, notificationId)
+                }
+                result.success(true)
             }
 
             "collectBleMetrics" -> {
@@ -1076,6 +1105,12 @@ class RuntimeForegroundService : Service() {
                 healthConnectStatus.permissionsGranted,
             "healthConnectProviderUpdateRequired" to
                 healthConnectStatus.providerUpdateRequired,
+            "healthConnectPermissionRequestAvailable" to
+                healthConnectStatus.permissionRequestAvailable,
+            "healthConnectManualPermissionMode" to
+                healthConnectStatus.manualPermissionMode,
+            "healthConnectUnsupportedReason" to
+                healthConnectStatus.unsupportedReason,
             "healthConnectRateLimitUntilIso" to
                 RuntimePrefs.healthConnectRateLimitUntilIso(this),
             "missingHealthConnectPermissions" to

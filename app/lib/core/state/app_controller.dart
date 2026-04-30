@@ -25,7 +25,6 @@ import '../layers/profile_layer.dart';
 import '../layers/storage_layer.dart';
 import '../layers/watch_layer.dart';
 import '../runtime/runtime_log.dart';
-import '../services/app_environment.dart';
 import '../services/app_update_service.dart';
 import '../services/browser_notification_service.dart';
 import '../services/device_lab_service.dart';
@@ -33,6 +32,7 @@ import '../services/device_scan_service.dart';
 import '../services/gps_policy_service.dart';
 import '../services/location_capture_service.dart';
 import '../services/platform_bridge_service.dart';
+import '../services/server_policy_service.dart';
 import '../services/upload_service.dart';
 import '../sync/connector_adapter.dart';
 
@@ -225,8 +225,6 @@ class AppController extends ChangeNotifier {
     return _appVersionLabel;
   }
 
-  String get effectiveServerBaseUrl =>
-      AppEnvironment.effectiveServerBaseUrl(settings.serverBaseUrl);
   bool get showServerUnavailableBadge => !_serverSyncState.serverAvailable;
   String get serverUnavailableLabel {
     final checkedAt = formatTimestampLabel(
@@ -506,11 +504,18 @@ class AppController extends ChangeNotifier {
       _platformRuntime.healthConnectPermissionsGranted;
   bool get healthConnectProviderUpdateRequired =>
       _platformRuntime.healthConnectProviderUpdateRequired;
+  bool get healthConnectPermissionRequestAvailable =>
+      _platformRuntime.healthConnectPermissionRequestAvailable;
+  bool get healthConnectManualPermissionMode =>
+      _platformRuntime.healthConnectManualPermissionMode;
+  String? get healthConnectUnsupportedReason =>
+      _platformRuntime.healthConnectUnsupportedReason;
   List<String> get missingHealthConnectPermissions =>
       _platformRuntime.missingHealthConnectPermissions;
   bool get canRequestHealthConnectPermissions =>
       _platformRuntime.isAndroid &&
       hasHealthConnectAvailable &&
+      healthConnectPermissionRequestAvailable &&
       (!healthConnectPermissionsGranted ||
           missingHealthConnectPermissions.isNotEmpty);
 
@@ -528,6 +533,9 @@ class AppController extends ChangeNotifier {
     }
     if (!hasHealthConnectInstalled) {
       return 'not installed';
+    }
+    if (healthConnectManualPermissionMode) {
+      return 'manual only';
     }
     if (!hasHealthConnectAvailable) {
       return 'unavailable';
@@ -551,8 +559,14 @@ class AppController extends ChangeNotifier {
     if (!hasHealthConnectInstalled) {
       return 'not installed';
     }
+    if (healthConnectManualPermissionMode) {
+      return 'manual mode';
+    }
     if (!hasHealthConnectAvailable) {
       return 'runtime off';
+    }
+    if (!healthConnectPermissionRequestAvailable) {
+      return 'settings only';
     }
     if (healthConnectPermissionsGranted &&
         missingHealthConnectPermissions.isNotEmpty) {
@@ -588,8 +602,17 @@ class AppController extends ChangeNotifier {
           : 'Health Connect не установлен в системе. Для Android health-layer без него данные не будут доступны.';
     }
 
+    if (healthConnectManualPermissionMode) {
+      return healthConnectUnsupportedReason ??
+          'Health Connect установлен, но на этой версии Android автоматический SDK-запрос отключён. Открой Health Connect вручную; L1-чтение через SDK не запускаем, чтобы не ловить зависание provider.';
+    }
+
     if (!hasHealthConnectAvailable) {
       return 'Health Connect найден в системе, но текущий runtime ещё недоступен для чтения из приложения. Проверь provider и onboarding.';
+    }
+
+    if (!healthConnectPermissionRequestAvailable) {
+      return 'Health Connect runtime доступен, но системный экран выдачи прав не найден. Открой Health Connect вручную и проверь Manage access.';
     }
 
     if (!healthConnectPermissionsGranted) {
@@ -628,8 +651,17 @@ class AppController extends ChangeNotifier {
       return 'Сначала нужно установить Health Connect, затем выдать нашему приложению read-доступы.';
     }
 
+    if (healthConnectManualPermissionMode) {
+      return healthConnectUnsupportedReason ??
+          'На этой версии Android Health Connect переведён в ручной режим: приложение открывает только настройки и не запускает SDK-запрос прав.';
+    }
+
     if (!hasHealthConnectAvailable) {
       return 'Health Connect ещё не готов к выдаче прав на этом устройстве.';
+    }
+
+    if (!healthConnectPermissionRequestAvailable) {
+      return 'Автоматический экран выдачи прав Health Connect недоступен. Открой Health Connect вручную.';
     }
 
     if (healthConnectPermissionsGranted &&
@@ -808,6 +840,10 @@ class AppController extends ChangeNotifier {
   bool _permissionNeedsAttention(AppPermissionState permission) {
     final permissionId = permission.definition.id;
     if (permissionId == 'android.health_connect') {
+      if (healthConnectManualPermissionMode ||
+          !healthConnectPermissionRequestAvailable) {
+        return false;
+      }
       return !permission.granted || missingHealthConnectPermissions.isNotEmpty;
     }
     if (permissionId == 'android.background_location') {
@@ -1035,6 +1071,9 @@ class AppController extends ChangeNotifier {
 
   Future<void> installAppUpdate() =>
       AppControllerRuntime(this).installAppUpdateImpl();
+
+  Future<void> cancelAppUpdate() =>
+      AppControllerRuntime(this).cancelAppUpdateImpl();
 
   List<int> pulseSeriesForSelectedWard({int fallbackLimit = 7}) {
     final wardId = currentWardStorageId;

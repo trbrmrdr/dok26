@@ -20,10 +20,10 @@
 
 Дефолты:
 
-- свежесть runtime/watch/health данных: `180 секунд`;
-- GPS interval: `120 секунд`;
+- свежесть runtime/watch/health данных: `60 секунд`;
+- GPS interval: `60 секунд`;
 - GPS target accuracy: `150 метров`;
-- poor accuracy retry: `60 секунд`;
+- poor accuracy retry: `30 секунд`;
 - GPS min distance for save: `50 метров`;
 - upload interval: `30 секунд`;
 - upload max chunk size: `30 записей`;
@@ -83,11 +83,22 @@ Health/часы пишут данные в локальную базу неза�
 - после выдачи Health/Bluetooth/Body Sensors permissions соответствующий модуль должен быть перезапущен сразу;
 - если платформа ограничивает background cadence, приложение всё равно должно продолжать upload tick и проверку разрешений.
 
-## 7. Серверный конфиг следующего этапа
+## 7. Серверный runtime policy
 
-Сервер позже будет отдавать policy, которая переопределяет локальные дефолты.
+Сервер отдаёт runtime policy, который переопределяет локальные дефолты телефона. Локальные настройки остаются fallback, если сервер недоступен или поле не пришло.
 
-Поля, которые нужно сохранять совместимыми:
+Правила:
+
+- телефон получает policy при register/bootstrap, ручной проверке сервера и периодической серверной связи;
+- policy управляет модулями телефона: GPS, Health Connect/system health, BLE/watch, upload и app update;
+- если GPS/health/watch данных нет, пустой payload на сервер не отправляется;
+- отсутствие данных не мешает телефону получить новый policy;
+- upload chunking оптимизирует поток данных, но не задерживает одиночные pending-записи;
+- если server policy изменился, приложение показывает локальное уведомление, что активирован новый конфиг;
+- если сервер прислал app notice, приложение показывает локальное уведомление без push-инфраструктуры;
+- Android update notification остаётся отдельным каналом: сервис может сообщить о новой версии, установка требует Android-confirmation.
+
+Поля policy, которые нужно сохранять совместимыми:
 
 - `latestSyncSeconds`;
 - `gpsIntervalSeconds`;
@@ -96,6 +107,9 @@ Health/часы пишут данные в локальную базу неза�
 - `gpsMinDistanceM`;
 - `uploadIntervalSeconds`;
 - `uploadMaxChunkSize`;
-- feature flags для GPS, Health Connect, BLE и upload.
+- `appUpdateCheckIntervalSeconds`;
+- feature flags для GPS, Health Connect, BLE, upload и app update;
+- `revision` или `updatedAt`, чтобы клиент понимал смену конфига;
+- optional notice: `id`, `title`, `body`.
 
-До появления серверного конфига локальные настройки являются источником правды.
+Серверный policy не должен ломать web: неподдерживаемые платформенные модули просто пропускаются, но общие настройки и upload-слой остаются совместимыми.

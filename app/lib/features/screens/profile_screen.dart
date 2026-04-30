@@ -44,15 +44,14 @@ class ProfileScreen extends BaseScreen {
       bool? geofenceAlerts,
       bool? weeklyDigest,
       int? latestSyncSeconds,
+      bool? gpsEnabled,
       int? gpsIntervalSeconds,
       int? gpsAccuracyTargetM,
       int? gpsRetryPoorAccuracySeconds,
       int? gpsMinDistanceM,
+      bool? healthConnectEnabled,
+      bool? bleEnabled,
       bool? uploadEnabled,
-      String? serverBaseUrl,
-      String? serverIngestKey,
-      String? serverDeviceKey,
-      String? serverStableDeviceKey,
       int? uploadIntervalSeconds,
       int? uploadMaxChunkSize,
       bool? appUpdateEnabled,
@@ -74,15 +73,14 @@ class ProfileScreen extends BaseScreen {
         geofenceAlerts: geofenceAlerts,
         weeklyDigest: weeklyDigest,
         latestSyncSeconds: latestSyncSeconds,
+        gpsEnabled: gpsEnabled,
         gpsIntervalSeconds: gpsIntervalSeconds,
         gpsAccuracyTargetM: gpsAccuracyTargetM,
         gpsRetryPoorAccuracySeconds: gpsRetryPoorAccuracySeconds,
         gpsMinDistanceM: gpsMinDistanceM,
+        healthConnectEnabled: healthConnectEnabled,
+        bleEnabled: bleEnabled,
         uploadEnabled: uploadEnabled,
-        serverBaseUrl: serverBaseUrl,
-        serverIngestKey: serverIngestKey,
-        serverDeviceKey: serverDeviceKey,
-        serverStableDeviceKey: serverStableDeviceKey,
         uploadIntervalSeconds: uploadIntervalSeconds,
         uploadMaxChunkSize: uploadMaxChunkSize,
         appUpdateEnabled: appUpdateEnabled,
@@ -124,8 +122,6 @@ class ProfileScreen extends BaseScreen {
     }
 
     String valueOrDash(String value) => value.trim().isEmpty ? '-' : value;
-    final configuredServerUrl = settings.serverBaseUrl.trim();
-    final effectiveServerUrl = controller.effectiveServerBaseUrl;
     final updateState = controller.appUpdateState;
     final configuredApkMetadataUrl = settings.appUpdateMetadataUrl.trim();
     final effectiveApkMetadataUrl = AppEnvironment.effectiveApkMetadataUrl(
@@ -482,7 +478,9 @@ class ProfileScreen extends BaseScreen {
               ),
             ),
             layerSwitchTile(
-              title: 'Уведомлять о загрузке APK',
+              title: 'Уведомлять об ошибках загрузки APK',
+              subtitle:
+                  'Сам прогресс загрузки всегда показывается отдельным тихим уведомлением.',
               value: settings.notifyAppUpdateProgress,
               onChanged: (value) => controller.updateSettings(
                 mutateSettings(notifyAppUpdateProgress: value),
@@ -534,11 +532,15 @@ class ProfileScreen extends BaseScreen {
                   expand: false,
                 ),
                 layerActionButton(
-                  label: 'Скачать и установить',
+                  label: updateState.isBusy
+                      ? 'Остановить загрузку'
+                      : 'Скачать и установить',
                   onPressed: updateState.isBusy
-                      ? null
+                      ? () => controller.cancelAppUpdate()
                       : () => controller.installAppUpdate(),
-                  tone: LayerButtonTone.filled,
+                  tone: updateState.isBusy
+                      ? LayerButtonTone.subtle
+                      : LayerButtonTone.filled,
                   expand: false,
                 ),
                 layerActionButton(
@@ -563,11 +565,56 @@ class ProfileScreen extends BaseScreen {
           context: context,
           title: 'Тайминги и точность',
           subtitle:
-              'Частота синхронизации остаётся здесь. Это пользовательский экран, но уже с рабочими runtime-параметрами.',
+              'Здесь разнесены три разных цикла: refresh часов/Health Connect, GPS-захват и выгрузка локальной очереди.',
           child: layerGroup(<Widget>[
+            layerTile(
+              title: 'Watch / Health refresh',
+              subtitle:
+                  'Проверочный tick идёт каждые 30 сек. Реальный collector запускается, когда данные старше значения ниже; ручная кнопка Sync запускает collector сразу.',
+              trailing: '${settings.latestSyncSeconds} сек',
+            ),
+            layerTile(
+              title: 'GPS capture',
+              subtitle:
+                  'GPS-точки пишутся локально по интервалу ниже; при плохой точности используется отдельный retry.',
+              trailing: '${settings.gpsIntervalSeconds} сек',
+            ),
+            layerTile(
+              title: 'Local queue upload',
+              subtitle:
+                  'Отдельный цикл отправляет накопленные GPS/health/state/log rows на сервер.',
+              trailing: '${settings.uploadIntervalSeconds} сек',
+            ),
+            layerSwitchTile(
+              title: 'GPS module',
+              subtitle:
+                  'Локальный fallback-флаг. Серверный policy может его переопределить.',
+              value: settings.gpsEnabled,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(gpsEnabled: value),
+              ),
+            ),
+            layerSwitchTile(
+              title: 'Health Connect module',
+              subtitle:
+                  'Включает системный health-layer, если платформа и доступы готовы.',
+              value: settings.healthConnectEnabled,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(healthConnectEnabled: value),
+              ),
+            ),
+            layerSwitchTile(
+              title: 'BLE/watch module',
+              subtitle: 'Включает BLE/vendor collectors для активных часов.',
+              value: settings.bleEnabled,
+              onChanged: (value) => controller.updateSettings(
+                mutateSettings(bleEnabled: value),
+              ),
+            ),
             layerStepperTile(
-              title: 'Свежесть watch sync',
-              subtitle: 'Через сколько секунд данные считаются устаревшими.',
+              title: 'Watch refresh stale after',
+              subtitle:
+                  'Через сколько секунд watch/Health Connect данные считаются устаревшими. Фоновый Health Connect без BLE-часов теперь тоже использует этот интервал.',
               value: settings.latestSyncSeconds,
               suffix: ' сек',
               onDecrease: () => controller.updateSettings(
@@ -584,7 +631,7 @@ class ProfileScreen extends BaseScreen {
             ),
             layerStepperTile(
               title: 'GPS interval',
-              subtitle: 'Стандартный интервал запроса GPS.',
+              subtitle: 'Стандартный интервал локального GPS-захвата.',
               value: settings.gpsIntervalSeconds,
               suffix: ' сек',
               onDecrease: () => controller.updateSettings(
@@ -625,15 +672,15 @@ class ProfileScreen extends BaseScreen {
                 mutateSettings(
                   gpsRetryPoorAccuracySeconds: clampToMin(
                     settings.gpsRetryPoorAccuracySeconds,
-                    -15,
-                    15,
+                    -30,
+                    30,
                   ),
                 ),
               ),
               onIncrease: () => controller.updateSettings(
                 mutateSettings(
                   gpsRetryPoorAccuracySeconds:
-                      settings.gpsRetryPoorAccuracySeconds + 15,
+                      settings.gpsRetryPoorAccuracySeconds + 30,
                 ),
               ),
             ),
@@ -668,61 +715,27 @@ class ProfileScreen extends BaseScreen {
           context: context,
           title: 'Серверная отправка',
           subtitle:
-              'Локальная очередь выгружается на ближайшем upload tick. Chunk size только ограничивает нагрузку на сервер.',
+              'Локальная очередь выгружается на встроенный сервер. Настройки URL и ключей скрыты из профиля.',
           child: layerGroup(<Widget>[
             layerSwitchTile(
               title: 'Upload enabled',
-              subtitle:
-                  'Если сервер не задан, сбор всё равно остаётся локальным.',
+              subtitle: 'Если выключить, сбор продолжит сохраняться локально.',
               value: settings.uploadEnabled,
               onChanged: (value) => controller.updateSettings(
                 mutateSettings(uploadEnabled: value),
               ),
             ),
-            layerTextField(
-              label: 'Server URL',
-              initialValue: configuredServerUrl.isEmpty
-                  ? AppEnvironment.defaultServerBaseUrl
-                  : configuredServerUrl,
-              onChanged: (value) => controller.updateSettings(
-                mutateSettings(serverBaseUrl: value.trim()),
-              ),
-            ),
             const SizedBox(height: AppTokens.space12),
             layerTile(
-              title: 'Effective server URL',
-              subtitle: effectiveServerUrl,
-              trailing: configuredServerUrl.isEmpty ? 'auto' : 'manual',
-            ),
-            const SizedBox(height: AppTokens.space12),
-            layerTextField(
-              label: 'Ingest API key',
-              initialValue: settings.serverIngestKey,
-              onChanged: (value) => controller.updateSettings(
-                mutateSettings(serverIngestKey: value.trim()),
-              ),
-            ),
-            const SizedBox(height: AppTokens.space12),
-            layerTextField(
-              label: 'Device key',
-              initialValue: settings.serverDeviceKey,
-              onChanged: (value) => controller.updateSettings(
-                mutateSettings(serverDeviceKey: value.trim()),
-              ),
-            ),
-            const SizedBox(height: AppTokens.space12),
-            layerTextField(
-              label: 'Stable device key override',
-              initialValue: settings.serverStableDeviceKey,
-              onChanged: (value) => controller.updateSettings(
-                mutateSettings(serverStableDeviceKey: value.trim()),
-              ),
-            ),
-            const SizedBox(height: AppTokens.space12),
-            layerTile(
-              title: 'Server registration',
+              title: 'Server status',
               subtitle:
-                  'Device id: ${valueOrDash(serverSync.serverDeviceId)}\nStable key: ${valueOrDash(serverSync.serverStableDeviceKey)}\nRegistered: ${valueOrDash(controller.formatTimestampLabel(serverSync.registeredAtIso))}',
+                  'Reachability: ${valueOrDash(serverSync.lastReachabilityStatus)}\nLast check: ${valueOrDash(controller.formatTimestampLabel(serverSync.lastReachabilityAtIso))}',
+              trailing: serverSync.serverAvailable ? 'ok' : 'недоступен',
+            ),
+            layerTile(
+              title: 'Device registration',
+              subtitle:
+                  'Device id: ${valueOrDash(serverSync.serverDeviceId)}\nRegistered: ${valueOrDash(controller.formatTimestampLabel(serverSync.registeredAtIso))}',
               trailing: serverSync.isRegistered ? 'ok' : 'нет',
             ),
             layerTile(
@@ -744,18 +757,19 @@ class ProfileScreen extends BaseScreen {
             const SizedBox(height: AppTokens.space12),
             layerStepperTile(
               title: 'Upload interval',
-              subtitle: 'Как часто проверять локальную очередь.',
+              subtitle:
+                  'Как часто проверять и отправлять локальную очередь на сервер.',
               value: settings.uploadIntervalSeconds,
               suffix: ' сек',
               onDecrease: () => controller.updateSettings(
                 mutateSettings(
                   uploadIntervalSeconds:
-                      clampToMin(settings.uploadIntervalSeconds, -15, 15),
+                      clampToMin(settings.uploadIntervalSeconds, -30, 30),
                 ),
               ),
               onIncrease: () => controller.updateSettings(
                 mutateSettings(
-                  uploadIntervalSeconds: settings.uploadIntervalSeconds + 15,
+                  uploadIntervalSeconds: settings.uploadIntervalSeconds + 30,
                 ),
               ),
             ),

@@ -1,6 +1,10 @@
 import { Request, Response, Router } from "express";
 import db from "../../database/connection";
 import SchemaUtils, { ColumnMetadata } from "../../database/schemaUtils";
+import {
+  getDeviceRuntimePolicy,
+  updateDeviceRuntimePolicy
+} from "../../services/devices.service";
 import { buildAdminWhereClause, parseAdminFilters } from "../../utils/filters";
 import { getContentRange, parsePagination } from "../../utils/pagination";
 
@@ -171,6 +175,24 @@ router.get("/:deviceId/runtime-log-chunks", async (req, res, next) => {
 router.get("/:deviceId/snapshots", async (req, res, next) => {
   try {
     await listRows(req, res, "device_snapshots", { device_id: req.params.deviceId });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/:deviceId/policy", async (req, res, next) => {
+  try {
+    const policy = await getDeviceRuntimePolicy(req.params.deviceId);
+    res.json({ ok: true, policy });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch("/:deviceId/policy", async (req, res, next) => {
+  try {
+    const policy = await updateDeviceRuntimePolicy(req.params.deviceId, req.body);
+    res.json({ ok: true, policy });
   } catch (error) {
     next(error);
   }

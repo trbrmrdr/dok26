@@ -1,6 +1,11 @@
 import { Router } from "express";
 import { asObject } from "../../utils/json";
-import { getDeviceBootstrap, registerDevice, updateDeviceState } from "../../services/devices.service";
+import {
+  getDeviceBootstrap,
+  getDeviceRuntimePolicy,
+  registerDevice,
+  updateDeviceState
+} from "../../services/devices.service";
 
 const router = Router();
 
@@ -12,6 +17,7 @@ router.post("/devices/register", async (req, res, next) => {
       ...result,
       endpoints: {
         bootstrap: `/api/mobile/devices/${result.device.id}/bootstrap`,
+        policy: `/api/mobile/devices/${result.device.id}/policy`,
         updateState: `/api/mobile/devices/${result.device.id}/state`,
         locationChunks: "/api/mobile/location/chunks",
         healthChunks: "/api/mobile/health/chunks",
@@ -30,6 +36,15 @@ router.get("/devices/:deviceId/bootstrap", async (req, res, next) => {
   try {
     const result = await getDeviceBootstrap(req.params.deviceId);
     res.json({ ok: true, ...result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/devices/:deviceId/policy", async (req, res, next) => {
+  try {
+    const policy = await getDeviceRuntimePolicy(req.params.deviceId);
+    res.json({ ok: true, policy });
   } catch (error) {
     next(error);
   }

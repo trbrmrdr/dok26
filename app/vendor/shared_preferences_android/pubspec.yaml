@@ -14,7 +14,7 @@ flutter:
     platforms:
       android:
         package: io.flutter.plugins.sharedpreferences
-        pluginClass: SharedPreferencesPlugin
+        pluginClass: LegacySharedPreferencesPlugin
         dartPluginClass: SharedPreferencesAndroid
 
 dependencies:

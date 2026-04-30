@@ -89,6 +89,34 @@ class NotificationsLayer {
     );
   }
 
+  static Future<NotificationDispatchResult> showProgressNotification(
+    NotificationsLayerContext context, {
+    required String title,
+    required String body,
+    required int notificationId,
+    required int progress,
+    bool indeterminate = false,
+    bool ongoing = true,
+  }) {
+    return _NotificationsLayerRuntime(context).showProgressNotification(
+      title: title,
+      body: body,
+      notificationId: notificationId,
+      progress: progress,
+      indeterminate: indeterminate,
+      ongoing: ongoing,
+    );
+  }
+
+  static Future<void> cancelNotification(
+    NotificationsLayerContext context, {
+    required int notificationId,
+  }) {
+    return _NotificationsLayerRuntime(context).cancelNotification(
+      notificationId: notificationId,
+    );
+  }
+
   static Future<NotificationDispatchResult> notifyEventIfAllowed(
     NotificationsLayerContext context, {
     required String key,
@@ -151,6 +179,38 @@ class _NotificationsLayerRuntime {
       status: browserShown
           ? NotificationDispatchStatus.shown
           : NotificationDispatchStatus.failed,
+    );
+  }
+
+  Future<NotificationDispatchResult> showProgressNotification({
+    required String title,
+    required String body,
+    required int notificationId,
+    required int progress,
+    bool indeterminate = false,
+    bool ongoing = true,
+  }) async {
+    final nativeShown =
+        await context.platformBridgeService.showProgressNotification(
+      title: title,
+      body: body,
+      notificationId: notificationId,
+      progress: progress,
+      indeterminate: indeterminate,
+      ongoing: ongoing,
+    );
+    return NotificationDispatchResult(
+      status: nativeShown
+          ? NotificationDispatchStatus.shown
+          : NotificationDispatchStatus.failed,
+    );
+  }
+
+  Future<void> cancelNotification({
+    required int notificationId,
+  }) {
+    return context.platformBridgeService.cancelNotification(
+      notificationId: notificationId,
     );
   }
 

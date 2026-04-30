@@ -188,4 +188,52 @@ class PlatformBridgeService {
       return false;
     }
   }
+
+  Future<bool> showProgressNotification({
+    required String title,
+    required String body,
+    required int notificationId,
+    required int progress,
+    bool indeterminate = false,
+    bool ongoing = true,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+
+    try {
+      return await _channel.invokeMethod<bool>(
+            'showProgressNotification',
+            <String, dynamic>{
+              'title': title,
+              'body': body,
+              'notificationId': notificationId,
+              'progress': progress,
+              'indeterminate': indeterminate,
+              'ongoing': ongoing,
+            },
+          ) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> cancelNotification({
+    required int notificationId,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+
+    try {
+      return await _channel.invokeMethod<bool>(
+            'cancelNotification',
+            <String, dynamic>{'notificationId': notificationId},
+          ) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
 }

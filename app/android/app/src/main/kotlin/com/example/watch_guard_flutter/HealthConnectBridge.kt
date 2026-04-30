@@ -24,11 +24,14 @@ import java.time.Instant
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 object HealthConnectBridge {
     const val providerPackageName = "com.google.android.apps.healthdata"
     private const val logTag = "WG_HC"
     private const val rateLimitBackoffMinutes = 5L
+    private const val permissionRequestAction = "androidx.health.ACTION_REQUEST_PERMISSIONS"
+    private const val settingsAction = "androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"
     private const val backgroundReadPermission =
         "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
 
@@ -56,6 +59,9 @@ object HealthConnectBridge {
         val manageAccessAvailable: Boolean,
         val permissionsGranted: Boolean,
         val providerUpdateRequired: Boolean,
+        val permissionRequestAvailable: Boolean,
+        val manualPermissionMode: Boolean,
+        val unsupportedReason: String?,
         val missingPermissions: List<String>,
     )
 
@@ -136,6 +142,14 @@ object HealthConnectBridge {
         resolveGrantedPermissions: Boolean = true,
     ): RuntimeStatus {
         val sdkStatus = sdkStatus(context)
+        val installed =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                sdkStatus == HealthConnectClient.SDK_AVAILABLE
+            } else {
+                isPackageInstalled(context, providerPackageName)
+            }
+        val sdkClientUsable = sdkStatus == HealthConnectClient.SDK_AVAILABLE &&
+            sdkClientUsableOnThisDevice()
         val settingsIntentAvailable =
             canResolveIntent(
                 context,
@@ -144,7 +158,9 @@ object HealthConnectBridge {
                 canResolveIntent(
                     context,
                     Intent("android.health.connect.action.HEALTH_HOME_SETTINGS"),
-                )
+                ) ||
+                packageManager(context).getLaunchIntentForPackage(providerPackageName) != null ||
+                installed
         val manageAccessIntentAvailable =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 canResolveIntent(
@@ -156,23 +172,19 @@ object HealthConnectBridge {
             } else {
                 false
             }
+        val permissionRequestAvailable =
+            sdkClientUsable && permissionRequestAvailable(context)
         val cached = RuntimePrefs.healthConnectSnapshot(context)
         val grantedPermissions =
-            if (resolveGrantedPermissions && sdkStatus == HealthConnectClient.SDK_AVAILABLE) {
+            if (resolveGrantedPermissions && sdkClientUsable) {
                 runBlocking { grantedPermissions(context) }
             } else {
                 emptySet()
             }
         val requestedPermissions = requiredReadPermissions(context)
-        val installed =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                sdkStatus == HealthConnectClient.SDK_AVAILABLE
-            } else {
-                isPackageInstalled(context, providerPackageName)
-            }
         val missingPermissions =
             when {
-                sdkStatus != HealthConnectClient.SDK_AVAILABLE -> emptyList()
+                !sdkClientUsable -> emptyList()
                 resolveGrantedPermissions -> (requestedPermissions - grantedPermissions).sorted()
                 cached.permissionsGranted || cached.missingPermissions.isNotEmpty() ->
                     cached.missingPermissions
@@ -182,16 +194,31 @@ object HealthConnectBridge {
             grantedPermissions.any { permission -> permission in requestedPermissions }
         Log.i(
             logTag,
-            "runtimeStatus sdk=$sdkStatus resolve=$resolveGrantedPermissions requested=${requestedPermissions.sorted()} granted=${grantedPermissions.sorted()} missing=$missingPermissions",
+            "runtimeStatus sdk=$sdkStatus sdkInt=${Build.VERSION.SDK_INT} usable=$sdkClientUsable requestAvailable=$permissionRequestAvailable resolve=$resolveGrantedPermissions requested=${requestedPermissions.sorted()} granted=${grantedPermissions.sorted()} missing=$missingPermissions",
         )
+        val manualPermissionMode = installed && settingsIntentAvailable && !sdkClientUsable
+        val unsupportedReason =
+            when {
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.P && installed ->
+                    "Health Connect требует Android 9 или новее. На Android SDK ${Build.VERSION.SDK_INT} runtime не поддерживается."
+                sdkStatus == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
+                    "Health Connect требует установки, обновления или onboarding provider."
+                !installed ->
+                    "Health Connect provider не установлен."
+                !sdkClientUsable ->
+                    "Health Connect SDK сейчас недоступен на этом устройстве."
+                !permissionRequestAvailable ->
+                    "Health Connect runtime доступен, но экран выдачи прав не найден."
+                else -> null
+            }
         val status =
             RuntimeStatus(
-            available = sdkStatus == HealthConnectClient.SDK_AVAILABLE,
+            available = sdkClientUsable,
             installed = installed,
             settingsAvailable = settingsIntentAvailable,
             manageAccessAvailable = manageAccessIntentAvailable,
             permissionsGranted =
-                if (sdkStatus != HealthConnectClient.SDK_AVAILABLE) {
+                if (!sdkClientUsable) {
                     false
                 } else if (resolveGrantedPermissions) {
                     hasAnyReadPermission
@@ -200,6 +227,9 @@ object HealthConnectBridge {
                 },
             providerUpdateRequired =
                 sdkStatus == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED,
+            permissionRequestAvailable = permissionRequestAvailable,
+            manualPermissionMode = manualPermissionMode,
+            unsupportedReason = unsupportedReason,
             missingPermissions = missingPermissions,
         )
         if (resolveGrantedPermissions) {
@@ -220,14 +250,21 @@ object HealthConnectBridge {
     }
 
     suspend fun grantedPermissions(context: Context): Set<String> {
-        if (sdkStatus(context) != HealthConnectClient.SDK_AVAILABLE) {
+        if (sdkStatus(context) != HealthConnectClient.SDK_AVAILABLE ||
+            !sdkClientUsableOnThisDevice()
+        ) {
             return emptySet()
         }
-        return runCatching {
-            client(context).permissionController.getGrantedPermissions()
-        }.onFailure {
-            Log.e(logTag, "getGrantedPermissions failed", it)
-        }.getOrDefault(emptySet())
+        return withTimeoutOrNull(2_000L) {
+            runCatching {
+                client(context).permissionController.getGrantedPermissions()
+            }.onFailure {
+                Log.e(logTag, "getGrantedPermissions failed", it)
+            }.getOrDefault(emptySet())
+        } ?: run {
+            Log.w(logTag, "getGrantedPermissions timed out.")
+            emptySet()
+        }
     }
 
     fun openSettings(context: Context): Boolean {
@@ -264,6 +301,22 @@ object HealthConnectBridge {
                 }
             if (canResolveIntent(context, fallbackIntent)) {
                 return startActivitySafely(context, fallbackIntent)
+            }
+        }
+        packageManager(context).getLaunchIntentForPackage(providerPackageName)?.let { launchIntent ->
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (startActivitySafely(context, launchIntent)) {
+                return true
+            }
+        }
+        if (isPackageInstalled(context, providerPackageName)) {
+            val appDetailsIntent =
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$providerPackageName")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            if (canResolveIntent(context, appDetailsIntent)) {
+                return startActivitySafely(context, appDetailsIntent)
             }
         }
         return false
@@ -338,7 +391,8 @@ object HealthConnectBridge {
                 MetricsPayload(
                     status = "unsupported",
                     message =
-                        "Health Connect на этом Android недоступен. Для Xiaomi / Redmi / Mi Fitness без него L1-данные не придут.",
+                        runtimeStatus.unsupportedReason
+                            ?: "Health Connect на этом Android недоступен. Для Xiaomi / Redmi / Mi Fitness без него L1-данные не придут.",
                     sampledAtIso = utcNowIso(),
                     samples = emptyList(),
                     missingPermissions = runtimeStatus.missingPermissions,
@@ -711,7 +765,9 @@ object HealthConnectBridge {
 
     @OptIn(ExperimentalFeatureAvailabilityApi::class)
     private fun backgroundReadAvailable(context: Context): Boolean {
-        if (sdkStatus(context) != HealthConnectClient.SDK_AVAILABLE) {
+        if (sdkStatus(context) != HealthConnectClient.SDK_AVAILABLE ||
+            !sdkClientUsableOnThisDevice()
+        ) {
             return false
         }
         return runCatching {
@@ -761,7 +817,31 @@ object HealthConnectBridge {
     private fun packageManager(context: Context) = context.packageManager
 
     private fun healthConnectSettingsAction(): String =
-        "androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"
+        settingsAction
+
+    private fun sdkClientUsableOnThisDevice(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return false
+        }
+        return true
+    }
+
+    fun canLaunchPermissionRequest(context: Context): Boolean =
+        sdkStatus(context) == HealthConnectClient.SDK_AVAILABLE &&
+            sdkClientUsableOnThisDevice() &&
+            permissionRequestAvailable(context)
+
+    private fun permissionRequestAvailable(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return true
+        }
+        return canResolveIntent(
+            context,
+            Intent(permissionRequestAction).apply {
+                setPackage(providerPackageName)
+            },
+        )
+    }
 
     private fun buildLookbackWindows(
         maxLookbackHours: Long,

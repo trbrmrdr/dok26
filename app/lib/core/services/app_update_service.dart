@@ -478,7 +478,7 @@ class AppUpdateService {
     }
 
     final fileName = _safeApkFileName(apk.fileName, apk.versionCode);
-    final notifiedThresholds = <int>{};
+    var lastProgressNotification = -1;
     state = await _save(
       state.copyWith(
         status: 'downloading',
@@ -497,14 +497,15 @@ class AppUpdateService {
       ),
     );
 
-    if (settings.notifyAppUpdateProgress) {
-      await NotificationsLayer.showLocalNotification(
-        notificationsContext,
-        title: 'Watch Guard update',
-        body: 'Началась загрузка ${apk.versionLabel}.',
-        notificationId: _progressNotificationId,
-      );
-    }
+    await NotificationsLayer.showProgressNotification(
+      notificationsContext,
+      title: 'Watch Guard update',
+      body: 'Подготовка загрузки ${apk.versionLabel}...',
+      notificationId: _progressNotificationId,
+      progress: 0,
+      indeterminate: true,
+      ongoing: true,
+    );
 
     try {
       await for (final event in OtaUpdate().execute(
@@ -525,13 +526,14 @@ class AppUpdateService {
                 downloadProgress: progress.clamp(0, 100),
               ),
             );
-            await _notifyProgressThreshold(
-              settings: settings,
-              notificationsContext: notificationsContext,
-              apk: apk,
-              progress: progress,
-              notifiedThresholds: notifiedThresholds,
-            );
+            if (progress != lastProgressNotification) {
+              lastProgressNotification = progress;
+              await _showDownloadProgressNotification(
+                notificationsContext: notificationsContext,
+                apk: apk,
+                progress: progress,
+              );
+            }
             break;
           case OtaStatus.INSTALLING:
             state = await _save(
@@ -544,22 +546,31 @@ class AppUpdateService {
                 lastCompletedAtIso: _nowIso(),
               ),
             );
-            if (settings.notifyAppUpdateProgress) {
-              await NotificationsLayer.showLocalNotification(
-                notificationsContext,
-                title: 'Watch Guard update',
-                body:
-                    'APK скачан. Подтверди установку ${apk.versionLabel} в системном окне Android.',
-                notificationId: _progressNotificationId,
-              );
-            }
+            await NotificationsLayer.showProgressNotification(
+              notificationsContext,
+              title: 'Watch Guard update',
+              body:
+                  'APK скачан. Подтверди установку ${apk.versionLabel} в системном окне Android.',
+              notificationId: _progressNotificationId,
+              progress: 100,
+              ongoing: false,
+            );
             return state;
+          case OtaStatus.CANCELED:
+            await _cancelProgressNotification(notificationsContext);
+            return _save(
+              state.copyWith(
+                status: 'canceled',
+                message: 'Загрузка APK отменена.',
+                lastError: '',
+                installTriggered: false,
+              ),
+            );
           case OtaStatus.ALREADY_RUNNING_ERROR:
           case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
           case OtaStatus.INTERNAL_ERROR:
           case OtaStatus.DOWNLOAD_ERROR:
           case OtaStatus.CHECKSUM_ERROR:
-          case OtaStatus.CANCELED:
             throw StateError('${event.status.name}: ${event.value ?? ''}');
         }
       }
@@ -571,6 +582,7 @@ class AppUpdateService {
         error: error,
         stackTrace: stackTrace,
       );
+      await _cancelProgressNotification(notificationsContext);
       state = await _save(
         state.copyWith(
           status: 'failed',
@@ -589,6 +601,47 @@ class AppUpdateService {
       }
       return state;
     }
+  }
+
+  static Future<AppUpdateState> cancelActiveDownload({
+    required NotificationsLayerContext notificationsContext,
+  }) async {
+    await OtaUpdate().cancel();
+    await _cancelProgressNotification(notificationsContext);
+    final state = await loadState();
+    return _save(
+      state.copyWith(
+        status: 'canceled',
+        message: 'Загрузка APK отменена пользователем.',
+        lastError: '',
+        installTriggered: false,
+      ),
+    );
+  }
+
+  static Future<void> _showDownloadProgressNotification({
+    required NotificationsLayerContext notificationsContext,
+    required PublishedAndroidApk apk,
+    required int progress,
+  }) async {
+    final normalizedProgress = progress.clamp(0, 100);
+    await NotificationsLayer.showProgressNotification(
+      notificationsContext,
+      title: 'Watch Guard update',
+      body: 'Скачивается ${apk.versionLabel}: $normalizedProgress%.',
+      notificationId: _progressNotificationId,
+      progress: normalizedProgress,
+      ongoing: normalizedProgress < 100,
+    );
+  }
+
+  static Future<void> _cancelProgressNotification(
+    NotificationsLayerContext notificationsContext,
+  ) {
+    return NotificationsLayer.cancelNotification(
+      notificationsContext,
+      notificationId: _progressNotificationId,
+    );
   }
 
   static Future<PublishedAndroidApk> _loadPublishedApk(
@@ -612,29 +665,6 @@ class AppUpdateService {
     return PublishedAndroidApk.fromJson(
       (jsonDecode(response.body) as Map<dynamic, dynamic>)
           .cast<String, dynamic>(),
-    );
-  }
-
-  static Future<void> _notifyProgressThreshold({
-    required AppSettings settings,
-    required NotificationsLayerContext notificationsContext,
-    required PublishedAndroidApk apk,
-    required int progress,
-    required Set<int> notifiedThresholds,
-  }) async {
-    if (!settings.notifyAppUpdateProgress) {
-      return;
-    }
-    final threshold = (progress ~/ 25) * 25;
-    if (threshold <= 0 || notifiedThresholds.contains(threshold)) {
-      return;
-    }
-    notifiedThresholds.add(threshold);
-    await NotificationsLayer.showLocalNotification(
-      notificationsContext,
-      title: 'Watch Guard update',
-      body: 'Загрузка ${apk.versionLabel}: ${threshold.clamp(0, 100)}%.',
-      notificationId: _progressNotificationId,
     );
   }
 

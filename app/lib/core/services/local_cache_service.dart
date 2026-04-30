@@ -31,6 +31,8 @@ class AppPrefsStore {
       'watch_guard.server_stable_device_key.v1';
   static const String _serverRegisteredAtIsoKey =
       'watch_guard.server_registered_at_iso.v1';
+  static const String _serverDeviceUploadKey =
+      'watch_guard.server_device_upload_key.v1';
   static const String _legacySnapshotKey = 'watch_guard.snapshot.v1';
 
   static Future<AppPrefsState> loadPrefsState() async {
@@ -187,6 +189,49 @@ class AppPrefsStore {
     final next =
         'install-${DateTime.now().toUtc().microsecondsSinceEpoch}-$suffix';
     await prefs.setString(_appInstallIdKey, next);
+    return next;
+  }
+
+  static Future<String> loadOrCreateServerStableDeviceKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getString(_serverStableDeviceKey);
+    if (existing != null && existing.trim().isNotEmpty) {
+      return existing.trim();
+    }
+
+    final random = Random();
+    const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    final suffix = List<String>.generate(
+      32,
+      (_) => alphabet[random.nextInt(alphabet.length)],
+    ).join();
+    final next =
+        'wgdev_${DateTime.now().toUtc().microsecondsSinceEpoch}_$suffix';
+    await prefs.setString(_serverStableDeviceKey, next);
+    return next;
+  }
+
+  static Future<String> loadServerDeviceUploadKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_serverDeviceUploadKey)?.trim() ?? '';
+  }
+
+  static Future<String> loadOrCreateServerDeviceUploadKey() async {
+    final existing = await loadServerDeviceUploadKey();
+    if (existing.isNotEmpty) {
+      return existing;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final random = Random();
+    const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    final suffix = List<String>.generate(
+      40,
+      (_) => alphabet[random.nextInt(alphabet.length)],
+    ).join();
+    final next =
+        'wgkey-${DateTime.now().toUtc().microsecondsSinceEpoch}-$suffix';
+    await prefs.setString(_serverDeviceUploadKey, next);
     return next;
   }
 

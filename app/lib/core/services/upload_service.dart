@@ -24,6 +24,7 @@ class UploadRunResult {
     this.serverDeviceId,
     this.lastError,
     this.bootstrapStatus,
+    this.bootstrapResponse,
     this.lastUploadedChunkKeys = const <String>[],
   });
 
@@ -36,6 +37,7 @@ class UploadRunResult {
   final String? serverDeviceId;
   final String? lastError;
   final String? bootstrapStatus;
+  final Map<String, dynamic>? bootstrapResponse;
   final List<String> lastUploadedChunkKeys;
 
   bool get didUpload =>
@@ -84,33 +86,54 @@ class UploadService {
     required AppPrefsState prefsState,
     required DeviceRuntimeState deviceRuntime,
   }) async {
+    return refreshServerBootstrap(
+      prefsState: prefsState,
+      deviceRuntime: deviceRuntime,
+    );
+  }
+
+  static Future<UploadRunResult> refreshServerBootstrap({
+    required AppPrefsState prefsState,
+    required DeviceRuntimeState deviceRuntime,
+  }) async {
     final settings = prefsState.settings;
     final serverBaseUrl =
         AppEnvironment.effectiveServerBaseUrl(settings.serverBaseUrl);
     if (serverBaseUrl.isEmpty) {
       return UploadRunResult.failed(
-        'Server URL is empty.',
-        lastError: 'Server URL is empty.',
+        'Server is not configured.',
+        lastError: 'Server is not configured.',
       );
     }
 
     try {
-      final registered = await _registerAndBootstrapDevice(
+      final registered = await _resolveServerDeviceForUpload(
         serverBaseUrl: serverBaseUrl,
-        headers: _headers(settings),
+        headers: _headers(),
         prefsState: prefsState,
         deviceRuntime: deviceRuntime,
       );
-      final state = registered.serverSyncState;
+      var state = registered.serverSyncState;
+      var bootstrap = registered.bootstrapResponse;
+      if (bootstrap == null && state.serverDeviceId.trim().isNotEmpty) {
+        bootstrap = await _getJson(
+          serverBaseUrl: serverBaseUrl,
+          path: '/mobile/devices/${state.serverDeviceId}/bootstrap',
+          headers: _headers(),
+        );
+        state = _applyBootstrapResponse(state, bootstrap);
+        await StorageLayer.saveServerSyncState(state);
+      }
       return UploadRunResult(
         status: 'ok',
-        message: 'Server check ok. Device ${state.serverDeviceId} registered.',
+        message: 'Server check ok. Device ${state.serverDeviceId} synced.',
         locationRows: 0,
         healthRows: 0,
         deviceStateRows: 0,
         runtimeLogRows: 0,
         serverDeviceId: state.serverDeviceId,
         bootstrapStatus: state.lastBootstrapStatus,
+        bootstrapResponse: bootstrap,
       );
     } catch (error, stackTrace) {
       runtimeLog(
@@ -147,7 +170,7 @@ class UploadService {
     }
     if (serverBaseUrl.isEmpty) {
       return UploadRunResult.skipped(
-          'Server URL is empty; keeping local queue.');
+          'Server is not configured; keeping local queue.');
     }
 
     final maxChunkSize = _bounded(settings.uploadMaxChunkSize, minValue: 1);
@@ -195,8 +218,7 @@ class UploadService {
         effectiveMaxChunkSize,
       );
 
-      final deviceKey = settings.serverDeviceKey.trim();
-      final headers = _headers(settings);
+      final headers = _headers();
 
       if (locations.isEmpty &&
           healthItems.isEmpty &&
@@ -219,6 +241,10 @@ class UploadService {
       if (serverDeviceId.isEmpty) {
         throw StateError('Server registration did not return device.id');
       }
+      final deviceKey = await _effectiveDeviceKey(
+        settings,
+        createIfMissing: false,
+      );
 
       if (locations.isNotEmpty) {
         final chunk =
@@ -320,6 +346,7 @@ class UploadService {
       if (deviceStates.isNotEmpty) {
         final chunk =
             deviceStates.take(effectiveMaxChunkSize).toList(growable: false);
+        final serverSyncState = await StorageLayer.loadServerSyncState();
         try {
           for (final state in chunk) {
             await _postJson(
@@ -331,6 +358,7 @@ class UploadService {
                 deviceKey: deviceKey,
                 prefsState: prefsState,
                 deviceRuntime: deviceRuntime,
+                serverSyncState: serverSyncState,
                 state: state,
               ),
             );
@@ -374,8 +402,7 @@ class UploadService {
               'deviceId': serverDeviceId,
               'chunkKey': chunkKey,
               if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
-              'events':
-                  chunk.map(_runtimeLogEvent).toList(growable: false),
+              'events': chunk.map(_runtimeLogEvent).toList(growable: false),
             },
           );
           await RuntimeLogStore.markUploaded(
@@ -481,7 +508,7 @@ class UploadService {
       await _getJson(
         serverBaseUrl: serverBaseUrl,
         path: '/health/ready',
-        headers: _headers(settings),
+        headers: _headers(),
       );
       return _updateServerSyncState(
         (state) => state.copyWith(
@@ -533,10 +560,14 @@ class UploadService {
     required DeviceRuntimeState deviceRuntime,
   }) async {
     final appInstallId = await AppPrefsStore.loadOrCreateAppInstallId();
-    final deviceKey = prefsState.settings.serverDeviceKey.trim();
+    final stableDeviceKey =
+        await AppPrefsStore.loadOrCreateServerStableDeviceKey();
+    final deviceKey = await _effectiveDeviceKey(
+      prefsState.settings,
+      createIfMissing: true,
+    );
     final binding = _activeDevice(deviceRuntime);
     final control = prefsState.controlForm;
-    final stableOverride = prefsState.settings.serverStableDeviceKey.trim();
     final watchModel = (binding?.watchModel ?? control.watchModel).trim();
     final registration = await _postJson(
       serverBaseUrl: serverBaseUrl,
@@ -551,7 +582,7 @@ class UploadService {
           if (control.phone.trim().isNotEmpty) 'phone': control.phone.trim(),
         },
         'device': <String, Object?>{
-          if (stableOverride.isNotEmpty) 'stableDeviceKey': stableOverride,
+          'stableDeviceKey': stableDeviceKey,
           'appInstallId': appInstallId,
           'clientDeviceId': binding?.deviceId,
           'deviceKind': 'phone',
@@ -598,7 +629,10 @@ class UploadService {
       );
       nextState = _applyBootstrapResponse(nextState, bootstrap);
       await StorageLayer.saveServerSyncState(nextState);
-      return _RegistrationBootstrapResult(serverSyncState: nextState);
+      return _RegistrationBootstrapResult(
+        serverSyncState: nextState,
+        bootstrapResponse: bootstrap,
+      );
     } catch (error, stackTrace) {
       runtimeLog(
         'upload',
@@ -675,13 +709,19 @@ class UploadService {
     return Uri.parse('$apiBase$path');
   }
 
-  static Map<String, String> _headers(AppSettings settings) {
-    final ingestKey =
-        AppEnvironment.effectiveServerIngestKey(settings.serverIngestKey);
+  static Map<String, String> _headers() {
     return <String, String>{
       'Content-Type': 'application/json',
-      if (ingestKey.isNotEmpty) 'X-Watch-Guard-Key': ingestKey,
     };
+  }
+
+  static Future<String> _effectiveDeviceKey(
+    AppSettings _, {
+    required bool createIfMissing,
+  }) async {
+    return createIfMissing
+        ? AppPrefsStore.loadOrCreateServerDeviceUploadKey()
+        : AppPrefsStore.loadServerDeviceUploadKey();
   }
 
   static Future<void> _recordAcceptedChunk({
@@ -765,6 +805,7 @@ class UploadService {
     Map<String, dynamic> response,
   ) {
     final latest = _objectValue(response['latest']);
+    final device = _objectValue(response['device']);
     final location = _objectValue(
       latest['locationChunk'] ?? latest['location_chunk'],
     );
@@ -779,6 +820,14 @@ class UploadService {
     );
 
     return base.copyWith(
+      serverDeviceId: _firstNotEmpty(<String>[
+        _textValue(device['id']),
+        base.serverDeviceId,
+      ]),
+      serverStableDeviceKey: _firstNotEmpty(<String>[
+        _textValue(device['stable_device_key'] ?? device['stableDeviceKey']),
+        base.serverStableDeviceKey,
+      ]),
       lastBootstrapStatus: 'ok',
       lastBootstrapAtIso: _nowIso(),
       lastAcceptedLocationChunkKey: _firstNotEmpty(<String>[
@@ -935,6 +984,7 @@ class UploadService {
     required String deviceKey,
     required AppPrefsState prefsState,
     required DeviceRuntimeState deviceRuntime,
+    required ServerSyncState serverSyncState,
     required DeviceStateRecord state,
   }) {
     final settings = prefsState.settings;
@@ -961,6 +1011,7 @@ class UploadService {
         'selectedAdapterId': deviceRuntime.selectedAdapterId,
       },
       'locationState': <String, Object?>{
+        'gpsEnabled': settings.gpsEnabled,
         'gpsIntervalSeconds': settings.gpsIntervalSeconds,
         'gpsAccuracyTargetM': settings.gpsAccuracyTargetM,
         'gpsRetryPoorAccuracySeconds': settings.gpsRetryPoorAccuracySeconds,
@@ -968,9 +1019,16 @@ class UploadService {
       },
       'appState': <String, Object?>{
         'latestSyncSeconds': settings.latestSyncSeconds,
+        'healthConnectEnabled': settings.healthConnectEnabled,
+        'bleEnabled': settings.bleEnabled,
         'uploadEnabled': settings.uploadEnabled,
         'uploadIntervalSeconds': settings.uploadIntervalSeconds,
         'uploadMaxChunkSize': settings.uploadMaxChunkSize,
+        'serverPolicyRevision': serverSyncState.lastPolicyRevision,
+        'serverPolicyStatus': serverSyncState.lastPolicyStatus,
+        'serverPolicyFetchAtIso': serverSyncState.lastPolicyFetchAtIso,
+        'serverPolicyAppliedAtIso': serverSyncState.lastPolicyAppliedAtIso,
+        'lastServerNoticeId': serverSyncState.lastServerNoticeId,
       },
       'raw': state.toMap(),
     };
@@ -1049,10 +1107,12 @@ class UploadService {
 class _RegistrationBootstrapResult {
   const _RegistrationBootstrapResult({
     required this.serverSyncState,
+    this.bootstrapResponse,
     this.bootstrapError,
   });
 
   final ServerSyncState serverSyncState;
+  final Map<String, dynamic>? bootstrapResponse;
   final Object? bootstrapError;
 }
 

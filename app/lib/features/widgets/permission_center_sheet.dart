@@ -137,6 +137,7 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
   bool _guidedFlowRunning = false;
   bool _autoRequestStarted = false;
   bool _resumeGuidedFlowOnReturn = false;
+  bool _resumeAfterSystemReturnRunning = false;
   bool _waitingForSystemReturn = false;
   bool _appIsResumed = true;
   String? _systemSurfacePermissionId;
@@ -365,6 +366,7 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
           break;
         }
         await Future<void>.delayed(const Duration(milliseconds: 350));
+        break;
       }
     } finally {
       if (mounted) {
@@ -384,42 +386,44 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
     if (!mounted ||
         !_appIsResumed ||
         !_resumeGuidedFlowOnReturn ||
-        _guidedFlowRunning) {
+        _guidedFlowRunning ||
+        _resumeAfterSystemReturnRunning) {
       return;
     }
 
-    await Future<void>.delayed(
-      _systemReturnRefreshDelay(_systemSurfacePermissionId),
-    );
-    if (!mounted) {
-      return;
+    _resumeAfterSystemReturnRunning = true;
+    try {
+      await Future<void>.delayed(
+        _systemReturnRefreshDelay(_systemSurfacePermissionId),
+      );
+      if (!mounted) {
+        return;
+      }
+
+      await widget.controller.refreshSystemPermissionState(
+        resolveHealthConnectPermissions: true,
+      );
+      if (!mounted) {
+        return;
+      }
+
+      final remaining = _guidedPermissions(
+        widget.controller.currentFlowPermissions,
+      );
+      runtimeLog(
+        'perm-ui',
+        'Returned from system surface: remaining=${remaining.map((item) => item.definition.id).join(', ')}.',
+      );
+
+      setState(() {
+        _waitingForSystemReturn = false;
+        _systemSurfacePermissionId = null;
+      });
+
+      _resumeGuidedFlowOnReturn = false;
+    } finally {
+      _resumeAfterSystemReturnRunning = false;
     }
-
-    await widget.controller.refreshSystemPermissionState(
-      resolveHealthConnectPermissions: true,
-    );
-    if (!mounted) {
-      return;
-    }
-
-    final remaining = _guidedPermissions(
-      widget.controller.currentFlowPermissions,
-    );
-    runtimeLog(
-      'perm-ui',
-      'Returned from system surface: remaining=${remaining.map((item) => item.definition.id).join(', ')}.',
-    );
-
-    setState(() {
-      _waitingForSystemReturn = false;
-      _systemSurfacePermissionId = null;
-    });
-
-    _resumeGuidedFlowOnReturn = false;
-    if (remaining.isEmpty) {
-      return;
-    }
-    await _runGuidedFlow(resetAttempts: false);
   }
 
   Duration _systemReturnRefreshDelay(String? permissionId) {
@@ -475,6 +479,10 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
           permission.status != AppPermissionStatus.blocked;
     }
     if (permissionId == 'android.health_connect') {
+      if (widget.controller.healthConnectManualPermissionMode ||
+          !widget.controller.healthConnectPermissionRequestAvailable) {
+        return false;
+      }
       return !permission.granted ||
           widget.controller.missingHealthConnectPermissions.isNotEmpty;
     }
@@ -530,17 +538,17 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
   String _systemSurfaceInstruction(AppPermissionState permission) {
     return switch (permission.definition.id) {
       'android.background_location' =>
-        'Android не даёт фоновую геолокацию обычным всплывающим окном. Мы откроем настройки приложения. Там выбери "Разрешения" -> "Геопозиция" -> "Разрешать всегда", затем вернись назад в приложение. После возврата выдача продолжится со следующего пункта.',
+        'Android не даёт фоновую геолокацию обычным всплывающим окном. Мы откроем настройки приложения. Там выбери "Разрешения" -> "Геопозиция" -> "Разрешать всегда", затем вернись назад в приложение.',
       'android.location' =>
-        'Мы откроем системные настройки геолокации. Включи службу геопозиции или верни разрешение приложению, затем вернись назад. После возврата список продолжит выдачу дальше.',
+        'Мы откроем системные настройки геолокации. Включи службу геопозиции или верни разрешение приложению, затем вернись назад.',
       'android.bluetooth' =>
-        'Мы откроем настройки Bluetooth. Включи Bluetooth, затем вернись назад в приложение. После возврата список продолжит выдачу дальше.',
+        'Мы откроем настройки Bluetooth. Включи Bluetooth, затем вернись назад в приложение.',
       'android.health_connect' =>
-        'Мы откроем Health Connect. Заверши onboarding, обновление или Manage access, если Android просит это сделать. После возврата приложение проверит права и продолжит следующий шаг.',
+        'Мы откроем Health Connect. Заверши onboarding, обновление или Manage access, если Android просит это сделать. После возврата приложение проверит права.',
       'android.apk_install' =>
         'Мы откроем настройки установки неизвестных приложений для Watch Guard. Включи "Разрешить из этого источника", если хочешь dev-автообновления APK, затем вернись назад.',
       _ =>
-        'Мы откроем системный экран для этого доступа. Включи нужный пункт и вернись назад в приложение. После возврата выдача продолжится со следующего пункта.',
+        'Мы откроем системный экран для этого доступа. Включи нужный пункт и вернись назад в приложение.',
     };
   }
 
@@ -641,7 +649,7 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
                           const SizedBox(height: AppTokens.space12),
                           Text(
                             widget.firstRun
-                                ? 'Сейчас приложение объяснит, зачем нужны системные права, и по очереди откроет Android-окна выдачи. Если Android отправит в настройки, включи нужный доступ там и вернись обратно.'
+                                ? 'Сейчас приложение объяснит, зачем нужны системные права. Автоматически будет запрошен только следующий доступ; остальные запускаются вручную.'
                                 : 'Некоторые доступы отсутствуют или выданы частично. Пока они не включены, сбор GPS, Health Connect, BLE или уведомления могут работать неполно.',
                             style:
                                 Theme.of(context).textTheme.bodyLarge?.copyWith(
@@ -740,12 +748,12 @@ class _PermissionIntroCard extends StatelessWidget {
         ? 'Все нужные доступы уже выглядят готовыми'
         : 'Нужно пройти $attentionCount системных шагов';
     final buttonLabel = running
-        ? 'Открываю системные окна...'
+        ? 'Открываю системный запрос...'
         : attentionCount == 0
             ? 'Доступы готовы'
             : autoRequest
-                ? 'Запустить выдачу сейчас'
-                : 'Выдать всё по шагам';
+                ? 'Запустить следующий запрос'
+                : 'Выдать следующий доступ';
 
     return Container(
       width: double.infinity,
@@ -782,7 +790,7 @@ class _PermissionIntroCard extends StatelessWidget {
             _PermissionIntroLine(
               title: 'Health Connect',
               text:
-                  'Разреши чтение Heart Rate, Oxygen Saturation и Steps. Если Android дал только часть пунктов, приложение снова покажет, чего не хватает.',
+                  'Разреши чтение Heart Rate, Oxygen Saturation и Steps. Если Android дал только часть пунктов, приложение покажет, чего не хватает.',
             ),
             _PermissionIntroLine(
               title: 'Геолокация',
@@ -798,8 +806,8 @@ class _PermissionIntroCard extends StatelessWidget {
           const SizedBox(height: AppTokens.space8),
           Text(
             autoRequest
-                ? 'Сейчас запросы запустятся автоматически. Если системный экран закроется или доступ останется частичным, приложение продолжит следующий шаг после возврата; повторный проход можно запустить кнопкой.'
-                : 'Нажми кнопку ниже, чтобы пройти выдачу в правильном порядке. Если Android откроет настройки, включи доступ вручную и вернись в приложение: выдача продолжится автоматически.',
+                ? 'Сейчас запустится только ближайший системный запрос. После возврата следующий пункт можно запустить кнопкой.'
+                : 'Нажми кнопку ниже, чтобы выдать следующий доступ. Если Android откроет настройки, включи доступ вручную и вернись в приложение.',
             style: const TextStyle(
               color: AppTokens.textSoft,
               height: 1.45,
@@ -892,7 +900,7 @@ class _SystemReturnCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Включи нужный пункт в системном окне и вернись назад. Приложение само обновит список и продолжит выдачу следующих разрешений.',
+                  'Включи нужный пункт в системном окне и вернись назад. Приложение обновит список, следующий доступ запускается вручную.',
                   style: TextStyle(
                     color: AppTokens.textSoft,
                     height: 1.45,

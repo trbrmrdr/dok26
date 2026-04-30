@@ -145,6 +145,18 @@ class _PermissionsLayerRuntime {
 
     if (permissionId == 'android.health_connect' &&
         !isPermissionGranted(permissionId)) {
+      if (_platformRuntime.healthConnectManualPermissionMode) {
+        return AppPermissionState(
+          definition: definition,
+          status: AppPermissionStatus.needsSettings,
+          statusLabel: 'ручной режим',
+          statusNote: _platformRuntime.healthConnectUnsupportedReason ??
+              'На этой версии Android Health Connect открываем только через настройки. Автоматический SDK-запрос прав отключён, чтобы не ловить зависание provider.',
+          actionLabel: 'Открыть Health Connect',
+          actionIntent: AppPermissionActionIntent.openHealthConnectSettings,
+        );
+      }
+
       if (_platformRuntime.healthConnectProviderUpdateRequired) {
         return AppPermissionState(
           definition: definition,
@@ -165,6 +177,19 @@ class _PermissionsLayerRuntime {
           statusLabel: 'не готов',
           statusNote:
               'На устройстве ещё нет готового Health Connect runtime. Сначала открой его, установи или заверши onboarding.',
+          actionLabel: 'Открыть Health Connect',
+          actionIntent: AppPermissionActionIntent.openHealthConnectSettings,
+        );
+      }
+
+      if (_platformRuntime.healthConnectAvailable &&
+          !_platformRuntime.healthConnectPermissionRequestAvailable) {
+        return AppPermissionState(
+          definition: definition,
+          status: AppPermissionStatus.needsSettings,
+          statusLabel: 'только вручную',
+          statusNote:
+              'Health Connect runtime найден, но системный экран выдачи прав не найден. Открой Health Connect и проверь Manage access вручную.',
           actionLabel: 'Открыть Health Connect',
           actionIntent: AppPermissionActionIntent.openHealthConnectSettings,
         );
@@ -355,6 +380,17 @@ class _PermissionsLayerRuntime {
         }
         break;
       case 'android.health_connect':
+        if (!_platformRuntime.healthConnectPermissionRequestAvailable) {
+          return AppPermissionState(
+            definition: definition,
+            status: AppPermissionStatus.needsSettings,
+            statusLabel: 'только вручную',
+            statusNote:
+                'Автоматический запрос Health Connect на этом устройстве недоступен. Открой Health Connect вручную и проверь доступы приложения.',
+            actionLabel: 'Открыть Health Connect',
+            actionIntent: AppPermissionActionIntent.openHealthConnectSettings,
+          );
+        }
         return AppPermissionState(
           definition: definition,
           status: AppPermissionStatus.requestable,
@@ -999,6 +1035,10 @@ class _PermissionsLayerRuntime {
   bool _permissionNeedsAttentionForFlow(AppPermissionState permission) {
     final permissionId = permission.definition.id;
     if (permissionId == 'android.health_connect') {
+      if (_platformRuntime.healthConnectManualPermissionMode ||
+          !_platformRuntime.healthConnectPermissionRequestAvailable) {
+        return false;
+      }
       return permission.status != AppPermissionStatus.granted;
     }
     if (permissionId == 'android.background_location') {

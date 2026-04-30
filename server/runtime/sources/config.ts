@@ -17,17 +17,25 @@ const toInt = (value: string | undefined, fallback: number): number => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+const requiredInProduction = (name: string, fallback: string): string => {
+  const value = process.env[name];
+  if (isProduction && (!value || value.trim() === "")) {
+    throw new Error(`${name} is required in production`);
+  }
+  return value || fallback;
+};
+
 const corsOrigins = (process.env.CORS_ORIGINS || "")
   .split(",")
   .map((item) => item.trim())
   .filter(Boolean);
 
 const database: PoolConfig = {
-  host: process.env.DB_HOST || "144.31.198.70",
+  host: requiredInProduction("DB_HOST", "144.31.198.70"),
   port: toInt(process.env.DB_PORT, 5432),
-  database: process.env.DB_NAME || "n8n_db",
-  user: process.env.DB_USER || "n8n",
-  password: process.env.DB_PASSWORD || "n8npass",
+  database: requiredInProduction("DB_NAME", "n8n_db"),
+  user: requiredInProduction("DB_USER", "n8n"),
+  password: requiredInProduction("DB_PASSWORD", "n8npass"),
   ssl: toBool(process.env.DB_SSL, false) ? { rejectUnauthorized: false } : false,
   max: toInt(process.env.DB_MAX, 10),
   idleTimeoutMillis: 60_000,
@@ -40,9 +48,8 @@ export const config = {
   isDevelopment,
   isProduction,
   serverPort: toInt(process.env.SERVER_PORT || process.env.PORT, 4100),
-  adminUser: process.env.ADMIN_USER || "admin",
-  adminPassword: process.env.ADMIN_PASSWORD || "230490admin",
-  ingestKey: process.env.WATCH_GUARD_INGEST_KEY || process.env.INGEST_KEY || "",
+  adminUser: requiredInProduction("ADMIN_USER", "admin"),
+  adminPassword: requiredInProduction("ADMIN_PASSWORD", "230490admin"),
   corsOrigins,
   serverVersion: "0.1.0",
   schemaName: "dok26",

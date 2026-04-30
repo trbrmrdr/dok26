@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
@@ -17,11 +18,11 @@ import '../services/app_update_service.dart';
 import '../services/device_scan_service.dart';
 import '../services/location_capture_service.dart';
 import '../services/platform_bridge_service.dart';
+import '../services/server_policy_service.dart';
 import '../services/upload_service.dart';
 
 class BackgroundRuntime {
   static const Duration _healthConnectRateLimitBackoff = Duration(minutes: 5);
-  static const Duration _healthConnectBackgroundInterval = Duration(hours: 1);
   static const DeviceScanService _deviceScanService = DeviceScanService();
   static const PlatformBridgeService _platformBridgeService =
       PlatformBridgeService();
@@ -64,8 +65,12 @@ class BackgroundRuntime {
         return;
       }
 
-      final prefsState = await StorageLayer.loadPrefsState();
+      var prefsState = await StorageLayer.loadPrefsState();
       final deviceRuntime = await StorageLayer.loadDeviceRuntime();
+      prefsState = await _syncServerPolicyIfDue(
+        prefsState: prefsState,
+        deviceRuntime: deviceRuntime,
+      );
       final uiSummary = await StorageLayer.loadUiSummary();
       final activeDevice = _resolveActiveDevice(deviceRuntime);
       final wardId = _resolveWardId(uiSummary, activeDevice);
@@ -143,11 +148,84 @@ class BackgroundRuntime {
     }
   }
 
+  static Future<AppPrefsState> _syncServerPolicyIfDue({
+    required AppPrefsState prefsState,
+    required DeviceRuntimeState deviceRuntime,
+  }) async {
+    final serverState = await StorageLayer.loadServerSyncState();
+    final intervalSeconds = max(30, prefsState.settings.uploadIntervalSeconds);
+    if (!_isStale(serverState.lastPolicyFetchAtIso, seconds: intervalSeconds)) {
+      return prefsState;
+    }
+
+    final result = await UploadService.refreshServerBootstrap(
+      prefsState: prefsState,
+      deviceRuntime: deviceRuntime,
+    );
+    var nextServerState = await StorageLayer.loadServerSyncState();
+    if (result.bootstrapResponse == null) {
+      nextServerState = nextServerState.copyWith(
+        lastPolicyStatus: result.isSuccess
+            ? 'missing'
+            : 'failed: ${result.lastError ?? result.message}',
+        lastPolicyFetchAtIso: DateTime.now().toUtc().toIso8601String(),
+      );
+      await StorageLayer.saveServerSyncState(nextServerState);
+      return prefsState;
+    }
+
+    final applied = ServerPolicyService.applyBootstrapResponse(
+      prefsState: prefsState,
+      serverSyncState: nextServerState,
+      response: result.bootstrapResponse!,
+    );
+    await StorageLayer.savePrefsState(applied.prefsState);
+    await StorageLayer.saveServerSyncState(applied.serverSyncState);
+
+    if (applied.revisionChanged) {
+      await NotificationsLayer.notifyEventIfAllowed(
+        NotificationsLayerContext(
+          platformBridgeService: _platformBridgeService,
+          browserNotificationService: createBrowserNotificationService(),
+        ),
+        key: 'server_policy_changed',
+        marker: applied.serverSyncState.lastPolicyRevision,
+        title: 'Watch Guard',
+        body:
+            'Серверный конфиг активирован: GPS ${applied.prefsState.settings.gpsIntervalSeconds} сек, upload ${applied.prefsState.settings.uploadIntervalSeconds} сек.',
+        notificationId: 8812,
+      );
+    }
+
+    if (applied.notice != null) {
+      await NotificationsLayer.notifyEventIfAllowed(
+        NotificationsLayerContext(
+          platformBridgeService: _platformBridgeService,
+          browserNotificationService: createBrowserNotificationService(),
+        ),
+        key: 'server_notice',
+        marker: applied.notice!.id,
+        title: applied.notice!.title,
+        body: applied.notice!.body,
+        notificationId: 8813,
+      );
+    }
+
+    if (applied.settingsChanged || applied.revisionChanged) {
+      runtimeLog('bg', applied.summary);
+    }
+    return applied.prefsState;
+  }
+
   static Future<void> _captureLocationIfDue({
     required AppSettings settings,
     required String wardId,
     required DeviceBinding? activeDevice,
   }) async {
+    if (!settings.gpsEnabled) {
+      runtimeLog('bg', 'Location skipped: GPS module disabled by policy.');
+      return;
+    }
     final access = await _locationCaptureService.inspectAccess();
     if (!access.serviceEnabled || !access.permissionGranted) {
       runtimeLog(
@@ -219,7 +297,7 @@ class BackgroundRuntime {
     required DeviceBinding? activeDevice,
   }) async {
     if (activeDevice == null) {
-      if (runtime.healthConnectAvailable) {
+      if (settings.healthConnectEnabled && runtime.healthConnectAvailable) {
         await _refreshSystemHealthIfDueWithoutDevice(
           runtime: runtime,
           settings: settings,
@@ -244,13 +322,19 @@ class BackgroundRuntime {
       return;
     }
 
-    final systemResult = await _deviceScanService.collectSystemHealthMetrics(
-      maxLookbackHours: 3,
-      expandLookback: false,
-    );
-    final bleResult = await _deviceScanService.collectBleMetrics(
-      activeDevice.deviceId,
-    );
+    final systemResult = settings.healthConnectEnabled
+        ? await _deviceScanService.collectSystemHealthMetrics(
+            maxLookbackHours: 3,
+            expandLookback: false,
+          )
+        : DeviceMetricsResult.error(
+            'Health Connect module disabled by policy.',
+          );
+    final bleResult = settings.bleEnabled
+        ? await _deviceScanService.collectBleMetrics(
+            activeDevice.deviceId,
+          )
+        : DeviceMetricsResult.error('BLE module disabled by policy.');
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final collectorSnapshot = RuntimeDataCore.buildCollectorSyncSnapshot(
       currentBinding: activeDevice,
@@ -358,10 +442,13 @@ class BackgroundRuntime {
       );
       return;
     }
-    if (!_isHealthConnectBackgroundDue(summary.lastDeviceState)) {
+    if (!_isHealthConnectBackgroundDue(
+      lastState: summary.lastDeviceState,
+      settings: settings,
+    )) {
       runtimeLog(
         'bg',
-        'Health Connect background sync skipped because last attempt is still inside 1h cadence.',
+        'Health Connect background sync skipped because last attempt is still inside latestSyncSeconds=${settings.latestSyncSeconds}.',
       );
       return;
     }
@@ -571,7 +658,10 @@ class BackgroundRuntime {
     return _isRecentHealthConnectRateLimited(lastState);
   }
 
-  static bool _isHealthConnectBackgroundDue(DeviceStateRecord? lastState) {
+  static bool _isHealthConnectBackgroundDue({
+    required DeviceStateRecord? lastState,
+    required AppSettings settings,
+  }) {
     if (lastState == null) {
       return true;
     }
@@ -580,7 +670,12 @@ class BackgroundRuntime {
       return true;
     }
     return DateTime.now().toUtc().difference(recordedAt) >=
-        _healthConnectBackgroundInterval;
+        Duration(
+          seconds: _boundedSeconds(
+            settings.latestSyncSeconds,
+            maxSeconds: 7200,
+          ),
+        );
   }
 
   static DeviceBinding? _resolveActiveDevice(DeviceRuntimeState runtime) {

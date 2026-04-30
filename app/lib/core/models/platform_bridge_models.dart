@@ -11,6 +11,9 @@ class PlatformRuntimeSnapshot {
     required this.healthConnectManageAccessAvailable,
     required this.healthConnectPermissionsGranted,
     required this.healthConnectProviderUpdateRequired,
+    required this.healthConnectPermissionRequestAvailable,
+    required this.healthConnectManualPermissionMode,
+    required this.healthConnectUnsupportedReason,
     required this.healthConnectRateLimitUntilIso,
     required this.missingHealthConnectPermissions,
     required this.notificationsEnabled,
@@ -34,6 +37,9 @@ class PlatformRuntimeSnapshot {
   final bool healthConnectManageAccessAvailable;
   final bool healthConnectPermissionsGranted;
   final bool healthConnectProviderUpdateRequired;
+  final bool healthConnectPermissionRequestAvailable;
+  final bool healthConnectManualPermissionMode;
+  final String? healthConnectUnsupportedReason;
   final String? healthConnectRateLimitUntilIso;
   final List<String> missingHealthConnectPermissions;
   final bool notificationsEnabled;
@@ -62,6 +68,9 @@ class PlatformRuntimeSnapshot {
       healthConnectManageAccessAvailable: false,
       healthConnectPermissionsGranted: false,
       healthConnectProviderUpdateRequired: false,
+      healthConnectPermissionRequestAvailable: false,
+      healthConnectManualPermissionMode: false,
+      healthConnectUnsupportedReason: null,
       healthConnectRateLimitUntilIso: null,
       missingHealthConnectPermissions: const <String>[],
       notificationsEnabled: false,
@@ -93,6 +102,12 @@ class PlatformRuntimeSnapshot {
           map['healthConnectPermissionsGranted'] == true,
       healthConnectProviderUpdateRequired:
           map['healthConnectProviderUpdateRequired'] == true,
+      healthConnectPermissionRequestAvailable:
+          map['healthConnectPermissionRequestAvailable'] == true,
+      healthConnectManualPermissionMode:
+          map['healthConnectManualPermissionMode'] == true,
+      healthConnectUnsupportedReason:
+          map['healthConnectUnsupportedReason'] as String?,
       healthConnectRateLimitUntilIso:
           map['healthConnectRateLimitUntilIso'] as String?,
       missingHealthConnectPermissions:

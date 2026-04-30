@@ -1,5 +1,15 @@
+import crypto from "crypto";
 import { NextFunction, Request, Response } from "express";
 import config from "../config";
+
+const secureCompare = (left: string, right: string): boolean => {
+  const leftBuffer = Buffer.from(left);
+  const rightBuffer = Buffer.from(right);
+  return (
+    leftBuffer.length === rightBuffer.length &&
+    crypto.timingSafeEqual(leftBuffer, rightBuffer)
+  );
+};
 
 export const adminBasicAuth = (req: Request, res: Response, next: NextFunction): void => {
   const header = req.headers.authorization;
@@ -10,9 +20,14 @@ export const adminBasicAuth = (req: Request, res: Response, next: NextFunction):
   }
 
   const decoded = Buffer.from(header.replace("Basic ", ""), "base64").toString();
-  const [user, password] = decoded.split(":");
+  const separator = decoded.indexOf(":");
+  const user = separator >= 0 ? decoded.slice(0, separator) : "";
+  const password = separator >= 0 ? decoded.slice(separator + 1) : "";
 
-  if (user === config.adminUser && password === config.adminPassword) {
+  if (
+    secureCompare(user, config.adminUser) &&
+    secureCompare(password, config.adminPassword)
+  ) {
     next();
     return;
   }

@@ -25,7 +25,11 @@ app.use(
         callback(null, true);
         return;
       }
-      if (config.corsOrigins.length === 0 || config.corsOrigins.includes(origin)) {
+      if (config.corsOrigins.length === 0 && !config.isProduction) {
+        callback(null, true);
+        return;
+      }
+      if (config.corsOrigins.includes(origin)) {
         callback(null, true);
         return;
       }

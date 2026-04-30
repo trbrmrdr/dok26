@@ -2,6 +2,11 @@ import db from "../database/connection";
 import { ApiError } from "../middleware/error-handler";
 import { deriveStableDeviceKey, hashText, keyPrefix } from "../utils/ids";
 import {
+  devicePolicyFromMeta,
+  MobileRuntimePolicy,
+  normalizeMobileRuntimePolicy
+} from "./mobile-policy.service";
+import {
   asObject,
   cleanText,
   clampDeviceKind,
@@ -190,6 +195,15 @@ export const resolveDevice = async (payload: JsonObject): Promise<DeviceRow> => 
 export const verifyDeviceKeyIfConfigured = async (deviceId: string, rawKey: unknown): Promise<void> => {
   const key = cleanText(rawKey);
   if (!key) {
+    const rows = await db.query<{ count: number }>(
+      `SELECT COUNT(*)::int AS count
+       FROM device_keys
+       WHERE device_id = $1 AND status = 'enabled'`,
+      [deviceId]
+    );
+    if (Number(rows[0]?.count || 0) > 0) {
+      throw new ApiError("Device key is required", 401);
+    }
     return;
   }
   const rows = await db.query<{ id: string }>(
@@ -262,6 +276,7 @@ export const getDeviceBootstrap = async (deviceId: string): Promise<JsonObject> 
 
   return {
     device,
+    policy: devicePolicyFromMeta(device),
     cursors,
     latest: {
       snapshot: latestSnapshot[0] ?? null,
@@ -271,6 +286,60 @@ export const getDeviceBootstrap = async (deviceId: string): Promise<JsonObject> 
     },
     limits: { maxChunkItems: MAX_CHUNK_ITEMS }
   };
+};
+
+export const getDeviceRuntimePolicy = async (deviceId: string): Promise<MobileRuntimePolicy> => {
+  const rows = await db.query<JsonObject>(
+    `SELECT * FROM devices WHERE id = $1 OR stable_device_key = $1 LIMIT 1`,
+    [deviceId]
+  );
+  const device = rows[0];
+  if (!device) {
+    throw new ApiError("Device not found", 404);
+  }
+  return devicePolicyFromMeta(device);
+};
+
+export const updateDeviceRuntimePolicy = async (
+  deviceId: string,
+  payload: JsonObject
+): Promise<MobileRuntimePolicy> => {
+  const policyPayload = asObject(payload.policy ?? payload);
+  const currentRows = await db.query<JsonObject>(
+    `SELECT * FROM devices WHERE id = $1 OR stable_device_key = $1 LIMIT 1`,
+    [deviceId]
+  );
+  const device = currentRows[0];
+  if (!device) {
+    throw new ApiError("Device not found", 404);
+  }
+
+  const currentPolicy = devicePolicyFromMeta(device);
+  const requestedPolicy = normalizeMobileRuntimePolicy(
+    {
+      ...policyPayload,
+      revision:
+        cleanText(policyPayload.revision) ??
+        `device-policy-${new Date().toISOString()}`
+    },
+    currentPolicy
+  );
+
+  const rows = await db.query<JsonObject>(
+    `UPDATE devices
+     SET meta = COALESCE(meta, '{}'::jsonb) || $2::jsonb,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = $1 OR stable_device_key = $1
+     RETURNING *`,
+    [
+      deviceId,
+      jsonbParam({
+        runtimePolicy: requestedPolicy
+      })
+    ]
+  );
+
+  return devicePolicyFromMeta(rows[0]);
 };
 
 export const updateDeviceState = async (deviceId: string, payload: JsonObject): Promise<JsonObject> => {

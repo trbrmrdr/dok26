@@ -31,6 +31,9 @@ const normalizeLocationPoint = (item: unknown): JsonObject | null => {
   if (lat == null || lon == null) {
     return null;
   }
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    return null;
+  }
   return {
     t: toIso(raw.t ?? raw.time ?? raw.measuredAtIso ?? raw.measured_at_iso ?? raw.measuredAt),
     lat,

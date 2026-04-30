@@ -90,6 +90,9 @@ class _GpsLayerRuntime {
       kIsWeb ? 'web.location' : 'android.location';
 
   Future<LocationCaptureResult> captureCurrentLocation() async {
+    if (!_prefsState.settings.gpsEnabled) {
+      return _gpsDisabledResult();
+    }
     final access = await context.locationCaptureService.inspectAccess();
     final permissionRequestedBefore =
         await AppPrefsStore.hasRequestedPermission(_locationPermissionKey);
@@ -105,6 +108,11 @@ class _GpsLayerRuntime {
   }
 
   void restartPolicyLoop() {
+    if (!_prefsState.settings.gpsEnabled) {
+      context.gpsPolicyService.stop();
+      runtimeLog('gps', 'GPS policy stopped by server/local settings.');
+      return;
+    }
     runtimeLog(
       'gps',
       kIsWeb
@@ -120,6 +128,10 @@ class _GpsLayerRuntime {
   }
 
   Future<GpsPolicyOutcome> runPolicyTick() async {
+    if (!_prefsState.settings.gpsEnabled) {
+      runtimeLog('gps', 'Policy tick skipped: GPS module disabled.');
+      return GpsPolicyOutcome(nextDelay: _standardDelay());
+    }
     final access = await context.locationCaptureService.inspectAccess();
     await context.refreshSystemPermissionState(notify: false);
 
@@ -312,5 +324,17 @@ class _GpsLayerRuntime {
     context.notify();
     await context.persistState();
     return result;
+  }
+
+  LocationCaptureResult _gpsDisabledResult() {
+    return const LocationCaptureResult(
+      status: LocationCaptureStatus.unsupported,
+      message: 'GPS module disabled by server/local settings.',
+      point: null,
+      permissionGranted: false,
+      backgroundGranted: false,
+      serviceEnabled: false,
+      meetsAccuracyTarget: false,
+    );
   }
 }

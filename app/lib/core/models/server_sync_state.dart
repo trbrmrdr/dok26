@@ -16,6 +16,11 @@ class ServerSyncState {
     required this.lastAcceptedHealthChunkKey,
     required this.lastAcceptedDeviceStateKey,
     required this.lastAcceptedRuntimeLogChunkKey,
+    required this.lastPolicyRevision,
+    required this.lastPolicyStatus,
+    required this.lastPolicyFetchAtIso,
+    required this.lastPolicyAppliedAtIso,
+    required this.lastServerNoticeId,
   });
 
   final String serverDeviceId;
@@ -34,6 +39,11 @@ class ServerSyncState {
   final String lastAcceptedHealthChunkKey;
   final String lastAcceptedDeviceStateKey;
   final String lastAcceptedRuntimeLogChunkKey;
+  final String lastPolicyRevision;
+  final String lastPolicyStatus;
+  final String lastPolicyFetchAtIso;
+  final String lastPolicyAppliedAtIso;
+  final String lastServerNoticeId;
 
   bool get isRegistered => serverDeviceId.isNotEmpty;
 
@@ -54,6 +64,11 @@ class ServerSyncState {
     String? lastAcceptedHealthChunkKey,
     String? lastAcceptedDeviceStateKey,
     String? lastAcceptedRuntimeLogChunkKey,
+    String? lastPolicyRevision,
+    String? lastPolicyStatus,
+    String? lastPolicyFetchAtIso,
+    String? lastPolicyAppliedAtIso,
+    String? lastServerNoticeId,
   }) {
     return ServerSyncState(
       serverDeviceId: serverDeviceId ?? this.serverDeviceId,
@@ -80,6 +95,12 @@ class ServerSyncState {
           lastAcceptedDeviceStateKey ?? this.lastAcceptedDeviceStateKey,
       lastAcceptedRuntimeLogChunkKey:
           lastAcceptedRuntimeLogChunkKey ?? this.lastAcceptedRuntimeLogChunkKey,
+      lastPolicyRevision: lastPolicyRevision ?? this.lastPolicyRevision,
+      lastPolicyStatus: lastPolicyStatus ?? this.lastPolicyStatus,
+      lastPolicyFetchAtIso: lastPolicyFetchAtIso ?? this.lastPolicyFetchAtIso,
+      lastPolicyAppliedAtIso:
+          lastPolicyAppliedAtIso ?? this.lastPolicyAppliedAtIso,
+      lastServerNoticeId: lastServerNoticeId ?? this.lastServerNoticeId,
     );
   }
 
@@ -100,6 +121,11 @@ class ServerSyncState {
         'lastAcceptedHealthChunkKey': lastAcceptedHealthChunkKey,
         'lastAcceptedDeviceStateKey': lastAcceptedDeviceStateKey,
         'lastAcceptedRuntimeLogChunkKey': lastAcceptedRuntimeLogChunkKey,
+        'lastPolicyRevision': lastPolicyRevision,
+        'lastPolicyStatus': lastPolicyStatus,
+        'lastPolicyFetchAtIso': lastPolicyFetchAtIso,
+        'lastPolicyAppliedAtIso': lastPolicyAppliedAtIso,
+        'lastServerNoticeId': lastServerNoticeId,
       };
 
   factory ServerSyncState.fromJson(Map<String, dynamic> json) {
@@ -132,6 +158,11 @@ class ServerSyncState {
           json['lastAcceptedDeviceStateKey'] as String? ?? '',
       lastAcceptedRuntimeLogChunkKey:
           json['lastAcceptedRuntimeLogChunkKey'] as String? ?? '',
+      lastPolicyRevision: json['lastPolicyRevision'] as String? ?? '',
+      lastPolicyStatus: json['lastPolicyStatus'] as String? ?? '',
+      lastPolicyFetchAtIso: json['lastPolicyFetchAtIso'] as String? ?? '',
+      lastPolicyAppliedAtIso: json['lastPolicyAppliedAtIso'] as String? ?? '',
+      lastServerNoticeId: json['lastServerNoticeId'] as String? ?? '',
     );
   }
 
@@ -152,5 +183,10 @@ class ServerSyncState {
         lastAcceptedHealthChunkKey: '',
         lastAcceptedDeviceStateKey: '',
         lastAcceptedRuntimeLogChunkKey: '',
+        lastPolicyRevision: '',
+        lastPolicyStatus: '',
+        lastPolicyFetchAtIso: '',
+        lastPolicyAppliedAtIso: '',
+        lastServerNoticeId: '',
       );
 }

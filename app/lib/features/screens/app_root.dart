@@ -91,9 +91,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       return;
     }
 
-    if (controller.hasPermissionAttentionItems) {
-      await _openPermissionCenter(firstRun: false, autoRequest: true);
-    }
+    _permissionReminderDismissedForSession = false;
   }
 
   Future<void> _refreshPermissionCenterAfterResume() async {
@@ -115,7 +113,9 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       }
 
       if (controller.hasPermissionAttentionItems) {
-        await _openPermissionCenter(firstRun: false, autoRequest: true);
+        setState(() {
+          _permissionReminderDismissedForSession = false;
+        });
       }
     } finally {
       _permissionResumeCheckRunning = false;

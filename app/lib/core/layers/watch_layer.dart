@@ -396,6 +396,7 @@ class _WatchLayerRuntime {
     final currentBinding = _activeDevice;
     if (currentBinding == null) {
       if (_currentPlatform == DebugPlatform.android &&
+          _prefsState.settings.healthConnectEnabled &&
           context.readHealthConnectAvailable()) {
         runtimeLog(
           'watch',
@@ -417,6 +418,14 @@ class _WatchLayerRuntime {
         _currentPlatform == DebugPlatform.android &&
         (currentBinding.adapterId == 'vendor_sdk' ||
             currentBinding.adapterId == 'health_layer')) {
+      if (!_prefsState.settings.healthConnectEnabled &&
+          !_prefsState.settings.bleEnabled) {
+        context.commit(
+          'Watch collectors disabled by server/local settings.',
+          tone: FlashTone.info,
+        );
+        return;
+      }
       await _refreshSelectedWardFromAndroidCollectors(currentBinding);
       return;
     }
@@ -540,14 +549,19 @@ class _WatchLayerRuntime {
       progress: 0.12,
       status: 'Запускаем Android watch collectors...',
     );
-    final l1Result =
-        await context.deviceScanService.collectSystemHealthMetrics(
-          maxLookbackHours: 24,
-          expandLookback: true,
-        );
-    final l2Result = await context.deviceScanService.collectBleMetrics(
-      currentBinding.deviceId,
-    );
+    final l1Result = _prefsState.settings.healthConnectEnabled
+        ? await context.deviceScanService.collectSystemHealthMetrics(
+            maxLookbackHours: 24,
+            expandLookback: true,
+          )
+        : DeviceMetricsResult.error(
+            'Health Connect module disabled by policy.',
+          );
+    final l2Result = _prefsState.settings.bleEnabled
+        ? await context.deviceScanService.collectBleMetrics(
+            currentBinding.deviceId,
+          )
+        : DeviceMetricsResult.error('BLE module disabled by policy.');
     final collectorMessage = _collectorSyncMessage(
       currentBinding,
       l1Result,
@@ -646,6 +660,13 @@ class _WatchLayerRuntime {
   }
 
   Future<void> _refreshSelectedWardFromAndroidHealthOnly() async {
+    if (!_prefsState.settings.healthConnectEnabled) {
+      context.commit(
+        'Health Connect disabled by server/local settings.',
+        tone: FlashTone.info,
+      );
+      return;
+    }
     context.setWardSyncState(
       syncing: true,
       progress: 0.12,

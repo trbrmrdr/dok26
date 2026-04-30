@@ -9,6 +9,23 @@ type GeoJsonGeometry =
   | { type: "LineString"; coordinates: number[][] }
   | { type: "Point"; coordinates: number[] };
 
+interface LocationPoint {
+  t?: string;
+  lat?: number | string;
+  latitude?: number | string;
+  lon?: number | string;
+  longitude?: number | string;
+  acc?: number | string;
+  accuracy?: number | string;
+  p?: string;
+  provider?: string;
+  sp?: number | string;
+  speed?: number | string;
+  alt?: number | string;
+  altitude?: number | string;
+  bearing?: number | string;
+}
+
 interface LocationChunkRow {
   id: string;
   chunk_key: string;
@@ -46,6 +63,11 @@ const parseLimit = (value: unknown): number => {
     return 20;
   }
   return Math.min(parsed, 100);
+};
+
+const parseBoolean = (value: unknown): boolean => {
+  const normalized = firstValue(value)?.toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes";
 };
 
 const numberOrNull = (value: unknown): number | null => {
@@ -128,6 +150,72 @@ const geometryFromPoints = (row: LocationChunkRow): GeoJsonGeometry | null => {
   return null;
 };
 
+const pointFeatureFromLocationPoint = (
+  row: LocationChunkRow,
+  point: LocationPoint,
+  index: number,
+  previousTimestampMs: number | null
+) => {
+  const lon = numberOrNull(point.lon ?? point.longitude);
+  const lat = numberOrNull(point.lat ?? point.latitude);
+  if (lon == null || lat == null) {
+    return null;
+  }
+
+  const timestamp = point.t || null;
+  const timestampMs = timestamp ? Date.parse(timestamp) : Number.NaN;
+  const gapSec =
+    previousTimestampMs != null && Number.isFinite(timestampMs)
+      ? Math.max(0, Math.round((timestampMs - previousTimestampMs) / 1000))
+      : 0;
+
+  return {
+    type: "Feature" as const,
+    id: `${row.id}:point:${index}`,
+    geometry: {
+      type: "Point" as const,
+      coordinates: [lon, lat]
+    },
+    properties: {
+      kind: "point",
+      chunk_id: row.id,
+      chunk_key: row.chunk_key,
+      point_index: index,
+      timestamp,
+      gap_sec: gapSec,
+      accuracy_m: numberOrNull(point.acc ?? point.accuracy),
+      provider: point.p ?? point.provider ?? null,
+      speed: numberOrNull(point.sp ?? point.speed),
+      altitude: numberOrNull(point.alt ?? point.altitude),
+      bearing: numberOrNull(point.bearing),
+      recorded_start_at: row.recorded_start_at,
+      recorded_end_at: row.recorded_end_at
+    }
+  };
+};
+
+const pointFeaturesFromRow = (row: LocationChunkRow) => {
+  if (!Array.isArray(row.points)) {
+    return [];
+  }
+
+  let previousTimestampMs: number | null = null;
+  return row.points
+    .map((rawPoint, index) => {
+      if (!rawPoint || typeof rawPoint !== "object") {
+        return null;
+      }
+      const point = rawPoint as LocationPoint;
+      const feature = pointFeatureFromLocationPoint(row, point, index, previousTimestampMs);
+      const timestampMs = point.t ? Date.parse(point.t) : Number.NaN;
+      if (Number.isFinite(timestampMs)) {
+        previousTimestampMs = timestampMs;
+      }
+      return feature;
+    })
+    .filter((feature): feature is NonNullable<typeof feature> => feature != null);
+};
+
 const getCoordinates = (geometry: GeoJsonGeometry | null): number[][] => {
   if (!geometry) {
     return [];
@@ -145,6 +233,10 @@ router.get("/devices/:deviceId/location-geojson", async (req, res, next) => {
     const chunkId = firstValue(req.query.chunkId);
     const from = firstValue(req.query.from);
     const to = firstValue(req.query.to);
+    const includePoints =
+      req.query.includePoints == null
+        ? true
+        : parseBoolean(req.query.includePoints);
 
     if (chunkId) {
       values.push(chunkId);
@@ -191,13 +283,14 @@ router.get("/devices/:deviceId/location-geojson", async (req, res, next) => {
       [...values, limit]
     );
 
-    const features = rows.map((row) => {
+    const trackFeatures = rows.map((row) => {
       const geometry = geometryFromPathGeojson(row.path_geojson) || geometryFromPoints(row);
       return {
         type: "Feature" as const,
         id: row.id,
         geometry,
         properties: {
+          kind: "track",
           chunk_id: row.id,
           chunk_key: row.chunk_key,
           recorded_start_at: row.recorded_start_at,
@@ -209,6 +302,8 @@ router.get("/devices/:deviceId/location-geojson", async (req, res, next) => {
         }
       };
     });
+    const pointFeatures = includePoints ? rows.flatMap(pointFeaturesFromRow) : [];
+    const features = [...trackFeatures, ...pointFeatures];
 
     res.json({
       type: "FeatureCollection",

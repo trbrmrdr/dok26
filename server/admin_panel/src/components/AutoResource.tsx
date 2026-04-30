@@ -3,21 +3,27 @@ import {
   BooleanField,
   BooleanInput,
   Create,
-  Datagrid,
+  CreateButton,
+  DatagridConfigurable,
   DateField,
   DateInput,
   DateTimeInput,
   Edit,
+  ExportButton,
+  FilterButton,
   FunctionField,
   List,
   Loading,
   NumberField,
   NumberInput,
   Show,
+  SelectColumnsButton,
   SimpleForm,
   SimpleShowLayout,
   TextField,
   TextInput,
+  TopToolbar,
+  useResourceDefinition,
   useResourceContext
 } from "react-admin";
 import { Box } from "@mui/material";
@@ -43,6 +49,20 @@ const NUMBER_TYPES = new Set([
 ]);
 const DATE_TYPES = new Set(["date"]);
 const TIMESTAMP_TYPES = new Set(["timestamp without time zone", "timestamp with time zone"]);
+const COMMON_ALWAYS_ON_FILTERS = new Set([
+  "device_id",
+  "owner_user_id",
+  "stable_device_key",
+  "status",
+  "created_at_from",
+  "created_at_to",
+  "updated_at_from",
+  "updated_at_to",
+  "recorded_start_at_from",
+  "recorded_end_at_to",
+  "last_seen_at_from",
+  "last_seen_at_to"
+]);
 
 const previewValue = (value: unknown): string => {
   const text = formatJsonText(value);
@@ -167,63 +187,66 @@ const renderShowField = (column: ColumnMetadata): ReactElement => {
   return <TextField key={column.name} source={column.name} />;
 };
 
-const makeFilter = (columns: ColumnMetadata[], source: string): ReactElement | null => {
-  const columnNames = new Set(columns.map((column) => column.name));
-  const dateFromMatch = source.match(/^(.+)_from$/);
-  const dateToMatch = source.match(/^(.+)_to$/);
+const isDateOrTimestampColumn = (column: ColumnMetadata): boolean => {
+  return DATE_TYPES.has(column.dataType) || TIMESTAMP_TYPES.has(column.dataType);
+};
 
-  if (dateFromMatch || dateToMatch) {
-    const baseColumn = (dateFromMatch || dateToMatch)![1];
-    if (!columnNames.has(baseColumn)) {
-      return null;
-    }
+const makeDateRangeFilters = (column: ColumnMetadata): ReactElement[] => {
+  const Input = TIMESTAMP_TYPES.has(column.dataType) ? DateTimeInput : DateInput;
+  return ["from", "to"].map((suffix) => {
+    const source = `${column.name}_${suffix}`;
     return (
-      <DateTimeInput
+      <Input
         key={source}
         source={source}
-        label={source}
-        alwaysOn={source === "recorded_start_at_from" || source === "recorded_end_at_to"}
+        label={`${column.name} ${suffix}`}
+        alwaysOn={COMMON_ALWAYS_ON_FILTERS.has(source)}
       />
     );
-  }
-
-  if (!columnNames.has(source)) {
-    return null;
-  }
-
-  return (
-    <TextInput
-      key={source}
-      source={source}
-      label={source}
-      alwaysOn={source === "device_id" || source === "status"}
-    />
-  );
+  });
 };
 
 const buildFilters = (columns: ColumnMetadata[]): ReactElement[] => {
-  return [
-    "device_id",
-    "owner_user_id",
-    "stable_device_key",
-    "device_kind",
-    "platform",
-    "vendor",
-    "model",
-    "status",
-    "recorded_start_at_from",
-    "recorded_end_at_to",
-    "created_at_from",
-    "created_at_to",
-    "updated_at_from",
-    "updated_at_to",
-    "last_seen_at_from",
-    "last_seen_at_to",
-    "max_level",
-    "sync_scope"
-  ]
-    .map((source) => makeFilter(columns, source))
-    .filter((filter): filter is ReactElement => filter != null);
+  return columns.flatMap((column) => {
+    if (column.name === "id") {
+      return [<TextInput key={column.name} source={column.name} label={column.name} />];
+    }
+
+    if (isDateOrTimestampColumn(column)) {
+      return makeDateRangeFilters(column);
+    }
+
+    if (BOOLEAN_TYPES.has(column.dataType)) {
+      return (
+        <BooleanInput
+          key={column.name}
+          source={column.name}
+          label={column.name}
+          alwaysOn={COMMON_ALWAYS_ON_FILTERS.has(column.name)}
+        />
+      );
+    }
+
+    if (NUMBER_TYPES.has(column.dataType)) {
+      return (
+        <NumberInput
+          key={column.name}
+          source={column.name}
+          label={column.name}
+          alwaysOn={COMMON_ALWAYS_ON_FILTERS.has(column.name)}
+        />
+      );
+    }
+
+    return (
+      <TextInput
+        key={column.name}
+        source={column.name}
+        label={column.name}
+        alwaysOn={COMMON_ALWAYS_ON_FILTERS.has(column.name)}
+      />
+    );
+  });
 };
 
 const getDefaultSort = (columns: ColumnMetadata[]): string => {
@@ -237,6 +260,29 @@ const getDefaultSort = (columns: ColumnMetadata[]): string => {
     return "recorded_at";
   }
   return columns[0]?.name || "id";
+};
+
+const getColumnPreferenceKey = (resource?: string): string => {
+  return `admin.${resource || "resource"}.datagrid.v2`;
+};
+
+const getDefaultHiddenColumns = (columns: ColumnMetadata[]): string[] => {
+  return columns
+    .filter((column) => JSON_TYPES.has(column.dataType) || isLongTextColumn(column))
+    .map((column) => column.name);
+};
+
+const ListActions = ({ preferenceKey }: { preferenceKey: string }) => {
+  const { hasCreate } = useResourceDefinition();
+
+  return (
+    <TopToolbar>
+      <SelectColumnsButton preferenceKey={preferenceKey} />
+      <FilterButton />
+      {hasCreate ? <CreateButton /> : null}
+      <ExportButton />
+    </TopToolbar>
+  );
 };
 
 const useResourceColumns = (): {
@@ -309,6 +355,7 @@ export const AutoList = () => {
   const resource = useResourceContext();
   const { columns, isLoading, error } = useResourceColumns();
   const rowClick = resource === "devices" || resource?.endsWith("_latest") ? "show" : "edit";
+  const preferenceKey = getColumnPreferenceKey(resource);
 
   if (isLoading) {
     return <Loading />;
@@ -320,11 +367,19 @@ export const AutoList = () => {
 
   return (
     <List
+      actions={<ListActions preferenceKey={preferenceKey} />}
       filters={buildFilters(columns)}
       perPage={25}
       sort={{ field: getDefaultSort(columns), order: "DESC" }}
     >
-      <Datagrid rowClick={rowClick}>{columns.slice(0, 10).map(renderField)}</Datagrid>
+      <DatagridConfigurable
+        bulkActionButtons={false}
+        omit={getDefaultHiddenColumns(columns)}
+        preferenceKey={preferenceKey}
+        rowClick={rowClick}
+      >
+        {columns.map(renderField)}
+      </DatagridConfigurable>
     </List>
   );
 };

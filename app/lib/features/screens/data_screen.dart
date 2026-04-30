@@ -87,7 +87,7 @@ class DataScreen extends BaseScreen {
             layerTile(
               title: 'Server device',
               subtitle:
-                  '${controller.effectiveServerBaseUrl}\n${valueOrDash(serverSync.serverDeviceId)}',
+                  'Device id: ${valueOrDash(serverSync.serverDeviceId)}\nReachability: ${valueOrDash(serverSync.lastReachabilityStatus)}',
               trailing: serverSync.isRegistered ? 'registered' : 'нет',
             ),
             layerTile(
