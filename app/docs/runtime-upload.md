@@ -1,0 +1,130 @@
+# App runtime and upload
+
+Документ фиксирует стабильную модель постоянного сбора данных, локального outbox и отправки на сервер.
+
+## Главная модель
+
+Приложение работает как сервис сбора и отправки данных. UI не владеет сбором, а показывает состояние, настройки и permission-flow.
+
+Модули работают независимо:
+
+- GPS;
+- Health Connect / system health;
+- BLE/watch/vendor SDK;
+- device state;
+- runtime logs;
+- upload.
+
+Если разрешение для модуля появилось, модуль включается без ожидания остальных разрешений.
+
+## Local-first flow
+
+Правила:
+
+- реальные данные сначала пишутся в локальную базу или локальный outbox;
+- серверная отправка читает только pending rows;
+- при отсутствии сети данные остаются pending;
+- строка помечается uploaded только после успешного ответа сервера;
+- разные типы данных отправляются независимо: сбой health не блокирует GPS.
+
+## Upload defaults
+
+Текущие дефолты MVP:
+
+- runtime/watch/health freshness: `60 секунд`;
+- GPS interval: `60 секунд`;
+- GPS target accuracy: `150 метров`;
+- poor accuracy retry: `30 секунд`;
+- GPS min distance: `50 метров`;
+- upload interval: `30 секунд`;
+- upload max chunk size: `30`;
+- upload enabled: `true`.
+
+Удалённые настройки не должны возвращаться в release UI:
+
+- `historySyncMinutes`;
+- `uploadMaxBatchAgeMinutes`;
+- `uploadTargetChunkSize`;
+- `allowDemoData`.
+
+## Identity и registration
+
+Регистрация устройства не выполняется перед каждым upload.
+
+Правила:
+
+- приложение хранит `appInstallId`;
+- сервер создаёт и возвращает `serverDeviceId`;
+- upload использует сохранённый `serverDeviceId`;
+- stale registration может очистить `serverDeviceId`, но не должна терять стабильную локальную identity;
+- `appVersion`, `packageName`, build и permission state являются диагностикой, а не identity.
+
+## Mobile API
+
+Flutter-клиент использует `/api/mobile/*`:
+
+- `POST /api/mobile/devices/register`
+- `GET /api/mobile/devices/:deviceId/bootstrap`
+- `GET /api/mobile/devices/:deviceId/policy`
+- `PATCH /api/mobile/devices/:deviceId/state`
+- `POST /api/mobile/location/chunks`
+- `POST /api/mobile/health/chunks`
+- `POST /api/mobile/runtime/log-chunks`
+- `POST /api/mobile/snapshots`
+- `GET /api/mobile/sync/cursors/:deviceId`
+- `POST /api/mobile/sync/ack`
+
+Production URL берётся из `AppEnvironment.productionServerBaseUrl`, либо из build-time `WATCH_GUARD_SERVER_URL`. Старые persisted profile overrides не управляют каналом отправки.
+
+## Chunk keys
+
+`chunkKey` должен быть стабильным для retry одной и той же пачки:
+
+- location: `loc:<firstLocalId>:<lastLocalId>:<count>`;
+- health: `health:<firstLocalId>:<lastLocalId>:<count>`;
+- runtime logs: `runtime:<firstEventId>:<lastEventId>:<count>`.
+
+Нельзя использовать `now` в `chunkKey`, иначе retry создаст новый серверный chunk.
+
+## GPS
+
+GPS работает по локальной policy или server policy fallback:
+
+- обычный запрос идёт по `gpsIntervalSeconds`;
+- плохая точность повторяется по `gpsRetryPoorAccuracySeconds`;
+- `gpsMinDistanceM` ограничивает почти одинаковые точки;
+- GPS не ждёт health/watch данных;
+- старые или повторные точки не должны создавать новые pending rows.
+
+## Health, BLE и SDK
+
+Health Connect, BLE и SDK-слои пишут partial samples:
+
+- `hr`;
+- `spo2`;
+- `steps`;
+- `battery`;
+- комбинации этих полей.
+
+Пустые health rows не отправляются на сервер и не должны блокировать pending-очередь.
+
+Для freshness/dedupe важен исходный `measuredAtIso`, а не момент чтения. Если источник возвращает старое измерение, новая pending row не создаётся.
+
+## Server policy
+
+Серверный runtime policy переопределяет локальные дефолты, но локальные настройки остаются fallback.
+
+Policy может управлять:
+
+- GPS;
+- Health Connect/system health;
+- BLE/watch/vendor SDK;
+- upload;
+- app update;
+- notice/local notification.
+
+Unsupported modules на web или другой платформе пропускаются без ошибки.
+
+## Demo/sample path
+
+Release path не должен генерировать фейковые pulse/SpO2/battery. Если реального collector нет, sync завершается без записи vitals/metrics. Видимые demo/sample подписи не должны оставаться в пользовательском runtime UI.
