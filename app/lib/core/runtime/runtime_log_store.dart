@@ -294,6 +294,13 @@ class RuntimeLogStore {
     return database.loadRecentRuntimeLogs(limit: limit);
   }
 
+  static Future<RuntimeLogUploadStats> loadUploadStats() async {
+    final database = await _database();
+    return RuntimeLogUploadStats.fromUploadStates(
+      await database.countRuntimeLogsByUploadState(),
+    );
+  }
+
   static Future<void> markUploaded(
     List<String> ids, {
     String? uploadedAtIso,
@@ -431,6 +438,7 @@ class RuntimeLogStore {
   }) {
     final lower = message.toLowerCase();
     final isNoisy = lower.contains('tick') ||
+        lower.startsWith('module=') ||
         lower.contains('skipped') ||
         lower.contains('no pending rows') ||
         lower.contains('still fresh enough');
@@ -450,5 +458,53 @@ class RuntimeLogStore {
   static String _nextRuntimeLogId(DateTime now) {
     _runtimeLogSequence += 1;
     return 'rt-${now.microsecondsSinceEpoch}-$_runtimeLogSequence';
+  }
+}
+
+class RuntimeLogUploadStats {
+  const RuntimeLogUploadStats({
+    required this.sentCount,
+    required this.pendingCount,
+    required this.failedCount,
+    required this.totalCount,
+  });
+
+  final int sentCount;
+  final int pendingCount;
+  final int failedCount;
+  final int totalCount;
+
+  factory RuntimeLogUploadStats.empty() {
+    return const RuntimeLogUploadStats(
+      sentCount: 0,
+      pendingCount: 0,
+      failedCount: 0,
+      totalCount: 0,
+    );
+  }
+
+  factory RuntimeLogUploadStats.fromUploadStates(Map<String, int> states) {
+    var sent = 0;
+    var pending = 0;
+    var failed = 0;
+    var total = 0;
+    for (final entry in states.entries) {
+      final state = entry.key.trim();
+      final count = entry.value < 0 ? 0 : entry.value;
+      total += count;
+      if (state == 'uploaded') {
+        sent += count;
+      } else if (state.contains('failed') || state == 'error') {
+        failed += count;
+      } else {
+        pending += count;
+      }
+    }
+    return RuntimeLogUploadStats(
+      sentCount: sent,
+      pendingCount: pending,
+      failedCount: failed,
+      totalCount: total,
+    );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/runtime/app_debug_console.dart';
+import '../../core/services/app_update_service.dart';
 import '../../core/state/app_controller.dart';
 import '../../core/state/app_scope.dart';
 import '../widgets/permission_center_sheet.dart';
@@ -218,9 +219,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       return;
     }
 
-    final fingerprint =
-        '${update.status}:${update.latestVersionCode}:${update.downloadFingerprint}';
-    if (fingerprint == _lastAppUpdatePromptFingerprint) {
+    final promptKey = _appUpdatePromptKey(update);
+    if (promptKey.isEmpty || promptKey == _lastAppUpdatePromptFingerprint) {
       return;
     }
 
@@ -234,14 +234,34 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       if (!stillRelevant) {
         return;
       }
-      _openAppUpdatePrompt(fingerprint);
+      final currentPromptKey = _appUpdatePromptKey(currentUpdate);
+      if (currentPromptKey.isEmpty ||
+          currentPromptKey == _lastAppUpdatePromptFingerprint) {
+        return;
+      }
+      _openAppUpdatePrompt(currentPromptKey);
     });
   }
 
-  Future<void> _openAppUpdatePrompt(String fingerprint) async {
+  String _appUpdatePromptKey(AppUpdateState update) {
+    if (update.latestVersionCode <= 0) {
+      return '';
+    }
+    final fingerprint = update.downloadFingerprint.trim();
+    if (fingerprint.isNotEmpty) {
+      return '${update.latestVersionCode}:$fingerprint';
+    }
+    final fileName = update.latestFileName.trim();
+    if (fileName.isNotEmpty) {
+      return '${update.latestVersionCode}:$fileName';
+    }
+    return update.latestVersionCode.toString();
+  }
+
+  Future<void> _openAppUpdatePrompt(String promptKey) async {
     setState(() {
       _appUpdatePromptOpen = true;
-      _lastAppUpdatePromptFingerprint = fingerprint;
+      _lastAppUpdatePromptFingerprint = promptKey;
     });
     final controller = AppScope.of(context);
     final update = controller.appUpdateState;
@@ -261,7 +281,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Открыть установщик'),
+            child: const Text('Обновить'),
           ),
         ],
       ),

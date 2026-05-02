@@ -136,9 +136,11 @@ class RuntimeDataCore {
   static Future<int> persistMetricSeries(
       MetricPersistenceOptions options) async {
     final result = options.result;
-    final samples = result.samples
-        .where((sample) => sample.hasAnyMetric)
-        .toList(growable: false);
+    final samples = _mergeVitalSamples(
+      result.samples
+          .where((sample) => _sampleHasVitalPayload(sample, options))
+          .toList(growable: false),
+    );
     final canPersistSingleRow = result.heartRate != null ||
         result.spo2 != null ||
         (options.allowBatteryOnlySingleRow && result.batteryPct != null);
@@ -148,16 +150,13 @@ class RuntimeDataCore {
 
     var insertedRows = 0;
     if (samples.isNotEmpty) {
-      var rollingPulse = options.initialPulse;
-      var rollingSpo2 = options.initialSpo2;
-      var rollingBattery = result.batteryPct ?? options.initialBattery;
       for (var index = 0; index < samples.length; index += 1) {
         final sample = samples[index];
-        rollingPulse = sample.heartRate ?? rollingPulse;
-        rollingSpo2 = sample.spo2 ?? rollingSpo2;
-        rollingBattery = sample.batteryPct ?? rollingBattery;
-        final hasVitals = rollingPulse > 0 || rollingSpo2 > 0;
-        final hasBattery = rollingBattery > 0;
+        final pulse = sample.heartRate ?? 0;
+        final spo2 = sample.spo2 ?? 0;
+        final battery = sample.batteryPct ?? 0;
+        final hasVitals = pulse > 0 || spo2 > 0;
+        final hasBattery = battery > 0;
         final hasPayload =
             hasVitals || (options.allowBatteryOnlySampleRows && hasBattery);
         if (options.skipRowsWithoutData && !hasPayload) {
@@ -175,9 +174,9 @@ class RuntimeDataCore {
                 ? options.nowIso
                 : sample.sampledAtIso,
             receivedAtIso: options.nowIso,
-            pulse: rollingPulse,
-            spo2: rollingSpo2,
-            batteryPct: rollingBattery,
+            pulse: pulse,
+            spo2: spo2,
+            batteryPct: battery,
             sourcePackageName: sample.sourcePackageName ?? '',
             sourceLabel: sample.sourceLabel ?? '',
             uploadState: 'queued',
@@ -190,9 +189,9 @@ class RuntimeDataCore {
       return insertedRows;
     }
 
-    final pulse = result.heartRate ?? options.initialPulse;
-    final spo2 = result.spo2 ?? options.initialSpo2;
-    final battery = result.batteryPct ?? options.initialBattery;
+    final pulse = result.heartRate ?? 0;
+    final spo2 = result.spo2 ?? 0;
+    final battery = result.batteryPct ?? 0;
     final hasVitals = pulse > 0 || spo2 > 0;
     final hasPayload =
         hasVitals || (options.allowBatteryOnlySingleRow && battery > 0);
@@ -221,6 +220,56 @@ class RuntimeDataCore {
     return inserted ? 1 : 0;
   }
 
+  static bool _sampleHasVitalPayload(
+    BleMetricSample sample,
+    MetricPersistenceOptions options,
+  ) {
+    return sample.heartRate != null ||
+        sample.spo2 != null ||
+        (options.allowBatteryOnlySampleRows && sample.batteryPct != null);
+  }
+
+  static List<BleMetricSample> _mergeVitalSamples(
+    List<BleMetricSample> samples,
+  ) {
+    final merged = <String, BleMetricSample>{};
+    final keys = <String>[];
+    for (final sample in samples) {
+      final key = _sampleMergeKey(sample);
+      final previous = merged[key];
+      if (previous == null) {
+        keys.add(key);
+        merged[key] = sample;
+        continue;
+      }
+      merged[key] = BleMetricSample(
+        sampledAtIso: previous.sampledAtIso,
+        source: previous.source.isNotEmpty ? previous.source : sample.source,
+        heartRate: sample.heartRate ?? previous.heartRate,
+        spo2: sample.spo2 ?? previous.spo2,
+        batteryPct: sample.batteryPct ?? previous.batteryPct,
+        steps: previous.steps ?? sample.steps,
+        activeCaloriesKcal:
+            previous.activeCaloriesKcal ?? sample.activeCaloriesKcal,
+        totalCaloriesKcal:
+            previous.totalCaloriesKcal ?? sample.totalCaloriesKcal,
+        sourcePackageName:
+            previous.sourcePackageName ?? sample.sourcePackageName,
+        sourceLabel: previous.sourceLabel ?? sample.sourceLabel,
+      );
+    }
+    return keys.map((key) => merged[key]!).toList(growable: false);
+  }
+
+  static String _sampleMergeKey(BleMetricSample sample) {
+    return <String>[
+      sample.sampledAtIso,
+      sample.source,
+      sample.sourcePackageName ?? '',
+      sample.sourceLabel ?? '',
+    ].join('\u{1f}');
+  }
+
   static Future<int> persistSupplementalMetrics({
     required StorageLayerContext storageContext,
     required String wardId,
@@ -231,6 +280,40 @@ class RuntimeDataCore {
     required String nowIso,
   }) async {
     var insertedRows = 0;
+    final stepSamples = result.samples
+        .where((sample) => sample.steps != null && sample.steps! > 0)
+        .toList(growable: false);
+    if (stepSamples.isNotEmpty) {
+      for (var index = 0; index < stepSamples.length; index += 1) {
+        final sample = stepSamples[index];
+        final inserted = await StorageLayer.insertMetric(
+          storageContext,
+          DeviceMetricRecord(
+            id: '$idPrefix-steps-$index-${TimeHelper.utcNow().microsecondsSinceEpoch}',
+            wardId: wardId,
+            deviceId: deviceId,
+            sourceAdapterId: sourceAdapterId,
+            metricKey: 'steps',
+            unit: 'steps',
+            measuredAtIso:
+                sample.sampledAtIso.isEmpty ? nowIso : sample.sampledAtIso,
+            receivedAtIso: nowIso,
+            valueInt: sample.steps,
+            valueDouble: null,
+            windowStartIso: null,
+            windowEndIso: null,
+            sourcePackageName: sample.sourcePackageName ?? '',
+            sourceLabel: sample.sourceLabel ?? '',
+            uploadState: 'queued',
+          ),
+        );
+        if (inserted) {
+          insertedRows += 1;
+        }
+      }
+      return insertedRows;
+    }
+
     if (result.steps != null && result.steps! > 0) {
       final inserted = await StorageLayer.insertMetric(
         storageContext,

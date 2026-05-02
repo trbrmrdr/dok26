@@ -134,6 +134,15 @@ class WatchScreen extends BaseScreen {
                       subtitle: <String>[
                         if (controller.latestHealthSourceLabel != null)
                           'Источник: ${controller.latestHealthSourceLabel}',
+                        if (controller.latestVitalRecord != null &&
+                            controller.latestVitalRecord!.pulse > 0)
+                          'Pulse: ${controller.latestVitalRecord!.pulse} bpm',
+                        if (controller.latestVitalRecord != null &&
+                            controller.latestVitalRecord!.spo2 > 0)
+                          'SpO2: ${controller.latestVitalRecord!.spo2}%',
+                        if (controller.latestVitalRecord != null &&
+                            controller.latestVitalRecord!.batteryPct > 0)
+                          'Battery: ${controller.latestVitalRecord!.batteryPct}%',
                         if (controller.latestStepsValue != null)
                           'Steps: ${controller.latestStepsValue}',
                       ].join('\n'),
@@ -246,6 +255,9 @@ class WatchScreen extends BaseScreen {
                   ? 'BLE-часы не выбраны. Можно работать через системный Health Connect path.'
                   : 'Пока ни одни часы не выбраны.'
               : '${active.watchModel} · ${active.adapterLabel} · ${active.layerLabel}',
+          isEmpty: active == null && !controller.hasHealthConnectAvailable,
+          emptySubtitle:
+              'Активных часов пока нет. Добавьте устройство в списке ниже.',
           child: active == null
               ? Text(
                   controller.hasHealthConnectAvailable
@@ -353,6 +365,8 @@ class WatchScreen extends BaseScreen {
           title: 'Список часов',
           subtitle:
               'Компактный список устройств. При раскрытии карточки устройство становится активным.',
+          isEmpty: devices.isEmpty,
+          emptySubtitle: 'Реальные устройства пока не добавлены.',
           child: devices.isEmpty
               ? const Text(
                   'Реальные устройства пока не добавлены.',

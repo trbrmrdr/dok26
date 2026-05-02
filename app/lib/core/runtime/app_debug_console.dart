@@ -366,8 +366,10 @@ class _PersistedDiagnosticsTabState extends State<_PersistedDiagnosticsTab>
 
   Future<_DiagnosticsSnapshot> _loadSnapshot(AppController controller) async {
     final runtimeLogs = await RuntimeLogStore.loadRecent(limit: 500);
+    final runtimeLogUploadStats = await RuntimeLogStore.loadUploadStats();
     return _DiagnosticsSnapshot.fromRecords(
       runtimeLogs: runtimeLogs,
+      runtimeLogUploadStats: runtimeLogUploadStats,
       deviceStates: controller.recentDeviceStateRecords,
       locations: controller.recentLocationRecords,
       vitals: controller.recentVitalRecords,
@@ -628,7 +630,7 @@ class _DiagnosticsHeader extends StatelessWidget {
               _InfoPill(
                 label: 'Логи',
                 value:
-                    '${data.sentCount} отправлено · ${data.pendingCount} ждёт · ${data.failedCount} ошибка',
+                    '${data.runtimeLogUploadStats.sentCount} отправлено · ${data.runtimeLogUploadStats.pendingCount} ждёт · ${data.runtimeLogUploadStats.failedCount} ошибка · ${data.runtimeLogUploadStats.totalCount} всего',
               ),
             ],
           ),
@@ -1082,9 +1084,13 @@ class _InfoPill extends StatelessWidget {
 }
 
 class _DiagnosticsSnapshot {
-  const _DiagnosticsSnapshot({required this.rows});
+  const _DiagnosticsSnapshot({
+    required this.rows,
+    required this.runtimeLogUploadStats,
+  });
 
   final List<_DiagnosticsRow> rows;
+  final RuntimeLogUploadStats runtimeLogUploadStats;
 
   int get sentCount =>
       rows.where((row) => row.uploadState == 'uploaded').length;
@@ -1094,11 +1100,15 @@ class _DiagnosticsSnapshot {
   int get failedCount => rows.where((row) => row.isFailed).length;
 
   factory _DiagnosticsSnapshot.empty() {
-    return const _DiagnosticsSnapshot(rows: <_DiagnosticsRow>[]);
+    return _DiagnosticsSnapshot(
+      rows: const <_DiagnosticsRow>[],
+      runtimeLogUploadStats: RuntimeLogUploadStats.empty(),
+    );
   }
 
   factory _DiagnosticsSnapshot.fromRecords({
     required List<RuntimeLogRecord> runtimeLogs,
+    required RuntimeLogUploadStats runtimeLogUploadStats,
     required List<DeviceStateRecord> deviceStates,
     required List<DeviceLocationRecord> locations,
     required List<DeviceVitalRecord> vitals,
@@ -1113,7 +1123,10 @@ class _DiagnosticsSnapshot {
     ];
     rows.sort(
         (left, right) => right.recordedAtIso.compareTo(left.recordedAtIso));
-    return _DiagnosticsSnapshot(rows: rows);
+    return _DiagnosticsSnapshot(
+      rows: rows,
+      runtimeLogUploadStats: runtimeLogUploadStats,
+    );
   }
 }
 

@@ -38,7 +38,6 @@ import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
-import java.io.File
 import java.util.LinkedHashMap
 import java.util.Locale
 import java.text.SimpleDateFormat
@@ -355,6 +354,11 @@ class MainActivity : FlutterActivity() {
             "openDownloadedApkInstaller" -> {
                 val fileName = call.argument<String>("fileName")?.trim().orEmpty()
                 result.success(openDownloadedApkInstaller(fileName))
+            }
+
+            "hasDownloadedApk" -> {
+                val fileName = call.argument<String>("fileName")?.trim().orEmpty()
+                result.success(AppUpdateApkFiles.hasDownloadedApk(this, fileName))
             }
 
             "openLocationSettings" -> {
@@ -2290,18 +2294,12 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun openDownloadedApkInstaller(fileName: String): Boolean {
-        val safeFileName = fileName.trim()
-        if (safeFileName.isEmpty() ||
-            safeFileName.contains("/") ||
-            safeFileName.contains("\\") ||
-            safeFileName == "." ||
-            safeFileName == ".."
-        ) {
+        val downloadedFile = AppUpdateApkFiles.downloadedFileOrNull(this, fileName)
+        if (downloadedFile == null) {
             Log.w(PERMISSION_LOG_TAG, "APK installer reopen rejected invalid file name: $fileName")
             return false
         }
 
-        val downloadedFile = File(filesDir, "ota_update/$safeFileName")
         if (!downloadedFile.exists() || !downloadedFile.isFile) {
             Log.w(PERMISSION_LOG_TAG, "APK installer reopen file missing: ${downloadedFile.absolutePath}")
             return false

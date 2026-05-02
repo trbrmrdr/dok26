@@ -10,59 +10,84 @@ Widget layerSection({
   String? subtitle,
   required Widget child,
   bool initiallyExpanded = false,
+  bool isEmpty = false,
+  String? emptySubtitle,
 }) {
+  final effectiveSubtitle =
+      isEmpty ? (emptySubtitle ?? subtitle ?? 'Данных пока нет.') : subtitle;
+  final contentOpacity = isEmpty ? 0.48 : 1.0;
+  final titleColor = isEmpty ? AppTokens.textSoft : AppTokens.text;
+  final subtitleColor =
+      isEmpty ? AppTokens.textSoft.withOpacity(0.72) : AppTokens.textSoft;
+
   return Theme(
     data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-    child: Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.56),
-        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        border: Border.all(color: AppTokens.line),
-      ),
-      child: ExpansionTile(
-        initiallyExpanded: initiallyExpanded,
-        maintainState: true,
-        tilePadding: const EdgeInsets.symmetric(
-          horizontal: AppTokens.space16,
-          vertical: AppTokens.space8,
-        ),
-        childrenPadding: const EdgeInsets.fromLTRB(
-          AppTokens.space16,
-          0,
-          AppTokens.space16,
-          AppTokens.space16,
-        ),
-        title: Text(
-          title,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: AppTokens.text,
-                fontWeight: FontWeight.w800,
-              ),
-        ),
-        subtitle: subtitle == null
-            ? null
-            : Text(
-                subtitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppTokens.textSoft,
-                      height: 1.35,
-                    ),
-              ),
-        children: <Widget>[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: child,
+    child: Opacity(
+      opacity: contentOpacity,
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(isEmpty ? 0.34 : 0.56),
+          borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+          border: Border.all(
+            color: isEmpty ? AppTokens.line.withOpacity(0.7) : AppTokens.line,
           ),
-        ],
+        ),
+        child: ExpansionTile(
+          enabled: !isEmpty,
+          initiallyExpanded: !isEmpty && initiallyExpanded,
+          maintainState: true,
+          tilePadding: const EdgeInsets.symmetric(
+            horizontal: AppTokens.space16,
+            vertical: AppTokens.space8,
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(
+            AppTokens.space16,
+            0,
+            AppTokens.space16,
+            AppTokens.space16,
+          ),
+          trailing: isEmpty
+              ? const Icon(
+                  Icons.remove_circle_outline,
+                  color: AppTokens.textSoft,
+                  size: 20,
+                )
+              : null,
+          title: Text(
+            title,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: titleColor,
+                  fontWeight: FontWeight.w800,
+                ),
+          ),
+          subtitle: effectiveSubtitle == null
+              ? null
+              : Text(
+                  effectiveSubtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: subtitleColor,
+                        height: 1.35,
+                      ),
+                ),
+          children: <Widget>[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: child,
+            ),
+          ],
+        ),
       ),
     ),
   );
 }
 
 Widget layerGroup(List<Widget> children) {
+  if (children.isEmpty) {
+    return const SizedBox.shrink();
+  }
   return Column(
     children: List<Widget>.generate(children.length * 2 - 1, (index) {
       if (index.isEven) {
@@ -413,6 +438,7 @@ Widget layerMiniChart({
       context: context,
       title: title,
       subtitle: emptyLabel ?? 'Данных пока нет.',
+      isEmpty: true,
       child: const SizedBox.shrink(),
     );
   }

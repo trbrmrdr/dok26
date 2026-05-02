@@ -62,6 +62,8 @@ abstract class LocalDatabaseBackend {
     int limit = 30,
   });
 
+  Future<Map<String, int>> countRuntimeLogsByUploadState();
+
   Future<void> markVitalsUploaded(List<String> ids);
 
   Future<void> markMetricsUploaded(List<String> ids);

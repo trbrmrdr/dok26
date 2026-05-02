@@ -104,7 +104,7 @@ build_release_apk() {
     "$FLUTTER_BIN" clean
   fi
   "$FLUTTER_BIN" pub get
-  "$FLUTTER_BIN" build apk --release
+  "$FLUTTER_BIN" build apk --release --no-tree-shake-icons
 
   cp "$PROJECT_ROOT/build/app/outputs/flutter-apk/app-release.apk" "$OUTPUT_APK"
   echo "Release APK ready: $OUTPUT_APK"

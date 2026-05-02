@@ -782,20 +782,21 @@ class _ServerStatusSheetState extends State<_ServerStatusSheet> {
     final latestVersion = update.latestVersionLabel.trim().isEmpty
         ? 'нет данных'
         : update.latestVersionLabel;
-    final canInstall = update.updateAvailable ||
-        update.awaitingInstallConfirmation ||
-        update.installNotCompleted ||
-        update.needsInstallPermission ||
-        update.waitingForAutoDownloadRetry;
+    final canOpenInstaller = update.canOpenInstaller;
+    final canDownload = update.canStartDownload ||
+        update.waitingForAutoDownloadRetry ||
+        update.downloadedApkMissing ||
+        update.downloadMissingOnServer ||
+        update.status == 'failed';
+    final canRunUpdateAction =
+        canOpenInstaller || canDownload || update.needsInstallPermission;
     final installLabel = update.isBusy
-        ? 'Идёт загрузка'
-        : update.awaitingInstallConfirmation
-            ? 'Открыть установщик ещё раз'
-            : update.installNotCompleted
-                ? 'Повторить установку'
-                : update.needsInstallPermission
-                    ? 'Проверить разрешение и открыть'
-                    : 'Обновить сейчас';
+        ? 'Скачивается ${update.downloadProgress.clamp(0, 100)}%'
+        : update.needsInstallPermission
+            ? 'Разрешить установку'
+            : canOpenInstaller
+                ? 'Обновить'
+                : 'Скачать';
 
     return Padding(
       padding: EdgeInsets.only(
@@ -893,6 +894,26 @@ class _ServerStatusSheetState extends State<_ServerStatusSheet> {
                     backgroundColor: AppTokens.line,
                   ),
                 if (_refreshing) const SizedBox(height: AppTokens.space12),
+                if (update.status == 'downloading') ...<Widget>[
+                  LinearProgressIndicator(
+                    value: update.downloadProgress <= 0
+                        ? null
+                        : update.downloadProgress.clamp(0, 100) / 100,
+                    minHeight: 7,
+                    color: AppTokens.accent,
+                    backgroundColor: AppTokens.line,
+                  ),
+                  const SizedBox(height: AppTokens.space8),
+                  Text(
+                    'Скачивается APK: ${update.downloadProgress.clamp(0, 100)}%',
+                    style: const TextStyle(
+                      color: AppTokens.textSoft,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.space12),
+                ],
                 Wrap(
                   spacing: AppTokens.space10,
                   runSpacing: AppTokens.space10,
@@ -900,14 +921,14 @@ class _ServerStatusSheetState extends State<_ServerStatusSheet> {
                     FilledButton(
                       onPressed:
                           _refreshing ? null : () => unawaited(_refreshAll()),
-                      child:
-                          Text(_refreshing ? 'Обновляю...' : 'Обновить сейчас'),
+                      child: Text(_refreshing ? 'Проверяю...' : 'Проверить'),
                     ),
                     FilledButton.tonal(
-                      onPressed: !canInstall || _updating || update.isBusy
-                          ? null
-                          : () => unawaited(_installUpdate()),
-                      child: Text(_updating ? 'Открываю...' : installLabel),
+                      onPressed:
+                          !canRunUpdateAction || _updating || update.isBusy
+                              ? null
+                              : () => unawaited(_installUpdate()),
+                      child: Text(_updating ? 'Готовлю...' : installLabel),
                     ),
                     OutlinedButton(
                       onPressed: () => Navigator.of(context).maybePop(),

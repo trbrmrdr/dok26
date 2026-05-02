@@ -85,6 +85,8 @@ class UploadRunResult {
 class UploadService {
   UploadService._();
 
+  static const Duration _uploadDrainYieldDelay = Duration(milliseconds: 50);
+
   static Future<UploadRunResult> checkServerConnection({
     required AppPrefsState prefsState,
     required DeviceRuntimeState deviceRuntime,
@@ -168,6 +170,82 @@ class UploadService {
   }
 
   static Future<UploadRunResult> uploadDueChunks({
+    required StorageLayerContext storageContext,
+    required AppPrefsState prefsState,
+    required DeviceRuntimeState deviceRuntime,
+    bool force = false,
+  }) async {
+    var uploadPasses = 0;
+    var locationRows = 0;
+    var healthRows = 0;
+    var deviceStateRows = 0;
+    var runtimeLogRows = 0;
+    var uploadedChunkKeys = <String>[];
+    String? serverDeviceId;
+    String? bootstrapStatus;
+    var lastResult = UploadRunResult.skipped('No pending rows to upload.');
+
+    while (true) {
+      final result = await _uploadDueChunkPass(
+        storageContext: storageContext,
+        prefsState: prefsState,
+        deviceRuntime: deviceRuntime,
+        force: force,
+      );
+      lastResult = result;
+      serverDeviceId = result.serverDeviceId ?? serverDeviceId;
+      bootstrapStatus = result.bootstrapStatus ?? bootstrapStatus;
+      uploadedChunkKeys = <String>[
+        ...uploadedChunkKeys,
+        ...result.lastUploadedChunkKeys,
+      ];
+      locationRows += result.locationRows;
+      healthRows += result.healthRows;
+      deviceStateRows += result.deviceStateRows;
+      runtimeLogRows += result.runtimeLogRows;
+      if (result.didUpload) {
+        uploadPasses += 1;
+      }
+      if (result.status == 'failed') {
+        return UploadRunResult.failed(
+          'Upload stopped after $uploadPasses successful pass(es): ${result.lastError ?? result.message}',
+          serverDeviceId: serverDeviceId,
+          lastError: result.lastError ?? result.message,
+          locationRows: locationRows,
+          healthRows: healthRows,
+          deviceStateRows: deviceStateRows,
+          runtimeLogRows: runtimeLogRows,
+          lastUploadedChunkKeys: uploadedChunkKeys,
+        );
+      }
+      if (!result.didUpload) {
+        break;
+      }
+      await Future<void>.delayed(_uploadDrainYieldDelay);
+    }
+
+    if (locationRows > 0 ||
+        healthRows > 0 ||
+        deviceStateRows > 0 ||
+        runtimeLogRows > 0) {
+      return UploadRunResult(
+        status: 'ok',
+        message:
+            'Uploaded location=$locationRows health=$healthRows device_state=$deviceStateRows runtime_logs=$runtimeLogRows rows in $uploadPasses pass(es); queue drained.',
+        locationRows: locationRows,
+        healthRows: healthRows,
+        deviceStateRows: deviceStateRows,
+        runtimeLogRows: runtimeLogRows,
+        serverDeviceId: serverDeviceId,
+        bootstrapStatus: bootstrapStatus,
+        lastUploadedChunkKeys: uploadedChunkKeys,
+      );
+    }
+
+    return lastResult;
+  }
+
+  static Future<UploadRunResult> _uploadDueChunkPass({
     required StorageLayerContext storageContext,
     required AppPrefsState prefsState,
     required DeviceRuntimeState deviceRuntime,
@@ -1269,6 +1347,16 @@ class UploadService {
       sourceAppVersion: sourceAppVersion,
       sourceAppPackageName: sourceAppPackageName,
     );
+  }
+
+  static List<Map<String, Object?>> healthSamplesForTesting(
+    List<DeviceVitalRecord> vitals,
+    List<DeviceMetricRecord> metrics,
+    int limit,
+  ) {
+    return _buildHealthItems(vitals, metrics, limit)
+        .map((item) => item.sample)
+        .toList(growable: false);
   }
 
   static _ChunkSourceAppIdentity _sourceAppIdentity(Object item) {

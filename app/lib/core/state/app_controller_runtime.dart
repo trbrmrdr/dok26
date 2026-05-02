@@ -391,6 +391,10 @@ extension AppControllerRuntime on AppController {
         notificationsContext: _notificationsLayerContext,
         force: force,
         allowInstall: true,
+        onStateChanged: (state) {
+          _appUpdateState = state;
+          _notify();
+        },
       );
       runtimeLog('update', _appUpdateState.message);
       if (notify ||
@@ -415,6 +419,10 @@ extension AppControllerRuntime on AppController {
       _appUpdateState = await AppUpdateService.installLatest(
         settings: prefsState.settings,
         notificationsContext: _notificationsLayerContext,
+        onStateChanged: (state) {
+          _appUpdateState = state;
+          _notify();
+        },
       );
       setFlash(
         FlashMessage(

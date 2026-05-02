@@ -17,6 +17,14 @@
 
 Если разрешение для модуля появилось, модуль включается без ожидания остальных разрешений.
 
+Runtime-последовательность задаёт policy dispatcher:
+
+- каждый модуль формирует request: supported/enabled/due/blocked + reason/context;
+- policy сортирует разрешённые steps в одном месте;
+- server policy sync выполняется первым, чтобы остальные steps использовали свежий конфиг;
+- ошибка одного step не останавливает следующие steps;
+- upload остаётся отдельным step и не зависит от успеха GPS, Health Connect, BLE или SDK.
+
 ## Local-first flow
 
 Правила:
@@ -39,6 +47,7 @@ Runtime logs являются длинным локальным потоком �
 - после успешного upload строки не удаляются, а помечаются `upload_state=uploaded` и получают `uploaded_at_iso`;
 - retry использует стабильный `chunkKey = runtime:<firstEventId>:<lastEventId>:<count>`;
 - `tags` и `context` отправляются вместе с событием, а чувствительные ключи/headers редактируются до записи и отправки;
+- module events пишутся в едином формате `module`, `step`, `status`, `reason`, `context`;
 - повторяющиеся info-level tick/skipped/no-pending события троттлятся локально, warn/error/fatal не троттлятся;
 - успешный flush, в котором были только runtime logs, не создаёт новые info-level self-logs о загрузке логов.
 
@@ -119,9 +128,10 @@ GPS работает по локальной policy или server policy fallbac
 
 - обычный запрос идёт по `gpsIntervalSeconds`;
 - плохая точность повторяется по `gpsRetryPoorAccuracySeconds`;
-- `gpsMinDistanceM` ограничивает почти одинаковые точки;
+- background runtime сохраняет реальные новые точки телефона по времени измерения, даже если координаты совпали с прошлой точкой;
+- `gpsMinDistanceM` остаётся настройкой для foreground/manual flow и будущей оптимизации, но не должен мешать доставке реальных background-точек;
 - GPS не ждёт health/watch данных;
-- старые или повторные точки не должны создавать новые pending rows.
+- старые точки с тем же или более ранним `measuredAtIso` не должны создавать новые pending rows.
 
 ## Health, BLE и SDK
 

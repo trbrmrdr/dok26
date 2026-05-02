@@ -143,6 +143,15 @@ class AppUpdateState {
   bool get installNotCompleted => status == 'install_not_completed';
   bool get needsInstallPermission => status == 'needs_install_permission';
   bool get waitingForAutoDownloadRetry => status == 'download_retry_waiting';
+  bool get downloadedApkMissing => status == 'downloaded_apk_missing';
+  bool get downloadMissingOnServer => status == 'download_missing_on_server';
+  bool get canOpenInstaller =>
+      awaitingInstallConfirmation || installNotCompleted;
+  bool get canStartDownload =>
+      updateAvailable &&
+      !isBusy &&
+      !canOpenInstaller &&
+      latestDownloadUrl.trim().isNotEmpty;
 
   String get latestVersionLabel {
     if (latestVersionCode <= 0) {
@@ -274,6 +283,8 @@ class AppUpdateState {
       );
 }
 
+typedef AppUpdateStateListener = void Function(AppUpdateState state);
+
 class AppUpdateService {
   AppUpdateService._();
 
@@ -306,10 +317,15 @@ class AppUpdateService {
     required NotificationsLayerContext notificationsContext,
     bool force = false,
     bool allowInstall = false,
+    AppUpdateStateListener? onStateChanged,
   }) async {
+    Future<AppUpdateState> save(AppUpdateState next) {
+      return _save(next, onStateChanged: onStateChanged);
+    }
+
     var state = await loadState();
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return _save(
+      return save(
         state.copyWith(
           status: 'skipped',
           message: 'Android APK updates are skipped on this platform.',
@@ -329,7 +345,7 @@ class AppUpdateService {
     if (!force && _isDownloadStateStale(state)) {
       final nextAttemptCount =
           state.downloadAttemptCount <= 0 ? 1 : state.downloadAttemptCount + 1;
-      state = await _save(
+      state = await save(
         state.copyWith(
           status: 'download_retry_waiting',
           message:
@@ -344,15 +360,19 @@ class AppUpdateService {
 
     final retryDue = state.waitingForAutoDownloadRetry &&
         !_isRetryWaiting(state.nextAutoDownloadAfterIso);
+    final hasActiveUpdateState = state.updateAvailable ||
+        state.awaitingInstallConfirmation ||
+        state.installNotCompleted ||
+        state.needsInstallPermission ||
+        state.downloadedApkMissing ||
+        state.downloadMissingOnServer;
     if (!force &&
         _isCooldownActive(
           state.lastCheckedAtIso,
           settings.appUpdateCheckIntervalSeconds,
         ) &&
-        !retryDue) {
-      if (state.updateAvailable || state.awaitingInstallConfirmation) {
-        return state;
-      }
+        !retryDue &&
+        !hasActiveUpdateState) {
       return state.copyWith(
         status: 'skipped',
         message: 'App update check cooldown is still active.',
@@ -360,7 +380,7 @@ class AppUpdateService {
     }
 
     final nowIso = _nowIso();
-    state = await _save(
+    state = await save(
       state.copyWith(
         status: 'checking',
         message: 'Checking Android APK metadata.',
@@ -379,7 +399,7 @@ class AppUpdateService {
           state.downloadFingerprint != downloadFingerprint;
 
       if (!apk.available) {
-        return _save(
+        return save(
           state.copyWith(
             status: 'up_to_date',
             message: 'Published Android APK is marked unavailable.',
@@ -395,7 +415,7 @@ class AppUpdateService {
       }
 
       if (apk.versionCode <= 0) {
-        return _save(
+        return save(
           state.copyWith(
             status: 'failed',
             message: 'APK metadata does not contain versionCode.',
@@ -408,7 +428,7 @@ class AppUpdateService {
 
       if (apk.applicationId.trim().isNotEmpty &&
           apk.applicationId.trim() != currentPackageName) {
-        return _save(
+        return save(
           state.copyWith(
             status: 'failed',
             message:
@@ -431,7 +451,8 @@ class AppUpdateService {
       );
 
       if (apk.versionCode <= currentVersionCode) {
-        return _save(
+        await _cancelProgressNotification(notificationsContext);
+        return save(
           latestState.copyWith(
             status: 'up_to_date',
             message:
@@ -450,7 +471,12 @@ class AppUpdateService {
 
       final installPromptAlreadyOpened = !fingerprintChanged &&
           _installPromptAlreadyOpenedForBuild(state, apk);
+      final downloadedFileReady = installPromptAlreadyOpened &&
+          await notificationsContext.platformBridgeService.hasDownloadedApk(
+            fileName: _safeApkFileName(apk.fileName, apk.versionCode),
+          );
       final installNotCompleted = installPromptAlreadyOpened &&
+          downloadedFileReady &&
           _installerReturnGraceExpired(state) &&
           currentVersionCode < apk.versionCode;
       var waitingForInstallPermission =
@@ -464,25 +490,29 @@ class AppUpdateService {
           fingerprintChanged ? 0 : state.downloadAttemptCount;
       final nextAutoDownloadAfterIso =
           fingerprintChanged ? '' : state.nextAutoDownloadAfterIso;
-      state = await _save(
+      state = await save(
         latestState.copyWith(
           status: waitingForInstallPermission
               ? 'needs_install_permission'
               : installNotCompleted
                   ? 'install_not_completed'
-                  : installPromptAlreadyOpened
+                  : downloadedFileReady
                       ? 'awaiting_install_confirmation'
-                      : 'available',
+                      : installPromptAlreadyOpened
+                          ? 'downloaded_apk_missing'
+                          : 'available',
           message: waitingForInstallPermission
               ? 'Android still blocks APK installation from Watch Guard. Enable "Allow from this source" and then retry the installer.'
               : installNotCompleted
                   ? 'Android installer returned, but current build is still $currentVersionCode. ${apk.versionLabel} is not installed. Confirm the system installer, allow APK installs from Watch Guard, or reinstall if the current app was signed differently.'
-                  : installPromptAlreadyOpened
+                  : downloadedFileReady
                       ? 'Android installer is open or was already opened for ${apk.versionLabel}. Confirm the install in Android; if you returned here, tap open installer again.'
-                      : 'New Android build available: ${apk.versionLabel} (${apk.fileName}).',
+                      : installPromptAlreadyOpened
+                          ? 'APK file for ${apk.versionLabel} is no longer on this phone. Download it again.'
+                          : 'New Android build available: ${apk.versionLabel} (${apk.fileName}).',
           updateAvailable: true,
-          installTriggered: installPromptAlreadyOpened,
-          downloadProgress: installPromptAlreadyOpened ? 100 : 0,
+          installTriggered: downloadedFileReady,
+          downloadProgress: downloadedFileReady ? 100 : 0,
           downloadFingerprint: downloadFingerprint,
           downloadAttemptCount: downloadAttemptCount,
           nextAutoDownloadAfterIso: nextAutoDownloadAfterIso,
@@ -507,10 +537,10 @@ class AppUpdateService {
       if (allowInstall &&
           settings.appUpdateAutoDownload &&
           settings.appUpdateAutoInstall &&
-          !installPromptAlreadyOpened &&
+          !downloadedFileReady &&
           !waitingForInstallPermission) {
         if (!force && _isRetryWaiting(state.nextAutoDownloadAfterIso)) {
-          return _save(
+          return save(
             state.copyWith(
               status: 'download_retry_waiting',
               message:
@@ -523,6 +553,7 @@ class AppUpdateService {
           settings: settings,
           notificationsContext: notificationsContext,
           manual: force,
+          onStateChanged: onStateChanged,
         );
       }
 
@@ -534,7 +565,7 @@ class AppUpdateService {
         error: error,
         stackTrace: stackTrace,
       );
-      return _save(
+      return save(
         state.copyWith(
           status: 'failed',
           message: 'App update check failed: $error',
@@ -548,14 +579,50 @@ class AppUpdateService {
   static Future<AppUpdateState> installLatest({
     required AppSettings settings,
     required NotificationsLayerContext notificationsContext,
+    AppUpdateStateListener? onStateChanged,
   }) async {
-    final state = await loadState();
+    Future<AppUpdateState> save(AppUpdateState next) {
+      return _save(next, onStateChanged: onStateChanged);
+    }
+
+    var state = await loadState();
+    final currentVersionCode = await _currentInstalledVersionCode();
+    if (state.latestVersionCode > 0 &&
+        currentVersionCode >= state.latestVersionCode) {
+      await _cancelProgressNotification(notificationsContext);
+      return save(
+        state.copyWith(
+          status: 'up_to_date',
+          message:
+              'Current build $currentVersionCode is already installed. No APK update is pending.',
+          updateAvailable: false,
+          installTriggered: false,
+          downloadProgress: 0,
+          downloadFingerprint: '',
+          downloadAttemptCount: 0,
+          nextAutoDownloadAfterIso: '',
+          lastDownloadProgressAtIso: '',
+        ),
+      );
+    }
+
+    if (!state.canOpenInstaller) {
+      state = await checkForUpdate(
+        settings: settings,
+        notificationsContext: notificationsContext,
+        force: true,
+        allowInstall: false,
+        onStateChanged: onStateChanged,
+      );
+    }
+
     if (!state.updateAvailable || state.latestDownloadUrl.trim().isEmpty) {
       return checkForUpdate(
         settings: settings,
         notificationsContext: notificationsContext,
         force: true,
         allowInstall: true,
+        onStateChanged: onStateChanged,
       );
     }
 
@@ -581,6 +648,7 @@ class AppUpdateService {
         state: state,
         apk: apk,
         notificationsContext: notificationsContext,
+        onStateChanged: onStateChanged,
       );
       if (reopenedState != null) {
         return reopenedState;
@@ -592,6 +660,7 @@ class AppUpdateService {
       settings: settings,
       notificationsContext: notificationsContext,
       manual: true,
+      onStateChanged: onStateChanged,
     );
   }
 
@@ -600,7 +669,12 @@ class AppUpdateService {
     required AppSettings settings,
     required NotificationsLayerContext notificationsContext,
     bool manual = false,
+    AppUpdateStateListener? onStateChanged,
   }) async {
+    Future<AppUpdateState> save(AppUpdateState next) {
+      return _save(next, onStateChanged: onStateChanged);
+    }
+
     var state = await loadState();
     final downloadFingerprint = _downloadFingerprint(apk);
     final sameFingerprint = state.downloadFingerprint == downloadFingerprint;
@@ -609,7 +683,7 @@ class AppUpdateService {
     if (!manual &&
         sameFingerprint &&
         _isRetryWaiting(state.nextAutoDownloadAfterIso)) {
-      return _save(
+      return save(
         state.copyWith(
           status: 'download_retry_waiting',
           message:
@@ -622,7 +696,7 @@ class AppUpdateService {
         !state.awaitingInstallConfirmation &&
         !state.installNotCompleted &&
         _isManualRetryTooSoon(state)) {
-      return _save(
+      return save(
         state.copyWith(
           message:
               'Manual update retry was ignored because the same APK was just attempted. Wait a few seconds or publish a newer APK.',
@@ -633,7 +707,7 @@ class AppUpdateService {
     if (!apk.hasDownloadUrl) {
       final nextAttemptCount = previousAttemptCount + 1;
       final retryDelay = _retryDelayForAttempt(nextAttemptCount);
-      return _save(
+      return save(
         state.copyWith(
           status: 'download_retry_waiting',
           message:
@@ -646,11 +720,62 @@ class AppUpdateService {
       );
     }
 
+    final downloadProbeError = await _apkDownloadProbeError(apk);
+    if (downloadProbeError != null) {
+      final latestApk = await _tryLoadPublishedApk(settings);
+      if (latestApk != null &&
+          latestApk.available &&
+          latestApk.hasDownloadUrl &&
+          _downloadFingerprint(latestApk) != downloadFingerprint) {
+        await _showSilentUpdateStatusNotification(
+          notificationsContext: notificationsContext,
+          body: 'Сервер отдал новую сборку. Переключаю загрузку на неё.',
+        );
+        return installApk(
+          apk: latestApk,
+          settings: settings,
+          notificationsContext: notificationsContext,
+          manual: manual,
+          onStateChanged: onStateChanged,
+        );
+      }
+
+      final nextAttemptCount = previousAttemptCount + 1;
+      final retryDelay = _retryDelayForAttempt(nextAttemptCount);
+      await _showSilentUpdateStatusNotification(
+        notificationsContext: notificationsContext,
+        body:
+            'Файл сборки недоступен на сервере. Следующая попытка через ${retryDelay.inMinutes} мин.',
+      );
+      return save(
+        state.copyWith(
+          status: 'download_missing_on_server',
+          message:
+              'APK file is not available on the server: $downloadProbeError',
+          lastError: downloadProbeError,
+          updateAvailable: true,
+          installTriggered: false,
+          latestVersionCode: apk.versionCode,
+          latestVersionName: apk.versionName,
+          latestFileName: apk.fileName,
+          latestDownloadUrl: apk.downloadUrl,
+          latestBuiltAtLabel: apk.builtAtLabel,
+          latestSha256: apk.sha256,
+          downloadProgress: 0,
+          downloadFingerprint: downloadFingerprint,
+          downloadAttemptCount: nextAttemptCount,
+          nextAutoDownloadAfterIso: _nextRetryIso(nextAttemptCount),
+          lastDownloadProgressAtIso: _nowIso(),
+        ),
+      );
+    }
+
     final permissionState = await _requireInstallPermission(
       state: state,
       apk: apk,
       notificationsContext: notificationsContext,
       downloadFingerprint: downloadFingerprint,
+      onStateChanged: onStateChanged,
     );
     if (permissionState != null) {
       return permissionState;
@@ -659,7 +784,7 @@ class AppUpdateService {
     final fileName = _safeApkFileName(apk.fileName, apk.versionCode);
     final nowIso = _nowIso();
     var lastProgressNotification = -1;
-    state = await _save(
+    state = await save(
       state.copyWith(
         status: 'downloading',
         message: 'Downloading ${apk.versionLabel}.',
@@ -721,7 +846,7 @@ class AppUpdateService {
             if (progress <= state.downloadProgress && progress < 100) {
               break;
             }
-            state = await _save(
+            state = await save(
               state.copyWith(
                 status: 'downloading',
                 message: 'Downloading ${apk.versionLabel}: $progress%.',
@@ -739,7 +864,7 @@ class AppUpdateService {
             }
             break;
           case OtaStatus.INSTALLING:
-            state = await _save(
+            state = await save(
               state.copyWith(
                 status: 'awaiting_install_confirmation',
                 message:
@@ -764,8 +889,12 @@ class AppUpdateService {
             return state;
           case OtaStatus.CANCELED:
             final nextAttemptCount = previousAttemptCount + 1;
-            await _cancelProgressNotification(notificationsContext);
-            return _save(
+            await _showSilentUpdateStatusNotification(
+              notificationsContext: notificationsContext,
+              body:
+                  'Загрузка APK отменена. Автоповтор через ${_retryDelayForAttempt(nextAttemptCount).inMinutes} мин.',
+            );
+            return save(
               state.copyWith(
                 status: 'download_retry_waiting',
                 message:
@@ -795,11 +924,27 @@ class AppUpdateService {
       if (error is TimeoutException) {
         await OtaUpdate().cancel();
       }
-      await _cancelProgressNotification(notificationsContext);
+      final latestApk = await _tryLoadPublishedApk(settings);
+      if (latestApk != null &&
+          latestApk.available &&
+          latestApk.hasDownloadUrl &&
+          _downloadFingerprint(latestApk) != downloadFingerprint) {
+        await _showSilentUpdateStatusNotification(
+          notificationsContext: notificationsContext,
+          body: 'Сервер отдал новую сборку. Переключаю загрузку на неё.',
+        );
+        return installApk(
+          apk: latestApk,
+          settings: settings,
+          notificationsContext: notificationsContext,
+          manual: manual,
+          onStateChanged: onStateChanged,
+        );
+      }
       final nextAttemptCount = previousAttemptCount + 1;
       final retryDelay = _retryDelayForAttempt(nextAttemptCount);
       final nextAutoRetryIso = _nextRetryIso(nextAttemptCount);
-      state = await _save(
+      state = await save(
         state.copyWith(
           status: 'download_retry_waiting',
           message:
@@ -810,26 +955,29 @@ class AppUpdateService {
           lastDownloadProgressAtIso: _nowIso(),
         ),
       );
-      if (settings.notifyAppUpdateProgress) {
-        await _showSilentUpdateStatusNotification(
-          notificationsContext: notificationsContext,
-          body:
-              'Загрузка не удалась. Следующая автопопытка через ${retryDelay.inMinutes} мин. Новая сборка пойдёт сразу.',
-        );
-      }
+      await _showSilentUpdateStatusNotification(
+        notificationsContext: notificationsContext,
+        body:
+            'Загрузка не удалась. Следующая автопопытка через ${retryDelay.inMinutes} мин. Новая сборка пойдёт сразу.',
+      );
       return state;
     }
   }
 
   static Future<AppUpdateState> cancelActiveDownload({
     required NotificationsLayerContext notificationsContext,
+    AppUpdateStateListener? onStateChanged,
   }) async {
     await OtaUpdate().cancel();
-    await _cancelProgressNotification(notificationsContext);
     final state = await loadState();
     final nextAttemptCount =
         state.downloadAttemptCount <= 0 ? 1 : state.downloadAttemptCount + 1;
     final retryDelay = _retryDelayForAttempt(nextAttemptCount);
+    await _showSilentUpdateStatusNotification(
+      notificationsContext: notificationsContext,
+      body:
+          'Загрузка APK остановлена. Автоповтор через ${retryDelay.inMinutes} мин или вручную раньше.',
+    );
     return _save(
       state.copyWith(
         status: 'download_retry_waiting',
@@ -840,6 +988,7 @@ class AppUpdateService {
         downloadAttemptCount: nextAttemptCount,
         nextAutoDownloadAfterIso: _nextRetryIso(nextAttemptCount),
       ),
+      onStateChanged: onStateChanged,
     );
   }
 
@@ -847,18 +996,38 @@ class AppUpdateService {
     required AppUpdateState state,
     required PublishedAndroidApk apk,
     required NotificationsLayerContext notificationsContext,
+    AppUpdateStateListener? onStateChanged,
   }) async {
     final permissionState = await _requireInstallPermission(
       state: state,
       apk: apk,
       notificationsContext: notificationsContext,
       downloadFingerprint: _downloadFingerprint(apk),
+      onStateChanged: onStateChanged,
     );
     if (permissionState != null) {
       return permissionState;
     }
 
     final fileName = _safeApkFileName(apk.fileName, apk.versionCode);
+    final exists = await notificationsContext.platformBridgeService
+        .hasDownloadedApk(fileName: fileName);
+    if (!exists) {
+      return _save(
+        state.copyWith(
+          status: 'downloaded_apk_missing',
+          message:
+              'APK file for ${apk.versionLabel} is no longer on this phone. Download it again.',
+          lastError: 'Downloaded APK file is missing on device.',
+          updateAvailable: true,
+          installTriggered: false,
+          downloadProgress: 0,
+          lastDownloadProgressAtIso: _nowIso(),
+        ),
+        onStateChanged: onStateChanged,
+      );
+    }
+
     final opened = await notificationsContext.platformBridgeService
         .openDownloadedApkInstaller(
       fileName: fileName,
@@ -890,6 +1059,7 @@ class AppUpdateService {
         nextAutoDownloadAfterIso: '',
         lastDownloadProgressAtIso: nowIso,
       ),
+      onStateChanged: onStateChanged,
     );
   }
 
@@ -898,6 +1068,7 @@ class AppUpdateService {
     required PublishedAndroidApk apk,
     required NotificationsLayerContext notificationsContext,
     required String downloadFingerprint,
+    AppUpdateStateListener? onStateChanged,
   }) async {
     final runtime =
         await notificationsContext.platformBridgeService.inspectRuntime();
@@ -936,6 +1107,7 @@ class AppUpdateService {
         downloadFingerprint: downloadFingerprint,
         nextAutoDownloadAfterIso: '',
       ),
+      onStateChanged: onStateChanged,
     );
   }
 
@@ -1000,6 +1172,69 @@ class AppUpdateService {
       (jsonDecode(response.body) as Map<dynamic, dynamic>)
           .cast<String, dynamic>(),
     );
+  }
+
+  static Future<PublishedAndroidApk?> _tryLoadPublishedApk(
+    AppSettings settings,
+  ) async {
+    try {
+      return await _loadPublishedApk(settings);
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'update',
+        'Failed to refresh APK metadata during download recovery.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  }
+
+  static Future<String?> _apkDownloadProbeError(
+    PublishedAndroidApk apk,
+  ) async {
+    final url = apk.downloadUrl.trim();
+    if (url.isEmpty) {
+      return 'APK download URL is empty.';
+    }
+    final Uri uri;
+    try {
+      uri = Uri.parse(url);
+    } catch (error) {
+      return 'Invalid APK download URL: $error';
+    }
+    try {
+      final head = await http.head(uri).timeout(const Duration(seconds: 15));
+      if (head.statusCode >= 200 && head.statusCode < 400) {
+        return null;
+      }
+      if (head.statusCode != 405 && head.statusCode != 501) {
+        return 'APK HTTP ${head.statusCode}: $url';
+      }
+    } catch (_) {
+      // Some static hosts reject HEAD or network stacks fail it. Fall back to
+      // a one-byte ranged GET before treating the APK as missing.
+    }
+
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', uri)..headers['Range'] = 'bytes=0-0';
+      final response =
+          await client.send(request).timeout(const Duration(seconds: 20));
+      if (response.statusCode == 200 || response.statusCode == 206) {
+        return null;
+      }
+      return 'APK HTTP ${response.statusCode}: $url';
+    } catch (error) {
+      return 'APK probe failed: $error';
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<int> _currentInstalledVersionCode() async {
+    final current = await PackageInfo.fromPlatform();
+    return int.tryParse(current.buildNumber.trim()) ?? 0;
   }
 
   static bool _isCooldownActive(String lastCheckedAtIso, int intervalSeconds) {
@@ -1141,8 +1376,12 @@ class AppUpdateService {
         .replaceAll(RegExp(r'_+'), '_');
   }
 
-  static Future<AppUpdateState> _save(AppUpdateState state) async {
+  static Future<AppUpdateState> _save(
+    AppUpdateState state, {
+    AppUpdateStateListener? onStateChanged,
+  }) async {
     await saveState(state);
+    onStateChanged?.call(state);
     return state;
   }
 

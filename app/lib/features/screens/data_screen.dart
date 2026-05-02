@@ -30,6 +30,10 @@ class DataScreen extends BaseScreen {
   Widget buildBody(BuildContext context, AppController controller) {
     final summary = controller.localDatabaseSummary;
     final serverSync = controller.serverSyncState;
+    final hasLatestRecords = controller.latestVitalRecord != null ||
+        controller.latestMetricRecord != null ||
+        controller.latestLocationRecord != null ||
+        controller.latestDeviceStateRecord != null;
 
     String valueOrDash(String value) => value.trim().isEmpty ? '-' : value;
 
@@ -136,6 +140,9 @@ class DataScreen extends BaseScreen {
           context: context,
           title: 'Последние сохранённые записи',
           subtitle: 'Быстрый срез по трём типам локальных данных.',
+          isEmpty: !hasLatestRecords,
+          emptySubtitle:
+              'Сохранённых vitals, metrics, GPS или device-state записей пока нет.',
           child: layerGroup(<Widget>[
             _recordTile(
               title: 'Последний vital',

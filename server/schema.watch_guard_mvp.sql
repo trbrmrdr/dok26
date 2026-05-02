@@ -101,6 +101,9 @@ CREATE TABLE IF NOT EXISTS dok26.devices (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_stable_device_key ON dok26.devices(stable_device_key);
+CREATE INDEX IF NOT EXISTS idx_devices_app_install_id
+  ON dok26.devices(app_install_id)
+  WHERE app_install_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_devices_owner_user_id ON dok26.devices(owner_user_id);
 CREATE INDEX IF NOT EXISTS idx_devices_last_seen_at ON dok26.devices(last_seen_at DESC);
 
@@ -177,6 +180,8 @@ CREATE TABLE IF NOT EXISTS dok26.location_chunks (
   device_id TEXT NOT NULL REFERENCES dok26.devices(id) ON DELETE CASCADE, -- телефон/источник, который прислал GPS
   chunk_key TEXT NOT NULL, -- идемпотентный ключ пакета; повтор не создаёт дубль
   source_adapter_id TEXT NOT NULL DEFAULT 'gps', -- источник внутри приложения: gps_only, geolocator, vendor и т.п.
+  source_app_version TEXT, -- версия приложения, которая записала этот GPS chunk
+  source_package_name TEXT, -- package/bundle приложения, которое записало этот GPS chunk
   recorded_start_at TIMESTAMPTZ NOT NULL, -- время первой точки в пакете
   recorded_end_at TIMESTAMPTZ NOT NULL, -- время последней точки в пакете
   received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- когда сервер получил пакет
@@ -196,10 +201,16 @@ CREATE TABLE IF NOT EXISTS dok26.location_chunks (
   UNIQUE (device_id, chunk_key) -- защита от дублей при retry
 );
 
+ALTER TABLE dok26.location_chunks ADD COLUMN IF NOT EXISTS source_app_version TEXT;
+ALTER TABLE dok26.location_chunks ADD COLUMN IF NOT EXISTS source_package_name TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_location_chunks_device_time
   ON dok26.location_chunks(device_id, recorded_end_at DESC);
 CREATE INDEX IF NOT EXISTS idx_location_chunks_owner_time
   ON dok26.location_chunks(owner_user_id, recorded_end_at DESC);
+CREATE INDEX IF NOT EXISTS idx_location_chunks_device_app_version_time
+  ON dok26.location_chunks(device_id, source_app_version, recorded_end_at DESC)
+  WHERE source_app_version IS NOT NULL;
 
 DROP TRIGGER IF EXISTS update_location_chunks_updated_at ON dok26.location_chunks;
 CREATE TRIGGER update_location_chunks_updated_at BEFORE UPDATE ON dok26.location_chunks
@@ -214,6 +225,8 @@ CREATE TABLE IF NOT EXISTS dok26.health_chunks (
   device_id TEXT NOT NULL REFERENCES dok26.devices(id) ON DELETE CASCADE, -- Health Connect/часы/телефонный источник
   chunk_key TEXT NOT NULL, -- идемпотентный ключ health пакета
   source_adapter_id TEXT NOT NULL DEFAULT 'health_connect', -- health_connect, android_health_layer, zepp_app_sdk, ble, vendor_cloud и т.п.
+  source_app_version TEXT, -- версия приложения, которая записала этот health chunk
+  source_package_name TEXT, -- package/bundle приложения, которое записало этот health chunk
   recorded_start_at TIMESTAMPTZ NOT NULL, -- время первого sample
   recorded_end_at TIMESTAMPTZ NOT NULL, -- время последнего sample
   received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- когда сервер получил пакет
@@ -226,10 +239,16 @@ CREATE TABLE IF NOT EXISTS dok26.health_chunks (
   UNIQUE (device_id, chunk_key) -- защита от дублей
 );
 
+ALTER TABLE dok26.health_chunks ADD COLUMN IF NOT EXISTS source_app_version TEXT;
+ALTER TABLE dok26.health_chunks ADD COLUMN IF NOT EXISTS source_package_name TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_health_chunks_device_time
   ON dok26.health_chunks(device_id, recorded_end_at DESC);
 CREATE INDEX IF NOT EXISTS idx_health_chunks_owner_time
   ON dok26.health_chunks(owner_user_id, recorded_end_at DESC);
+CREATE INDEX IF NOT EXISTS idx_health_chunks_device_app_version_time
+  ON dok26.health_chunks(device_id, source_app_version, recorded_end_at DESC)
+  WHERE source_app_version IS NOT NULL;
 
 DROP TRIGGER IF EXISTS update_health_chunks_updated_at ON dok26.health_chunks;
 CREATE TRIGGER update_health_chunks_updated_at BEFORE UPDATE ON dok26.health_chunks
@@ -243,6 +262,8 @@ CREATE TABLE IF NOT EXISTS dok26.device_snapshots (
   owner_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE, -- владелец для диагностики по человеку
   device_id TEXT NOT NULL REFERENCES dok26.devices(id) ON DELETE CASCADE, -- устройство, чей state снят
   snapshot_key TEXT NOT NULL, -- идемпотентный ключ снимка
+  source_app_version TEXT, -- версия приложения, которая записала snapshot
+  source_package_name TEXT, -- package/bundle приложения, которое записало snapshot
   recorded_at TIMESTAMPTZ NOT NULL, -- когда телефон снял snapshot
   runtime_state JSONB NOT NULL DEFAULT '{}'::jsonb, -- headless/service/watch-loop состояние
   permission_state JSONB NOT NULL DEFAULT '{}'::jsonb, -- location/bluetooth/notifications/health permissions
@@ -255,8 +276,14 @@ CREATE TABLE IF NOT EXISTS dok26.device_snapshots (
   UNIQUE (device_id, snapshot_key) -- защита от дублей
 );
 
+ALTER TABLE dok26.device_snapshots ADD COLUMN IF NOT EXISTS source_app_version TEXT;
+ALTER TABLE dok26.device_snapshots ADD COLUMN IF NOT EXISTS source_package_name TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_device_snapshots_device_time
   ON dok26.device_snapshots(device_id, recorded_at DESC);
+CREATE INDEX IF NOT EXISTS idx_device_snapshots_device_app_version_time
+  ON dok26.device_snapshots(device_id, source_app_version, recorded_at DESC)
+  WHERE source_app_version IS NOT NULL;
 
 DROP TRIGGER IF EXISTS update_device_snapshots_updated_at ON dok26.device_snapshots;
 CREATE TRIGGER update_device_snapshots_updated_at BEFORE UPDATE ON dok26.device_snapshots
@@ -270,6 +297,8 @@ CREATE TABLE IF NOT EXISTS dok26.runtime_log_chunks (
   owner_user_id TEXT NOT NULL REFERENCES dok26.users(id) ON DELETE CASCADE, -- владелец для отладки по человеку
   device_id TEXT NOT NULL REFERENCES dok26.devices(id) ON DELETE CASCADE, -- устройство, которое прислало logs
   chunk_key TEXT NOT NULL, -- идемпотентный ключ log пакета
+  source_app_version TEXT, -- версия приложения, которая записала log chunk
+  source_package_name TEXT, -- package/bundle приложения, которое записало log chunk
   recorded_start_at TIMESTAMPTZ NOT NULL, -- время первого события
   recorded_end_at TIMESTAMPTZ NOT NULL, -- время последнего события
   received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- когда сервер получил logs
@@ -283,10 +312,16 @@ CREATE TABLE IF NOT EXISTS dok26.runtime_log_chunks (
   UNIQUE (device_id, chunk_key) -- защита от дублей
 );
 
+ALTER TABLE dok26.runtime_log_chunks ADD COLUMN IF NOT EXISTS source_app_version TEXT;
+ALTER TABLE dok26.runtime_log_chunks ADD COLUMN IF NOT EXISTS source_package_name TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_runtime_log_chunks_device_time
   ON dok26.runtime_log_chunks(device_id, recorded_end_at DESC);
 CREATE INDEX IF NOT EXISTS idx_runtime_log_chunks_owner_time
   ON dok26.runtime_log_chunks(owner_user_id, recorded_end_at DESC);
+CREATE INDEX IF NOT EXISTS idx_runtime_log_chunks_device_app_version_time
+  ON dok26.runtime_log_chunks(device_id, source_app_version, recorded_end_at DESC)
+  WHERE source_app_version IS NOT NULL;
 
 DROP TRIGGER IF EXISTS update_runtime_log_chunks_updated_at ON dok26.runtime_log_chunks;
 CREATE TRIGGER update_runtime_log_chunks_updated_at BEFORE UPDATE ON dok26.runtime_log_chunks

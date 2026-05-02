@@ -8,12 +8,15 @@ import '../models/discovered_device.dart';
 import '../models/forms.dart';
 import '../models/local_records.dart';
 import '../models/platform_bridge_models.dart';
+import '../models/server_sync_state.dart';
 import '../models/ward.dart';
 import '../models/watch_device_rules.dart';
 import '../layers/notifications_layer.dart';
 import '../layers/storage_layer.dart';
 import '../runtime/runtime_data_core.dart';
 import '../runtime/runtime_log.dart';
+import '../runtime/runtime_module_event.dart';
+import '../runtime/runtime_policy_dispatcher.dart';
 import '../services/browser_notification_service.dart';
 import '../services/app_update_service.dart';
 import '../services/device_scan_service.dart';
@@ -58,44 +61,66 @@ class BackgroundRuntime {
     _tickInFlight = true;
     try {
       final runtime = await _platformBridgeService.inspectRuntime();
-      runtimeLog(
-        'bg',
-        'Tick started: android=${runtime.isAndroid}, serviceActive=${runtime.runtimeServiceActive}, healthConnectAvailable=${runtime.healthConnectAvailable}.',
+      runtimeModuleEvent(
+        module: 'runtime',
+        step: 'background_tick',
+        status: 'started',
+        context: <String, Object?>{
+          'android': runtime.isAndroid,
+          'platform': runtime.platform,
+          'serviceActive': runtime.runtimeServiceActive,
+          'healthConnectAvailable': runtime.healthConnectAvailable,
+        },
       );
       if (!runtime.isAndroid) {
+        runtimeModuleEvent(
+          module: 'runtime',
+          step: 'background_tick',
+          status: 'unsupported',
+          reason: 'background_runtime_android_only',
+          context: <String, Object?>{'platform': runtime.platform},
+        );
         return;
       }
 
       var prefsState = await StorageLayer.loadPrefsState();
-      final deviceRuntime = await StorageLayer.loadDeviceRuntime();
-      prefsState = await _syncServerPolicyIfDue(
+      var deviceRuntime = await StorageLayer.loadDeviceRuntime();
+      final serverPolicyDecision = RuntimePolicyDispatcher.decide(
+        <RuntimeModulePolicyRequest>[
+          _serverPolicyRequest(
+            prefsState: prefsState,
+            serverSyncState: await StorageLayer.loadServerSyncState(),
+          ),
+        ],
+      );
+      _logPolicyDecision(serverPolicyDecision);
+      prefsState = await _executeServerPolicyDecision(
+        decision: serverPolicyDecision,
         prefsState: prefsState,
         deviceRuntime: deviceRuntime,
       );
+
+      deviceRuntime = await StorageLayer.loadDeviceRuntime();
       final uiSummary = await StorageLayer.loadUiSummary();
       final activeDevice = _resolveActiveDevice(deviceRuntime);
       final wardId = _resolveWardId(uiSummary, activeDevice);
-
-      await _captureLocationIfDue(
-        settings: prefsState.settings,
-        wardId: wardId,
-        activeDevice: activeDevice,
+      final runtimeDecision = RuntimePolicyDispatcher.decide(
+        await _buildRuntimePolicyRequests(
+          runtime: runtime,
+          prefsState: prefsState,
+          wardId: wardId,
+          activeDevice: activeDevice,
+        ),
       );
-
-      await _refreshActiveDeviceIfDue(
+      _logPolicyDecision(runtimeDecision);
+      await _executeRuntimeDecision(
+        decision: runtimeDecision,
         runtime: runtime,
-        settings: prefsState.settings,
+        prefsState: prefsState,
         wardId: wardId,
         deviceRuntime: deviceRuntime,
         activeDevice: activeDevice,
       );
-
-      final latestDeviceRuntime = await StorageLayer.loadDeviceRuntime();
-      await _uploadDueChunks(
-        prefsState: prefsState,
-        deviceRuntime: latestDeviceRuntime,
-      );
-      await _checkAppUpdate(prefsState: prefsState);
     } catch (error, stackTrace) {
       runtimeLog(
         'bg',
@@ -105,6 +130,514 @@ class BackgroundRuntime {
       );
     } finally {
       _tickInFlight = false;
+    }
+  }
+
+  static RuntimeModulePolicyRequest _serverPolicyRequest({
+    required AppPrefsState prefsState,
+    required ServerSyncState serverSyncState,
+  }) {
+    final intervalSeconds = max(30, prefsState.settings.uploadIntervalSeconds);
+    final due = RuntimePolicyDispatcher.isStale(
+      serverSyncState.lastPolicyFetchAtIso,
+      seconds: intervalSeconds,
+    );
+    return RuntimeModulePolicyRequest(
+      module: 'policy',
+      step: RuntimePolicyStep.syncServerPolicy,
+      supported: true,
+      enabled: true,
+      due: due,
+      reason: due ? 'server_policy_fetch_due' : 'server_policy_fresh',
+      context: <String, Object?>{
+        'intervalSeconds': intervalSeconds,
+        'lastPolicyFetchAtIso': serverSyncState.lastPolicyFetchAtIso,
+        'lastPolicyRevision': serverSyncState.lastPolicyRevision,
+        'lastPolicyStatus': serverSyncState.lastPolicyStatus,
+      },
+    );
+  }
+
+  static Future<List<RuntimeModulePolicyRequest>> _buildRuntimePolicyRequests({
+    required PlatformRuntimeSnapshot runtime,
+    required AppPrefsState prefsState,
+    required String wardId,
+    required DeviceBinding? activeDevice,
+  }) async {
+    final settings = prefsState.settings;
+    final requests = <RuntimeModulePolicyRequest>[];
+    requests.add(
+      await _safePolicyRequest(
+        module: 'gps',
+        step: RuntimePolicyStep.captureGps,
+        build: () => _gpsPolicyRequest(
+          settings: settings,
+          wardId: wardId,
+          activeDevice: activeDevice,
+        ),
+      ),
+    );
+    requests.add(
+      await _safePolicyRequest(
+        module: 'watch',
+        step: RuntimePolicyStep.refreshWatch,
+        build: () => _watchPolicyRequest(
+          runtime: runtime,
+          settings: settings,
+          wardId: wardId,
+          activeDevice: activeDevice,
+        ),
+      ),
+    );
+    requests.add(
+      await _safePolicyRequest(
+        module: 'upload',
+        step: RuntimePolicyStep.uploadPending,
+        build: () => _uploadPolicyRequest(prefsState: prefsState),
+      ),
+    );
+    requests.add(
+      await _safePolicyRequest(
+        module: 'update',
+        step: RuntimePolicyStep.checkAppUpdate,
+        build: () => _appUpdatePolicyRequest(settings),
+      ),
+    );
+    return requests;
+  }
+
+  static Future<RuntimeModulePolicyRequest> _safePolicyRequest({
+    required String module,
+    required RuntimePolicyStep step,
+    required Future<RuntimeModulePolicyRequest> Function() build,
+  }) async {
+    try {
+      return await build();
+    } catch (error, stackTrace) {
+      runtimeModuleEvent(
+        module: module,
+        step: step.label,
+        status: 'blocked',
+        reason: 'request_build_failed',
+        level: 'error',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return RuntimeModulePolicyRequest(
+        module: module,
+        step: step,
+        supported: true,
+        enabled: true,
+        due: false,
+        blocked: true,
+        reason: 'request_build_failed',
+        context: <String, Object?>{'error': error.toString()},
+      );
+    }
+  }
+
+  static Future<RuntimeModulePolicyRequest> _gpsPolicyRequest({
+    required AppSettings settings,
+    required String wardId,
+    required DeviceBinding? activeDevice,
+  }) async {
+    if (!settings.gpsEnabled) {
+      return const RuntimeModulePolicyRequest(
+        module: 'gps',
+        step: RuntimePolicyStep.captureGps,
+        supported: true,
+        enabled: false,
+        due: false,
+        reason: 'gps_disabled_by_policy',
+      );
+    }
+
+    final access = await _locationCaptureService.inspectAccess();
+    if (!access.serviceEnabled) {
+      return RuntimeModulePolicyRequest(
+        module: 'gps',
+        step: RuntimePolicyStep.captureGps,
+        supported: true,
+        enabled: true,
+        due: true,
+        blocked: true,
+        reason: 'location_service_disabled',
+        context: <String, Object?>{
+          'permissionGranted': access.permissionGranted,
+          'backgroundGranted': access.backgroundGranted,
+          'deniedForever': access.deniedForever,
+        },
+      );
+    }
+    if (!access.permissionGranted) {
+      return RuntimeModulePolicyRequest(
+        module: 'gps',
+        step: RuntimePolicyStep.captureGps,
+        supported: true,
+        enabled: true,
+        due: true,
+        blocked: true,
+        reason: access.deniedForever
+            ? 'location_permission_denied_forever'
+            : 'location_permission_missing',
+        context: <String, Object?>{
+          'serviceEnabled': access.serviceEnabled,
+          'backgroundGranted': access.backgroundGranted,
+          'deniedForever': access.deniedForever,
+        },
+      );
+    }
+
+    final locationDeviceId = activeDevice?.deviceId ?? 'phone-only';
+    final summary = await StorageLayer.loadSummary(
+      _storageContext!,
+      wardId: wardId,
+      deviceId: locationDeviceId,
+    );
+    final lastLocation = summary.lastLocation;
+    final due = _shouldCaptureLocation(
+      settings: settings,
+      lastLocation: lastLocation,
+    );
+    return RuntimeModulePolicyRequest(
+      module: 'gps',
+      step: RuntimePolicyStep.captureGps,
+      supported: true,
+      enabled: true,
+      due: due,
+      reason: due ? 'gps_capture_due' : 'latest_location_fresh',
+      context: <String, Object?>{
+        'deviceId': locationDeviceId,
+        'lastMeasuredAtIso': lastLocation?.measuredAtIso ?? '',
+        'gpsIntervalSeconds': settings.gpsIntervalSeconds,
+        'gpsRetryPoorAccuracySeconds': settings.gpsRetryPoorAccuracySeconds,
+        'gpsAccuracyTargetM': settings.gpsAccuracyTargetM,
+        'sameCoordinateOptimization': false,
+      },
+    );
+  }
+
+  static Future<RuntimeModulePolicyRequest> _watchPolicyRequest({
+    required PlatformRuntimeSnapshot runtime,
+    required AppSettings settings,
+    required String wardId,
+    required DeviceBinding? activeDevice,
+  }) async {
+    final healthRuntimeReady = runtime.healthConnectAvailable &&
+        runtime.healthConnectPermissionsGranted;
+    final bleRuntimeReady = runtime.bluetoothEnabled &&
+        runtime.bluetoothPermissionGranted &&
+        runtime.missingBlePermissions.isEmpty;
+
+    if (activeDevice == null) {
+      final supported = runtime.healthConnectAvailable;
+      final enabled = settings.healthConnectEnabled;
+      if (!supported || !enabled) {
+        return RuntimeModulePolicyRequest(
+          module: 'watch',
+          step: RuntimePolicyStep.refreshWatch,
+          supported: supported,
+          enabled: enabled,
+          due: false,
+          reason: !supported
+              ? 'health_connect_unavailable_without_watch'
+              : 'health_connect_disabled_by_policy',
+          context: <String, Object?>{'activeDevice': false},
+        );
+      }
+      final summary = await StorageLayer.loadSummary(
+        _storageContext!,
+        wardId: wardId,
+        deviceId: RuntimeDataCore.systemHealthVirtualDeviceId,
+      );
+      final backedOff = _isHealthConnectBackoffActive(
+        blockedUntilIso: runtime.healthConnectRateLimitUntilIso,
+        lastState: summary.lastDeviceState,
+      );
+      final due = !backedOff &&
+          _isHealthConnectBackgroundDue(
+            lastVital: summary.lastVital,
+            lastMetric: summary.lastMetric,
+            lastState: summary.lastDeviceState,
+            settings: settings,
+          );
+      return RuntimeModulePolicyRequest(
+        module: 'watch',
+        step: RuntimePolicyStep.refreshWatch,
+        supported: supported,
+        enabled: enabled,
+        due: due,
+        blocked: due && !healthRuntimeReady,
+        reason: backedOff
+            ? 'health_connect_rate_limit_backoff'
+            : due
+                ? healthRuntimeReady
+                    ? 'system_health_due_without_watch'
+                    : 'health_connect_permission_missing'
+                : 'latest_system_health_fresh',
+        context: <String, Object?>{
+          'activeDevice': false,
+          'healthConnectAvailable': runtime.healthConnectAvailable,
+          'healthConnectPermissionsGranted':
+              runtime.healthConnectPermissionsGranted,
+          'latestSyncSeconds': settings.latestSyncSeconds,
+        },
+      );
+    }
+
+    if (activeDevice.isTestDevice) {
+      return RuntimeModulePolicyRequest(
+        module: 'watch',
+        step: RuntimePolicyStep.refreshWatch,
+        supported: true,
+        enabled: false,
+        due: false,
+        reason: 'test_device_ignored_in_release_runtime',
+        context: <String, Object?>{'deviceId': activeDevice.deviceId},
+      );
+    }
+
+    final summary = await StorageLayer.loadSummary(
+      _storageContext!,
+      wardId: wardId,
+      deviceId: activeDevice.deviceId,
+    );
+    final lastStateIso =
+        summary.lastDeviceState?.recordedAtIso ?? activeDevice.lastSyncAtIso;
+    final healthBackedOff = _isHealthConnectBackoffActive(
+      blockedUntilIso: runtime.healthConnectRateLimitUntilIso,
+      lastState: summary.lastDeviceState,
+    );
+    final healthDue = settings.healthConnectEnabled &&
+        runtime.healthConnectAvailable &&
+        !healthBackedOff &&
+        _isHealthConnectBackgroundDue(
+          lastVital: summary.lastVital,
+          lastMetric: summary.lastMetric,
+          lastState: summary.lastDeviceState,
+          settings: settings,
+        );
+    final bleDue = settings.bleEnabled &&
+        _isStale(lastStateIso, seconds: settings.latestSyncSeconds);
+    final enabled = settings.healthConnectEnabled || settings.bleEnabled;
+    final supported = runtime.healthConnectAvailable || settings.bleEnabled;
+    final healthBlocked = healthDue && !healthRuntimeReady;
+    final bleBlocked = bleDue && !bleRuntimeReady;
+    final due = healthDue || bleDue;
+    final blocked =
+        due && (!healthDue || healthBlocked) && (!bleDue || bleBlocked);
+    final haylou = WatchDeviceRules.shouldUseHaylouFitCloudSdk(activeDevice);
+    return RuntimeModulePolicyRequest(
+      module: 'watch',
+      step: RuntimePolicyStep.refreshWatch,
+      supported: supported,
+      enabled: enabled,
+      due: due,
+      blocked: blocked,
+      reason: !supported
+          ? 'watch_collectors_unsupported'
+          : !enabled
+              ? 'watch_collectors_disabled_by_policy'
+              : blocked
+                  ? 'watch_collectors_blocked_by_permissions_or_radios'
+                  : due
+                      ? haylou
+                          ? 'haylou_or_health_collectors_due'
+                          : 'watch_collectors_due'
+                      : 'latest_watch_data_fresh',
+      context: <String, Object?>{
+        'deviceId': activeDevice.deviceId,
+        'adapterId': activeDevice.adapterId,
+        'healthDue': healthDue,
+        'healthBlocked': healthBlocked,
+        'bleDue': bleDue,
+        'bleBlocked': bleBlocked,
+        'bluetoothEnabled': runtime.bluetoothEnabled,
+        'bluetoothPermissionGranted': runtime.bluetoothPermissionGranted,
+        'healthConnectAvailable': runtime.healthConnectAvailable,
+        'healthConnectPermissionsGranted':
+            runtime.healthConnectPermissionsGranted,
+        'latestSyncSeconds': settings.latestSyncSeconds,
+        'lastStateIso': lastStateIso,
+      },
+    );
+  }
+
+  static Future<RuntimeModulePolicyRequest> _uploadPolicyRequest({
+    required AppPrefsState prefsState,
+  }) async {
+    final serverState = await StorageLayer.loadServerSyncState();
+    final due = RuntimePolicyDispatcher.isStale(
+      serverState.lastUploadAtIso,
+      seconds: prefsState.settings.uploadIntervalSeconds,
+    );
+    return RuntimeModulePolicyRequest(
+      module: 'upload',
+      step: RuntimePolicyStep.uploadPending,
+      supported: true,
+      enabled: prefsState.settings.uploadEnabled,
+      due: due,
+      reason: !prefsState.settings.uploadEnabled
+          ? 'upload_disabled_by_policy'
+          : due
+              ? 'upload_interval_due'
+              : 'upload_interval_fresh',
+      context: <String, Object?>{
+        'lastUploadAtIso': serverState.lastUploadAtIso,
+        'lastUploadStatus': serverState.lastUploadStatus,
+        'lastSuccessfulUploadAtIso': serverState.lastSuccessfulUploadAtIso,
+        'uploadIntervalSeconds': prefsState.settings.uploadIntervalSeconds,
+        'serverDeviceIdPresent': serverState.serverDeviceId.isNotEmpty,
+      },
+    );
+  }
+
+  static Future<RuntimeModulePolicyRequest> _appUpdatePolicyRequest(
+    AppSettings settings,
+  ) async {
+    final state = await AppUpdateService.loadState();
+    final due = state.updateAvailable ||
+        state.awaitingInstallConfirmation ||
+        state.installNotCompleted ||
+        state.needsInstallPermission ||
+        RuntimePolicyDispatcher.isStale(
+          state.lastCheckedAtIso,
+          seconds: max(30, settings.appUpdateCheckIntervalSeconds),
+        );
+    return RuntimeModulePolicyRequest(
+      module: 'update',
+      step: RuntimePolicyStep.checkAppUpdate,
+      supported: true,
+      enabled: settings.appUpdateEnabled,
+      due: due,
+      reason: !settings.appUpdateEnabled
+          ? 'app_update_disabled_by_policy'
+          : due
+              ? 'app_update_check_due'
+              : 'app_update_check_fresh',
+      context: <String, Object?>{
+        'lastCheckedAtIso': state.lastCheckedAtIso,
+        'status': state.status,
+        'updateAvailable': state.updateAvailable,
+        'appUpdateCheckIntervalSeconds': settings.appUpdateCheckIntervalSeconds,
+      },
+    );
+  }
+
+  static void _logPolicyDecision(RuntimePolicyDecision decision) {
+    for (final request in decision.requests) {
+      runtimeModuleEvent(
+        module: request.module,
+        step: request.step.label,
+        status: request.decisionStatus,
+        reason: request.effectiveReason,
+        context: <String, Object?>{
+          'scheduled': request.scheduled,
+          'priority': request.step.priority,
+          ...request.context,
+        },
+      );
+    }
+  }
+
+  static Future<AppPrefsState> _executeServerPolicyDecision({
+    required RuntimePolicyDecision decision,
+    required AppPrefsState prefsState,
+    required DeviceRuntimeState deviceRuntime,
+  }) async {
+    var nextPrefsState = prefsState;
+    for (final scheduled in decision.steps) {
+      if (scheduled.step != RuntimePolicyStep.syncServerPolicy) {
+        continue;
+      }
+      runtimeModuleEvent(
+        module: scheduled.request.module,
+        step: scheduled.step.label,
+        status: 'started',
+      );
+      try {
+        nextPrefsState = await _syncServerPolicyIfDue(
+          prefsState: nextPrefsState,
+          deviceRuntime: deviceRuntime,
+        );
+        runtimeModuleEvent(
+          module: scheduled.request.module,
+          step: scheduled.step.label,
+          status: 'completed',
+        );
+      } catch (error, stackTrace) {
+        runtimeModuleEvent(
+          module: scheduled.request.module,
+          step: scheduled.step.label,
+          status: 'failed',
+          level: 'error',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    return nextPrefsState;
+  }
+
+  static Future<void> _executeRuntimeDecision({
+    required RuntimePolicyDecision decision,
+    required PlatformRuntimeSnapshot runtime,
+    required AppPrefsState prefsState,
+    required String wardId,
+    required DeviceRuntimeState deviceRuntime,
+    required DeviceBinding? activeDevice,
+  }) async {
+    for (final scheduled in decision.steps) {
+      runtimeModuleEvent(
+        module: scheduled.request.module,
+        step: scheduled.step.label,
+        status: 'started',
+      );
+      try {
+        switch (scheduled.step) {
+          case RuntimePolicyStep.syncServerPolicy:
+            break;
+          case RuntimePolicyStep.captureGps:
+            await _captureLocationIfDue(
+              settings: prefsState.settings,
+              wardId: wardId,
+              activeDevice: activeDevice,
+            );
+            break;
+          case RuntimePolicyStep.refreshWatch:
+            await _refreshActiveDeviceIfDue(
+              runtime: runtime,
+              settings: prefsState.settings,
+              wardId: wardId,
+              deviceRuntime: deviceRuntime,
+              activeDevice: activeDevice,
+            );
+            break;
+          case RuntimePolicyStep.uploadPending:
+            await _uploadDueChunks(
+              prefsState: prefsState,
+              deviceRuntime: await StorageLayer.loadDeviceRuntime(),
+            );
+            break;
+          case RuntimePolicyStep.checkAppUpdate:
+            await _checkAppUpdate(prefsState: prefsState);
+            break;
+        }
+        runtimeModuleEvent(
+          module: scheduled.request.module,
+          step: scheduled.step.label,
+          status: 'completed',
+        );
+      } catch (error, stackTrace) {
+        runtimeModuleEvent(
+          module: scheduled.request.module,
+          step: scheduled.step.label,
+          status: 'failed',
+          level: 'error',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
     }
   }
 
@@ -307,8 +840,14 @@ class BackgroundRuntime {
     required DeviceRuntimeState deviceRuntime,
     required DeviceBinding? activeDevice,
   }) async {
+    final healthRuntimeReady = runtime.healthConnectAvailable &&
+        runtime.healthConnectPermissionsGranted;
+    final bleRuntimeReady = runtime.bluetoothEnabled &&
+        runtime.bluetoothPermissionGranted &&
+        runtime.missingBlePermissions.isEmpty;
+
     if (activeDevice == null) {
-      if (settings.healthConnectEnabled && runtime.healthConnectAvailable) {
+      if (settings.healthConnectEnabled && healthRuntimeReady) {
         await _refreshSystemHealthIfDueWithoutDevice(
           runtime: runtime,
           settings: settings,
@@ -330,7 +869,7 @@ class BackgroundRuntime {
     final lastStateIso =
         summary.lastDeviceState?.recordedAtIso ?? activeDevice.lastSyncAtIso;
     final healthDue = settings.healthConnectEnabled &&
-        runtime.healthConnectAvailable &&
+        healthRuntimeReady &&
         !_isHealthConnectBackoffActive(
           blockedUntilIso: runtime.healthConnectRateLimitUntilIso,
           lastState: summary.lastDeviceState,
@@ -342,6 +881,7 @@ class BackgroundRuntime {
           settings: settings,
         );
     final bleDue = settings.bleEnabled &&
+        bleRuntimeReady &&
         _isStale(lastStateIso, seconds: settings.latestSyncSeconds);
     if (WatchDeviceRules.shouldUseHaylouFitCloudSdk(activeDevice)) {
       await _refreshHaylouFitCloudIfDue(

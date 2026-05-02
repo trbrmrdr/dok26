@@ -16,6 +16,7 @@
 - Linked device scopes: `single`, `linked`, `owner`.
 - Runtime log ingest сохраняет расширенные event-поля и отдаёт expanded runtime events через admin API.
 - Diagnostic window API отдаёт GPS chunks/points, health samples, runtime events и snapshots в одном time range.
+- GPS/health/runtime/snapshot source chunks хранят app version/package на chunk/snapshot уровне; admin-фильтры по версии читают эти поля с fallback к текущему `devices`.
 - Sidebar разделён на `Управление` и `Логи / данные`, с ручным доступом к storage/read-model таблицам.
 - Compatibility ingest aliases для старых/manual flows.
 

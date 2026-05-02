@@ -264,6 +264,22 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<Map<String, int>> countRuntimeLogsByUploadState() async {
+    final rows = await _db.rawQuery(
+      '''
+      SELECT upload_state, COUNT(*) AS count
+      FROM runtime_log_samples
+      GROUP BY upload_state
+      ''',
+    );
+    return <String, int>{
+      for (final row in rows)
+        (row['upload_state'] as String? ?? 'queued'):
+            (row['count'] as int?) ?? 0,
+    };
+  }
+
+  @override
   Future<void> markVitalsUploaded(List<String> ids) {
     return _markUploaded(table: 'vital_samples', ids: ids);
   }

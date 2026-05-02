@@ -191,6 +191,11 @@ class _MemoryLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<Map<String, int>> countRuntimeLogsByUploadState() async {
+    return _countByUploadState(_runtimeLogs);
+  }
+
+  @override
   Future<void> markVitalsUploaded(List<String> ids) async {
     _markUploaded<DeviceVitalRecord>(
       _vitals,
@@ -403,6 +408,17 @@ class _MemoryLocalDatabaseBackend implements LocalDatabaseBackend {
       return item.uploadState;
     }
     return '';
+  }
+
+  Map<String, int> _countByUploadState(Iterable<RuntimeLogRecord> records) {
+    final counts = <String, int>{};
+    for (final record in records) {
+      final state = record.uploadState.trim().isEmpty
+          ? 'queued'
+          : record.uploadState.trim();
+      counts[state] = (counts[state] ?? 0) + 1;
+    }
+    return counts;
   }
 
   void _markUploaded<T>(

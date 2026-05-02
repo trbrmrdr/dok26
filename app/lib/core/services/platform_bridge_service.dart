@@ -143,6 +143,24 @@ class PlatformBridgeService {
     }
   }
 
+  Future<bool> hasDownloadedApk({
+    required String fileName,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+
+    try {
+      return await _channel.invokeMethod<bool>(
+            'hasDownloadedApk',
+            <String, dynamic>{'fileName': fileName},
+          ) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   Future<bool> openLocationSettings() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return false;

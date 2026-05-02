@@ -10,6 +10,7 @@
 - `TimeHelper` используется для stale-check, timestamp formatting и next-run logic.
 - `RuntimeDataCore` вынесен как общий collector path между foreground и headless runtime.
 - Android Health Connect bridge подключён для heart rate, SpO2, steps и calories runtime-read.
+- Android Health Connect bridge локально прочитал и выгрузил pulse из Mi Fitness (`com.xiaomi.wearable`) на Redmi Note 8T.
 - Watch route поддерживает отдельные source adapters: Health Connect, generic BLE, Haylou/FitCloud SDK, Zepp SDK placeholder/internal adapter.
 - Upload отправляет location, health, snapshots и runtime logs на `/api/mobile/*`.
 - Runtime logs переведены в SQLite outbox `runtime_log_samples`; upload оставляет успешные строки локально как `uploaded`.
