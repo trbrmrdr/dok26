@@ -615,7 +615,14 @@ extension AppControllerRuntime on AppController {
       deviceRuntime: deviceRuntime,
       force: force,
     );
-    runtimeLog('upload', result.message);
+    runtimeLog(
+      'upload',
+      result.message,
+      persist: result.status == 'failed' ||
+          result.locationRows > 0 ||
+          result.healthRows > 0 ||
+          result.deviceStateRows > 0,
+    );
     _serverSyncState = await StorageLayer.loadServerSyncState();
     if (result.didUpload) {
       await refreshLocalDatabaseStateImpl();

@@ -12,6 +12,8 @@ abstract class LocalDatabaseBackend {
 
   Future<bool> insertDeviceState(DeviceStateRecord record);
 
+  Future<bool> insertRuntimeLog(RuntimeLogRecord record);
+
   Future<List<DeviceVitalRecord>> loadRecentVitals({
     String? wardId,
     String? deviceId,
@@ -36,6 +38,10 @@ abstract class LocalDatabaseBackend {
     int limit = 24,
   });
 
+  Future<List<RuntimeLogRecord>> loadRecentRuntimeLogs({
+    int limit = 100,
+  });
+
   Future<List<DeviceVitalRecord>> loadPendingVitals({
     int limit = 30,
   });
@@ -52,6 +58,10 @@ abstract class LocalDatabaseBackend {
     int limit = 30,
   });
 
+  Future<List<RuntimeLogRecord>> loadPendingRuntimeLogs({
+    int limit = 30,
+  });
+
   Future<void> markVitalsUploaded(List<String> ids);
 
   Future<void> markMetricsUploaded(List<String> ids);
@@ -59,6 +69,13 @@ abstract class LocalDatabaseBackend {
   Future<void> markLocationsUploaded(List<String> ids);
 
   Future<void> markDeviceStatesUploaded(List<String> ids);
+
+  Future<void> markRuntimeLogsUploaded(
+    List<String> ids, {
+    required String uploadedAtIso,
+  });
+
+  Future<void> markRuntimeLogsRetryable(List<String> ids);
 
   Future<LocalDatabaseSummary> loadSummary({
     String? wardId,

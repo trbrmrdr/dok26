@@ -129,7 +129,14 @@ class BackgroundRuntime {
       deviceRuntime: deviceRuntime,
     );
     if (result.didUpload || result.status == 'failed') {
-      runtimeLog('upload', 'Background ${result.message}');
+      runtimeLog(
+        'upload',
+        'Background ${result.message}',
+        persist: result.status == 'failed' ||
+            result.locationRows > 0 ||
+            result.healthRows > 0 ||
+            result.deviceStateRows > 0,
+      );
     }
   }
 

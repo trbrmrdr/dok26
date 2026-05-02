@@ -3,7 +3,7 @@ import { ApiError } from "../middleware/error-handler";
 import { DeviceRow, MAX_CHUNK_ITEMS, resolveDevice, verifyDeviceKeyIfConfigured } from "./devices.service";
 import { updateCursor } from "./sync-cursors.service";
 import { chunkKeyFor } from "../utils/ids";
-import { asArray, asObject, cleanText, compactUndefined, jsonbParam, JsonObject, textOr } from "../utils/json";
+import { asArray, asObject, cleanText, compactUndefined, jsonbParam, JsonObject, numberOrNull, textOr } from "../utils/json";
 import { maxIso, minIso, toIso } from "../utils/time";
 
 const LEVEL_WEIGHT: Record<string, number> = {
@@ -23,20 +23,188 @@ const requireChunkSize = (items: unknown[], label: string): void => {
   }
 };
 
+const firstPresent = (...values: unknown[]): unknown => {
+  return values.find((value) => {
+    if (value == null) {
+      return false;
+    }
+    return typeof value !== "string" || value.trim().length > 0;
+  });
+};
+
+const normalizeTags = (...values: unknown[]): string[] => {
+  const tags = values.flatMap((value) => {
+    if (Array.isArray(value)) {
+      return value;
+    }
+    if (typeof value === "string") {
+      return value.split(",");
+    }
+    return [];
+  });
+
+  return [...new Set(
+    tags
+      .map((tag) => cleanText(tag))
+      .filter((tag): tag is string => tag != null)
+      .map((tag) => tag.toLowerCase())
+  )];
+};
+
+const textField = (
+  raw: JsonObject,
+  context: JsonObject,
+  ...keys: string[]
+): string | undefined => {
+  for (const key of keys) {
+    const value = cleanText(firstPresent(raw[key], context[key]));
+    if (value) {
+      return value;
+    }
+  }
+  return undefined;
+};
+
+const numberField = (
+  raw: JsonObject,
+  context: JsonObject,
+  ...keys: string[]
+): number | undefined => {
+  for (const key of keys) {
+    const value = numberOrNull(firstPresent(raw[key], context[key]));
+    if (value != null) {
+      return value;
+    }
+  }
+  return undefined;
+};
+
+const optionalRawField = (
+  raw: JsonObject,
+  context: JsonObject,
+  ...keys: string[]
+): unknown => {
+  for (const key of keys) {
+    const value = firstPresent(raw[key], context[key]);
+    if (value != null && value !== "") {
+      return value;
+    }
+  }
+  return undefined;
+};
+
+const isoField = (
+  raw: JsonObject,
+  context: JsonObject,
+  ...keys: string[]
+): string | undefined => {
+  for (const key of keys) {
+    const value = cleanText(firstPresent(raw[key], context[key]));
+    if (!value) {
+      continue;
+    }
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toISOString();
+    }
+  }
+  return undefined;
+};
+
 const normalizeLogEvent = (item: unknown): JsonObject | null => {
+  if (typeof item === "string") {
+    const message = cleanText(item);
+    return message
+      ? {
+          t: new Date().toISOString(),
+          level: "info",
+          scope: "runtime",
+          message,
+          context: {}
+        }
+      : null;
+  }
+
   const raw = asObject(item);
-  const message = cleanText(raw.message ?? raw.msg ?? raw.text);
+  if (Object.keys(raw).length === 0) {
+    return null;
+  }
+
+  const context = {
+    ...asObject(raw.extra),
+    ...asObject(raw.context)
+  };
+  const rawError = asObject(raw.error);
+  const contextError = asObject(context.error);
+  const message =
+    cleanText(
+      firstPresent(
+        raw.message,
+        raw.msg,
+        raw.text,
+        context.message,
+        context.msg,
+        context.text,
+        raw.errorMessage,
+        raw.error_message,
+        raw.error,
+        context.error,
+        rawError.message,
+        contextError.message,
+        raw.operation,
+        context.operation
+      )
+    ) ?? "Runtime event";
   if (!message) {
     return null;
   }
-  const level = cleanText(raw.level) ?? "info";
+  const level = (textField(raw, context, "level") ?? "info").toLowerCase();
+  const scope = (textField(raw, context, "scope") ?? "runtime").toLowerCase();
+  const tags = normalizeTags(raw.tags, raw.tag, context.tags, context.tag);
   return {
     t: toIso(raw.t ?? raw.time ?? raw.recordedAtIso ?? raw.recorded_at_iso ?? raw.recordedAt),
     level: LEVEL_WEIGHT[level] == null ? "info" : level,
-    scope: cleanText(raw.scope) ?? "runtime",
+    scope,
     message,
-    context: asObject(raw.context ?? raw.extra)
+    tags: tags.length ? tags : undefined,
+    operation: textField(raw, context, "operation"),
+    stage: textField(raw, context, "stage"),
+    result: textField(raw, context, "result"),
+    durationMs: numberField(raw, context, "durationMs", "duration_ms"),
+    adapterId: textField(raw, context, "adapterId", "adapter_id", "sourceAdapterId", "source_adapter_id"),
+    sourcePackageName: textField(
+      raw,
+      context,
+      "sourcePackageName",
+      "source_package_name",
+      "packageName",
+      "package_name"
+    ),
+    measuredAtIso: isoField(raw, context, "measuredAtIso", "measured_at_iso", "measuredAt", "measured_at"),
+    receivedAtIso: isoField(raw, context, "receivedAtIso", "received_at_iso", "receivedAt", "received_at"),
+    localRecordId: textField(raw, context, "localRecordId", "local_record_id", "recordId", "record_id"),
+    chunkKey: textField(raw, context, "chunkKey", "chunk_key"),
+    snapshotKey: textField(raw, context, "snapshotKey", "snapshot_key"),
+    error: optionalRawField(raw, context, "error"),
+    stackTrace: textField(raw, context, "stackTrace", "stack_trace"),
+    context
   };
+};
+
+const collectEventTexts = (events: JsonObject[], key: string): string[] => {
+  return [...new Set(
+    events
+      .map((event) => cleanText(event[key] ?? asObject(event.context)[key]))
+      .filter((value): value is string => value != null)
+  )];
+};
+
+const collectEventTags = (events: JsonObject[]): string[] => {
+  return [...new Set(
+    events.flatMap((event) =>
+      normalizeTags(event.tags, asObject(event.context).tags)
+    )
+  )];
 };
 
 export const storeRuntimeLogChunk = async (payload: JsonObject): Promise<JsonObject> => {
@@ -59,11 +227,17 @@ export const storeRuntimeLogChunk = async (payload: JsonObject): Promise<JsonObj
     return (LEVEL_WEIGHT[nextLevel] ?? 1) > (LEVEL_WEIGHT[current] ?? 1) ? nextLevel : current;
   }, "info");
   const scopes = [...new Set(events.map((event) => String(event.scope)))];
+  const tags = collectEventTags(events);
   const summary = {
     firstMessage: events[0]?.message ?? null,
     lastMessage: events[events.length - 1]?.message ?? null,
     errorCount: events.filter((event) => ["error", "fatal"].includes(String(event.level))).length,
-    warnCount: events.filter((event) => String(event.level) === "warn").length
+    warnCount: events.filter((event) => String(event.level) === "warn").length,
+    scopes,
+    tags,
+    operations: collectEventTexts(events, "operation"),
+    firstEventAt: startAt,
+    lastEventAt: endAt
   };
 
   const rows = await db.query<{ id: string }>(

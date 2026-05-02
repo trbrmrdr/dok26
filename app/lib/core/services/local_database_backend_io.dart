@@ -71,6 +71,16 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<bool> insertRuntimeLog(RuntimeLogRecord record) async {
+    await _db.insert(
+      'runtime_log_samples',
+      record.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    return true;
+  }
+
+  @override
   Future<bool> insertVital(DeviceVitalRecord record) async {
     final isNew = await _isNewMeasuredRecord(
       table: 'vital_samples',
@@ -164,6 +174,20 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<List<RuntimeLogRecord>> loadRecentRuntimeLogs({
+    int limit = 100,
+  }) async {
+    final rows = await _db.query(
+      'runtime_log_samples',
+      orderBy: 'recorded_at_iso DESC',
+      limit: limit,
+    );
+    return rows
+        .map((item) => RuntimeLogRecord.fromMap(item))
+        .toList(growable: false);
+  }
+
+  @override
   Future<List<DeviceVitalRecord>> loadPendingVitals({int limit = 30}) async {
     final rows = await _db.query(
       'vital_samples',
@@ -224,6 +248,22 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<List<RuntimeLogRecord>> loadPendingRuntimeLogs({
+    int limit = 30,
+  }) async {
+    final rows = await _db.query(
+      'runtime_log_samples',
+      where: 'upload_state != ?',
+      whereArgs: const <Object?>['uploaded'],
+      orderBy: 'recorded_at_iso ASC',
+      limit: limit,
+    );
+    return rows
+        .map((item) => RuntimeLogRecord.fromMap(item))
+        .toList(growable: false);
+  }
+
+  @override
   Future<void> markVitalsUploaded(List<String> ids) {
     return _markUploaded(table: 'vital_samples', ids: ids);
   }
@@ -241,6 +281,19 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
   @override
   Future<void> markDeviceStatesUploaded(List<String> ids) {
     return _markUploaded(table: 'device_state_samples', ids: ids);
+  }
+
+  @override
+  Future<void> markRuntimeLogsUploaded(
+    List<String> ids, {
+    required String uploadedAtIso,
+  }) {
+    return _markRuntimeLogsUploaded(ids: ids, uploadedAtIso: uploadedAtIso);
+  }
+
+  @override
+  Future<void> markRuntimeLogsRetryable(List<String> ids) {
+    return _markRuntimeLogsRetryable(ids: ids);
   }
 
   @override
@@ -363,6 +416,10 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
       where: whereSql,
       whereArgs: whereArgs,
     );
+    if ((wardId == null || wardId.isEmpty) &&
+        (deviceId == null || deviceId.isEmpty)) {
+      await _db.delete('runtime_log_samples');
+    }
   }
 
   @override
@@ -437,6 +494,44 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
     );
   }
 
+  Future<void> _markRuntimeLogsUploaded({
+    required List<String> ids,
+    required String uploadedAtIso,
+  }) async {
+    if (ids.isEmpty) {
+      return;
+    }
+    final placeholders = List<String>.filled(ids.length, '?').join(', ');
+    await _db.rawUpdate(
+      '''
+      UPDATE runtime_log_samples
+      SET upload_state = ?,
+          uploaded_at_iso = ?,
+          upload_attempt_count = upload_attempt_count + 1
+      WHERE id IN ($placeholders)
+      ''',
+      <Object?>['uploaded', uploadedAtIso, ...ids],
+    );
+  }
+
+  Future<void> _markRuntimeLogsRetryable({
+    required List<String> ids,
+  }) async {
+    if (ids.isEmpty) {
+      return;
+    }
+    final placeholders = List<String>.filled(ids.length, '?').join(', ');
+    await _db.rawUpdate(
+      '''
+      UPDATE runtime_log_samples
+      SET upload_state = ?,
+          upload_attempt_count = upload_attempt_count + 1
+      WHERE id IN ($placeholders)
+      ''',
+      <Object?>['failed_retryable', ...ids],
+    );
+  }
+
   Future<bool> _isNewMeasuredRecord({
     required String table,
     required String timeColumn,
@@ -495,7 +590,7 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
   _bootLog('db: openDatabase start path=$dbPath');
   final db = await openDatabase(
     dbPath,
-    version: 4,
+    version: 5,
     onCreate: (db, version) async {
       _bootLog('db: onCreate version=$version');
       await db.execute('''
@@ -577,6 +672,7 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
       await db.execute(
         'CREATE INDEX idx_device_state_samples_time ON device_state_samples(recorded_at_iso DESC)',
       );
+      await _ensureRuntimeLogSchema(db);
     },
     onUpgrade: (db, oldVersion, newVersion) async {
       _bootLog('db: onUpgrade $oldVersion -> $newVersion');
@@ -648,6 +744,9 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
           'CREATE INDEX IF NOT EXISTS idx_metric_samples_time ON metric_samples(measured_at_iso DESC)',
         );
       }
+      if (oldVersion < 5) {
+        await _ensureRuntimeLogSchema(db);
+      }
     },
   );
   _bootLog('db: openDatabase complete');
@@ -666,6 +765,36 @@ Future<void> _ensureVitalColumn(
       'ALTER TABLE vital_samples ADD COLUMN $columnName $definition',
     );
   }
+}
+
+Future<void> _ensureRuntimeLogSchema(Database db) async {
+  await db.execute('''
+      CREATE TABLE IF NOT EXISTS runtime_log_samples (
+        id TEXT PRIMARY KEY,
+        recorded_at_iso TEXT NOT NULL,
+        created_at_iso TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        level TEXT NOT NULL,
+        message TEXT NOT NULL,
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        context_json TEXT NOT NULL DEFAULT '{}',
+        upload_state TEXT NOT NULL DEFAULT 'queued',
+        uploaded_at_iso TEXT,
+        upload_attempt_count INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_runtime_log_samples_time ON runtime_log_samples(recorded_at_iso DESC)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_runtime_log_samples_upload ON runtime_log_samples(upload_state, recorded_at_iso ASC)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_runtime_log_samples_scope ON runtime_log_samples(scope, recorded_at_iso DESC)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_runtime_log_samples_level ON runtime_log_samples(level, recorded_at_iso DESC)',
+  );
 }
 
 extension<T> on List<T> {

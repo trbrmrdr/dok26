@@ -13,6 +13,7 @@ const router = Router();
 const SCHEMA = SchemaUtils.getSchemaName();
 
 type ChunkTable = "location_chunks" | "health_chunks" | "runtime_log_chunks" | "device_snapshots";
+type AdminRecord = Record<string, any>;
 
 const DEFAULT_SORT_BY_TABLE: Record<ChunkTable | "device_diagnostics_latest", string> = {
   device_diagnostics_latest: "last_seen_at",
@@ -87,6 +88,27 @@ const firstValue = (value: unknown): string | undefined => {
   return String(value);
 };
 
+const parseLimit = (value: unknown, fallback: number, max: number): number => {
+  const parsed = Number.parseInt(firstValue(value) || "", 10);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return fallback;
+  }
+  return Math.min(parsed, max);
+};
+
+const parseDateValue = (value: unknown): Date | null => {
+  const raw = firstValue(value);
+  if (!raw) {
+    return null;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const hasTimeRange = (query: Record<string, unknown>): boolean => {
+  return Boolean(parseDateValue(query.from) || parseDateValue(query.to));
+};
+
 const addDeviceInfoFilters = (
   where: string[],
   values: unknown[],
@@ -114,6 +136,46 @@ const addDeviceInfoFilters = (
   if (status) {
     values.push(status);
     where.push(`d.status = $${values.length}`);
+  }
+};
+
+const addTimeOverlapFilters = (
+  where: string[],
+  values: unknown[],
+  query: Record<string, unknown>,
+  alias: string,
+  startColumn: string,
+  endColumn: string
+): void => {
+  const from = parseDateValue(query.from);
+  const to = parseDateValue(query.to);
+
+  if (from) {
+    values.push(from);
+    where.push(`${alias}.${SchemaUtils.quoteIdent(endColumn)} >= $${values.length}`);
+  }
+  if (to) {
+    values.push(to);
+    where.push(`${alias}.${SchemaUtils.quoteIdent(startColumn)} <= $${values.length}`);
+  }
+};
+
+const addTimestampRangeFilters = (
+  where: string[],
+  values: unknown[],
+  query: Record<string, unknown>,
+  expression: string
+): void => {
+  const from = parseDateValue(query.from);
+  const to = parseDateValue(query.to);
+
+  if (from) {
+    values.push(from);
+    where.push(`${expression} >= $${values.length}`);
+  }
+  if (to) {
+    values.push(to);
+    where.push(`${expression} <= $${values.length}`);
   }
 };
 
@@ -200,6 +262,374 @@ const scopeDeviceSummary = (device: Record<string, unknown>) => ({
   last_location_at: device.last_location_at,
   last_health_at: device.last_health_at
 });
+
+const EVENT_TIME_SQL = `CASE
+  WHEN event.value ? 't'
+    AND event.value ->> 't' ~ '^\\d{4}-\\d{2}-\\d{2}'
+  THEN (event.value ->> 't')::timestamptz
+  ELSE item.recorded_end_at
+END`;
+const HEALTH_SAMPLE_TIME_SQL = `CASE
+  WHEN sample.value ? 't'
+    AND sample.value ->> 't' ~ '^\\d{4}-\\d{2}-\\d{2}'
+  THEN (sample.value ->> 't')::timestamptz
+  ELSE item.recorded_end_at
+END`;
+
+const jsonRecord = (value: unknown): AdminRecord => {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as AdminRecord
+    : {};
+};
+
+const textArray = (value: unknown): string[] => {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => String(item || "").trim())
+      .filter(Boolean);
+  }
+  if (typeof value === "string") {
+    return value.split(",").map((item) => item.trim()).filter(Boolean);
+  }
+  return [];
+};
+
+const eventField = (event: AdminRecord, context: AdminRecord, ...keys: string[]): unknown => {
+  for (const key of keys) {
+    const value = event[key] ?? context[key];
+    if (value != null && value !== "") {
+      return value;
+    }
+  }
+  return null;
+};
+
+const runtimeEventResponse = (row: AdminRecord): AdminRecord => {
+  const event = jsonRecord(row.event);
+  const context = jsonRecord(event.context);
+  const index = Number(row.event_index || 0);
+  const tags = [
+    ...new Set([
+      ...textArray(event.tags),
+      ...textArray(context.tags)
+    ])
+  ];
+
+  return {
+    id: `${row.chunk_id}:${index}`,
+    chunk_id: row.chunk_id,
+    chunk_key: row.chunk_key,
+    event_index: index,
+    device_id: row.device_id,
+    source_device_id: row.device_id,
+    source_app_version: row.source_app_version,
+    source_package_name: row.source_package_name,
+    source_device_label: row.source_device_label,
+    source_device_status: row.source_device_status,
+    t: event.t || row.event_time,
+    level: event.level || row.max_level || "info",
+    scope: event.scope || "runtime",
+    message: event.message || "",
+    tags,
+    operation: eventField(event, context, "operation"),
+    stage: eventField(event, context, "stage"),
+    result: eventField(event, context, "result"),
+    durationMs: eventField(event, context, "durationMs", "duration_ms"),
+    adapterId: eventField(event, context, "adapterId", "adapter_id", "sourceAdapterId", "source_adapter_id"),
+    sourcePackageName: eventField(event, context, "sourcePackageName", "source_package_name"),
+    measuredAtIso: eventField(event, context, "measuredAtIso", "measured_at_iso"),
+    receivedAtIso: eventField(event, context, "receivedAtIso", "received_at_iso"),
+    localRecordId: eventField(event, context, "localRecordId", "local_record_id"),
+    chunkKey: eventField(event, context, "chunkKey", "chunk_key"),
+    snapshotKey: eventField(event, context, "snapshotKey", "snapshot_key"),
+    error: eventField(event, context, "error"),
+    stackTrace: eventField(event, context, "stackTrace", "stack_trace"),
+    event,
+    context,
+    recorded_start_at: row.recorded_start_at,
+    recorded_end_at: row.recorded_end_at,
+    received_at: row.received_at
+  };
+};
+
+const addRuntimeEventFilters = (
+  where: string[],
+  values: unknown[],
+  query: Record<string, unknown>
+): void => {
+  addTimestampRangeFilters(where, values, query, EVENT_TIME_SQL);
+  const level = firstValue(query.level ?? query.logLevel ?? query.log_level);
+  const eventScope = firstValue(query.scopeFilter ?? query.eventScope ?? query.logScope ?? query.log_scope);
+  const tag = firstValue(query.tag ?? query.tags ?? query.logTag ?? query.log_tag);
+  const text = firstValue(query.text ?? query.search ?? query.q);
+  const operation = firstValue(query.operation);
+  const stage = firstValue(query.stage);
+  const result = firstValue(query.result);
+
+  if (level) {
+    values.push(level.toLowerCase());
+    where.push(`LOWER(COALESCE(event.value ->> 'level', item.max_level)) = $${values.length}`);
+  }
+  if (eventScope) {
+    values.push(`%${eventScope}%`);
+    where.push(`COALESCE(event.value ->> 'scope', 'runtime') ILIKE $${values.length}`);
+  }
+  if (tag) {
+    values.push(`%${tag}%`);
+    where.push(`EXISTS (
+      SELECT 1
+      FROM jsonb_array_elements_text(
+        CASE
+          WHEN jsonb_typeof(event.value -> 'tags') = 'array' THEN event.value -> 'tags'
+          WHEN jsonb_typeof(event.value #> '{context,tags}') = 'array' THEN event.value #> '{context,tags}'
+          ELSE '[]'::jsonb
+        END
+      ) AS tag_item(value)
+      WHERE tag_item.value ILIKE $${values.length}
+    )`);
+  }
+  if (text) {
+    values.push(`%${text}%`);
+    where.push(`(
+      COALESCE(event.value ->> 'message', '') ILIKE $${values.length}
+      OR COALESCE(event.value ->> 'scope', '') ILIKE $${values.length}
+      OR item.chunk_key ILIKE $${values.length}
+      OR event.value::text ILIKE $${values.length}
+    )`);
+  }
+  if (operation) {
+    values.push(`%${operation}%`);
+    where.push(`COALESCE(event.value ->> 'operation', event.value #>> '{context,operation}', '') ILIKE $${values.length}`);
+  }
+  if (stage) {
+    values.push(`%${stage}%`);
+    where.push(`COALESCE(event.value ->> 'stage', event.value #>> '{context,stage}', '') ILIKE $${values.length}`);
+  }
+  if (result) {
+    values.push(`%${result}%`);
+    where.push(`COALESCE(event.value ->> 'result', event.value #>> '{context,result}', '') ILIKE $${values.length}`);
+  }
+};
+
+const queryRuntimeEvents = async (
+  scope: Awaited<ReturnType<typeof resolveAdminDeviceScope>>,
+  query: Record<string, unknown>,
+  pagination = parsePagination(query, { defaultSort: "t", defaultOrder: "DESC", maxPerPage: 1000 })
+) => {
+  const where = ["item.device_id = ANY($1::text[])"];
+  const values: unknown[] = [scope.deviceIds];
+  addDeviceInfoFilters(where, values, query);
+  addRuntimeEventFilters(where, values, query);
+  const order = pagination.order;
+
+  const rows = await db.query<AdminRecord>(
+    `SELECT
+       item.id AS chunk_id,
+       item.device_id,
+       d.app_version AS source_app_version,
+       d.package_name AS source_package_name,
+       d.label AS source_device_label,
+       d.status AS source_device_status,
+       item.chunk_key,
+       item.recorded_start_at,
+       item.recorded_end_at,
+       item.received_at,
+       item.max_level,
+       (event.event_index - 1)::int AS event_index,
+       event.value AS event,
+       ${EVENT_TIME_SQL} AS event_time
+     FROM ${quoteTable("runtime_log_chunks")} item
+     JOIN ${quoteTable("devices")} d ON d.id = item.device_id
+     CROSS JOIN LATERAL jsonb_array_elements(
+       CASE WHEN jsonb_typeof(item.events) = 'array' THEN item.events ELSE '[]'::jsonb END
+     ) WITH ORDINALITY AS event(value, event_index)
+     WHERE ${where.join(" AND ")}
+     ORDER BY ${EVENT_TIME_SQL} ${order}, item.id ${order}, event.event_index ${order}
+     LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+    [...values, pagination.perPage, pagination.offset]
+  );
+  const countRows = await db.query<{ count: number }>(
+    `SELECT COUNT(*)::int AS count
+     FROM ${quoteTable("runtime_log_chunks")} item
+     JOIN ${quoteTable("devices")} d ON d.id = item.device_id
+     CROSS JOIN LATERAL jsonb_array_elements(
+       CASE WHEN jsonb_typeof(item.events) = 'array' THEN item.events ELSE '[]'::jsonb END
+     ) WITH ORDINALITY AS event(value, event_index)
+     WHERE ${where.join(" AND ")}`,
+    values
+  );
+
+  return {
+    data: rows.map(runtimeEventResponse),
+    total: Number(countRows[0]?.count || 0),
+    pagination
+  };
+};
+
+const queryWindowLocationChunks = async (
+  scope: Awaited<ReturnType<typeof resolveAdminDeviceScope>>,
+  query: Record<string, unknown>
+) => {
+  const where = ["item.device_id = ANY($1::text[])"];
+  const values: unknown[] = [scope.deviceIds];
+  addDeviceInfoFilters(where, values, query);
+  addTimeOverlapFilters(where, values, query, "item", "recorded_start_at", "recorded_end_at");
+  const limit = parseLimit(query.locationLimit ?? query.limit, 200, 1000);
+  const chronological = hasTimeRange(query);
+  const rows = await db.query<AdminRecord>(
+    `SELECT ${scopedSelect("location_chunks")}
+     FROM ${quoteTable("location_chunks")} item
+     JOIN ${quoteTable("devices")} d ON d.id = item.device_id
+     WHERE ${where.join(" AND ")}
+     ORDER BY item.recorded_end_at ${chronological ? "ASC" : "DESC"}
+     LIMIT $${values.length + 1}`,
+    [...values, limit]
+  );
+  return chronological ? rows : rows.reverse();
+};
+
+const queryWindowHealthSamples = async (
+  scope: Awaited<ReturnType<typeof resolveAdminDeviceScope>>,
+  query: Record<string, unknown>
+) => {
+  const where = ["item.device_id = ANY($1::text[])"];
+  const values: unknown[] = [scope.deviceIds];
+  addDeviceInfoFilters(where, values, query);
+  addTimestampRangeFilters(where, values, query, HEALTH_SAMPLE_TIME_SQL);
+  const limit = parseLimit(query.healthLimit ?? query.limit, 500, 2000);
+  const chronological = hasTimeRange(query);
+  const rows = await db.query<AdminRecord>(
+    `SELECT
+       item.id AS chunk_id,
+       item.device_id AS source_device_id,
+       d.app_version AS source_app_version,
+       d.package_name AS source_package_name,
+       d.label AS source_device_label,
+       d.status AS source_device_status,
+       item.chunk_key,
+       item.recorded_start_at,
+       item.recorded_end_at,
+       (sample.sample_index - 1)::int AS sample_index,
+       sample.value AS sample,
+       ${HEALTH_SAMPLE_TIME_SQL} AS sample_time
+     FROM ${quoteTable("health_chunks")} item
+     JOIN ${quoteTable("devices")} d ON d.id = item.device_id
+     CROSS JOIN LATERAL jsonb_array_elements(
+       CASE WHEN jsonb_typeof(item.samples) = 'array' THEN item.samples ELSE '[]'::jsonb END
+     ) WITH ORDINALITY AS sample(value, sample_index)
+     WHERE ${where.join(" AND ")}
+     ORDER BY ${HEALTH_SAMPLE_TIME_SQL} ${chronological ? "ASC" : "DESC"}
+     LIMIT $${values.length + 1}`,
+    [...values, limit]
+  );
+
+  const mapped = rows.map((row) => {
+    const sample = jsonRecord(row.sample);
+    const index = Number(row.sample_index || 0);
+    return {
+      id: `${row.chunk_id}:${index}`,
+      chunk_id: row.chunk_id,
+      chunk_key: row.chunk_key,
+      sample_index: index,
+      source_device_id: row.source_device_id,
+      source_app_version: row.source_app_version,
+      source_package_name: row.source_package_name,
+      source_device_label: row.source_device_label,
+      source_device_status: row.source_device_status,
+      timestamp: sample.t || row.sample_time,
+      heart_rate: sample.hr ?? sample.heart_rate ?? null,
+      spo2: sample.spo2 ?? null,
+      steps: sample.steps ?? null,
+      battery: sample.battery ?? null,
+      source: sample.source ?? null,
+      sample,
+      recorded_start_at: row.recorded_start_at,
+      recorded_end_at: row.recorded_end_at
+    };
+  });
+  return chronological ? mapped : mapped.reverse();
+};
+
+const queryWindowSnapshots = async (
+  scope: Awaited<ReturnType<typeof resolveAdminDeviceScope>>,
+  query: Record<string, unknown>
+) => {
+  const where = ["item.device_id = ANY($1::text[])"];
+  const values: unknown[] = [scope.deviceIds];
+  addDeviceInfoFilters(where, values, query);
+  addTimestampRangeFilters(where, values, query, "item.recorded_at");
+  const limit = parseLimit(query.snapshotLimit ?? query.limit, 100, 500);
+  const chronological = hasTimeRange(query);
+  const rows = await db.query<AdminRecord>(
+    `SELECT ${scopedSelect("device_snapshots")}
+     FROM ${quoteTable("device_snapshots")} item
+     JOIN ${quoteTable("devices")} d ON d.id = item.device_id
+     WHERE ${where.join(" AND ")}
+     ORDER BY item.recorded_at ${chronological ? "ASC" : "DESC"}
+     LIMIT $${values.length + 1}`,
+    [...values, limit]
+  );
+  return chronological ? rows : rows.reverse();
+};
+
+const pointTimeInRange = (
+  timestamp: unknown,
+  from: Date | null,
+  to: Date | null
+): boolean => {
+  if (!from && !to) {
+    return true;
+  }
+  const parsed = parseDateValue(timestamp);
+  if (!parsed) {
+    return true;
+  }
+  return (!from || parsed >= from) && (!to || parsed <= to);
+};
+
+const locationPointsFromChunks = (
+  chunks: AdminRecord[],
+  query: Record<string, unknown>
+): AdminRecord[] => {
+  const from = parseDateValue(query.from);
+  const to = parseDateValue(query.to);
+
+  return chunks.flatMap((chunk) => {
+    const points = Array.isArray(chunk.points) ? chunk.points : [];
+    return points
+      .map((rawPoint: unknown, index: number): AdminRecord | null => {
+        const point = jsonRecord(rawPoint);
+        const timestamp = point.t ?? null;
+        if (!pointTimeInRange(timestamp, from, to)) {
+          return null;
+        }
+        return {
+          id: `${chunk.id}:point:${index}`,
+          chunk_id: chunk.id,
+          chunk_key: chunk.chunk_key,
+          point_index: index,
+          device_id: chunk.device_id,
+          source_device_id: chunk.device_id,
+          source_app_version: chunk.source_app_version,
+          source_package_name: chunk.source_package_name,
+          source_device_label: chunk.source_device_label,
+          source_device_status: chunk.source_device_status,
+          timestamp,
+          lat: point.lat ?? point.latitude ?? null,
+          lon: point.lon ?? point.longitude ?? null,
+          accuracy_m: point.acc ?? point.accuracy ?? null,
+          provider: point.p ?? point.provider ?? null,
+          speed: point.sp ?? point.speed ?? null,
+          altitude: point.alt ?? point.altitude ?? null,
+          bearing: point.bearing ?? null,
+          point,
+          recorded_start_at: chunk.recorded_start_at,
+          recorded_end_at: chunk.recorded_end_at
+        };
+      })
+      .filter((point): point is AdminRecord => point != null);
+  });
+};
 
 router.get("/", async (req, res, next) => {
   try {
@@ -319,9 +749,100 @@ router.get("/:deviceId/runtime-log-chunks", async (req, res, next) => {
   }
 });
 
+router.get("/:deviceId/runtime-events", async (req, res, next) => {
+  try {
+    const scope = await resolveAdminDeviceScope(req.params.deviceId, req.query.scope);
+    const result = await queryRuntimeEvents(scope, req.query as Record<string, unknown>);
+
+    res.set("X-Total-Count", String(result.total));
+    res.set("Content-Range", getContentRange("runtime-events", result.total, result.pagination));
+    res.json({
+      device_id: req.params.deviceId,
+      scope: {
+        mode: scope.scope,
+        deviceIds: scope.deviceIds
+      },
+      data: result.data,
+      total: result.total
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get("/:deviceId/snapshots", async (req, res, next) => {
   try {
     await listScopedRows(req, res, "device_snapshots", req.params.deviceId);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/:deviceId/diagnostic-window", async (req, res, next) => {
+  try {
+    const query = req.query as Record<string, unknown>;
+    const scope = await resolveAdminDeviceScope(req.params.deviceId, req.query.scope);
+    const chronological = hasTimeRange(query);
+    const runtimePagination = parsePagination(
+      {
+        ...query,
+        page: 1,
+        perPage: query.runtimeLimit ?? query.perPage ?? 500,
+        order: chronological ? "ASC" : "DESC"
+      },
+      { defaultSort: "t", defaultOrder: chronological ? "ASC" : "DESC", maxPerPage: 2000 }
+    );
+    const [
+      locationChunks,
+      healthSamples,
+      runtimeEvents,
+      snapshots
+    ] = await Promise.all([
+      queryWindowLocationChunks(scope, query),
+      queryWindowHealthSamples(scope, query),
+      queryRuntimeEvents(scope, query, runtimePagination),
+      queryWindowSnapshots(scope, query)
+    ]);
+
+    const locationPoints = locationPointsFromChunks(locationChunks, query);
+    const runtimeEventRows = chronological
+      ? runtimeEvents.data
+      : [...runtimeEvents.data].reverse();
+
+    res.json({
+      device_id: req.params.deviceId,
+      scope: {
+        mode: scope.scope,
+        deviceIds: scope.deviceIds,
+        devices: scope.devices.map((device) =>
+          scopeDeviceSummary(device as Record<string, unknown>)
+        )
+      },
+      filters: {
+        from: firstValue(query.from) || null,
+        to: firstValue(query.to) || null,
+        level: firstValue(query.level ?? query.logLevel ?? query.log_level) || null,
+        eventScope: firstValue(query.scopeFilter ?? query.eventScope ?? query.logScope ?? query.log_scope) || null,
+        tag: firstValue(query.tag ?? query.tags ?? query.logTag ?? query.log_tag) || null,
+        text: firstValue(query.text ?? query.search ?? query.q) || null,
+        operation: firstValue(query.operation) || null,
+        stage: firstValue(query.stage) || null,
+        result: firstValue(query.result) || null
+      },
+      locationChunks,
+      locationPoints,
+      healthSamples,
+      runtimeEvents: runtimeEventRows,
+      runtimeEventsTotal: runtimeEvents.total,
+      snapshots,
+      counts: {
+        locationChunks: locationChunks.length,
+        locationPoints: locationPoints.length,
+        healthSamples: healthSamples.length,
+        runtimeEvents: runtimeEventRows.length,
+        snapshots: snapshots.length
+      }
+    });
   } catch (error) {
     next(error);
   }

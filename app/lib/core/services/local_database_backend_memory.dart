@@ -6,6 +6,7 @@ class _MemoryLocalDatabaseBackend implements LocalDatabaseBackend {
   final List<DeviceMetricRecord> _metrics = <DeviceMetricRecord>[];
   final List<DeviceLocationRecord> _locations = <DeviceLocationRecord>[];
   final List<DeviceStateRecord> _deviceStates = <DeviceStateRecord>[];
+  final List<RuntimeLogRecord> _runtimeLogs = <RuntimeLogRecord>[];
 
   @override
   Future<bool> insertLocation(DeviceLocationRecord record) async {
@@ -53,6 +54,13 @@ class _MemoryLocalDatabaseBackend implements LocalDatabaseBackend {
   Future<bool> insertDeviceState(DeviceStateRecord record) async {
     _deviceStates.removeWhere((item) => item.id == record.id);
     _deviceStates.insert(0, record);
+    return true;
+  }
+
+  @override
+  Future<bool> insertRuntimeLog(RuntimeLogRecord record) async {
+    _runtimeLogs.removeWhere((item) => item.id == record.id);
+    _runtimeLogs.insert(0, record);
     return true;
   }
 
@@ -121,6 +129,17 @@ class _MemoryLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<List<RuntimeLogRecord>> loadRecentRuntimeLogs({
+    int limit = 100,
+  }) async {
+    final items = _runtimeLogs.toList(growable: true);
+    items.sort(
+      (left, right) => right.recordedAtIso.compareTo(left.recordedAtIso),
+    );
+    return items.take(limit).toList(growable: false);
+  }
+
+  @override
   Future<List<DeviceVitalRecord>> loadPendingVitals({int limit = 30}) async {
     return _pendingOldestFirst<DeviceVitalRecord>(
       _vitals,
@@ -155,6 +174,17 @@ class _MemoryLocalDatabaseBackend implements LocalDatabaseBackend {
   }) async {
     return _pendingOldestFirst<DeviceStateRecord>(
       _deviceStates,
+      limit: limit,
+      readIso: (item) => item.recordedAtIso,
+    );
+  }
+
+  @override
+  Future<List<RuntimeLogRecord>> loadPendingRuntimeLogs({
+    int limit = 30,
+  }) async {
+    return _pendingOldestFirst<RuntimeLogRecord>(
+      _runtimeLogs,
       limit: limit,
       readIso: (item) => item.recordedAtIso,
     );
@@ -197,6 +227,36 @@ class _MemoryLocalDatabaseBackend implements LocalDatabaseBackend {
       ids,
       readId: (item) => item.id,
       update: (item) => item.copyWith(uploadState: 'uploaded'),
+    );
+  }
+
+  @override
+  Future<void> markRuntimeLogsUploaded(
+    List<String> ids, {
+    required String uploadedAtIso,
+  }) async {
+    _markUploaded<RuntimeLogRecord>(
+      _runtimeLogs,
+      ids,
+      readId: (item) => item.id,
+      update: (item) => item.copyWith(
+        uploadState: 'uploaded',
+        uploadedAtIso: uploadedAtIso,
+        uploadAttemptCount: item.uploadAttemptCount + 1,
+      ),
+    );
+  }
+
+  @override
+  Future<void> markRuntimeLogsRetryable(List<String> ids) async {
+    _markUploaded<RuntimeLogRecord>(
+      _runtimeLogs,
+      ids,
+      readId: (item) => item.id,
+      update: (item) => item.copyWith(
+        uploadState: 'failed_retryable',
+        uploadAttemptCount: item.uploadAttemptCount + 1,
+      ),
     );
   }
 
@@ -255,6 +315,10 @@ class _MemoryLocalDatabaseBackend implements LocalDatabaseBackend {
           (wardId == null || wardId.isEmpty || item.wardId == wardId) &&
           (deviceId == null || deviceId.isEmpty || item.deviceId == deviceId),
     );
+    if ((wardId == null || wardId.isEmpty) &&
+        (deviceId == null || deviceId.isEmpty)) {
+      _runtimeLogs.clear();
+    }
   }
 
   Iterable<DeviceVitalRecord> _filterVitals({
@@ -328,6 +392,9 @@ class _MemoryLocalDatabaseBackend implements LocalDatabaseBackend {
       return item.uploadState;
     }
     if (item is DeviceStateRecord) {
+      return item.uploadState;
+    }
+    if (item is RuntimeLogRecord) {
       return item.uploadState;
     }
     return '';

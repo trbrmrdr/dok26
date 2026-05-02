@@ -9,11 +9,24 @@ Device detail screen показывает:
 - карточку устройства;
 - data scope: `single`, `linked`, `owner`;
 - фильтры по device record, app version, package и status;
-- recent GPS chunks;
-- health chart;
-- location map;
-- runtime log chunks;
-- device snapshots.
+- компактный device summary;
+- phone configuration editor без raw JSON, с текущим server config, draft-состоянием и индикатором несохранённых изменений;
+- diagnostic window с общим `from/to`, log-фильтрами, map/timeline, табами GPS/health/runtime/snapshots, выделением строк и inspector.
+
+Старые отдельные блоки device detail больше не используются: нижний GPS map, отдельные таблицы location/health/runtime/snapshots, старые графики и общий raw JSON удалены с экрана. Диагностические данные по конкретному устройству читаются через diagnostic window. Конфигурация телефона управляется отдельным UI-редактором без сырого JSON.
+
+Sidebar разделён на две рабочие зоны:
+
+- `Управление` - `Devices`, `Users`, `Device Keys`, `Sync Cursors`;
+- `Логи / данные` - `Location Chunks`, `Health Chunks`, `Runtime Log Chunks`, `Device Snapshots`, `Diagnostics Latest`, `Latest Location`.
+
+`Devices` остаётся точкой входа в отдельный device detail screen. Остальные таблицы работают как обычные CRUD/resources: выбор колонок, фильтры, общий `Search`, сортировка, export, редактирование и удаление для writable таблиц. Read-model таблицы `Diagnostics Latest` и `Latest Location` доступны только для списка/просмотра.
+
+Для построчного чтения runtime logs используется `GET /admin-api/devices/:deviceId/runtime-events`. Endpoint разворачивает `runtime_log_chunks.events`, возвращает `data` + `total`, выставляет `X-Total-Count`/`Content-Range` и поддерживает фильтры `from`, `to`, `level`, `scopeFilter`/`eventScope`, `tag`, `text`, `operation`, `stage`, `result`, `appVersion`, `packageName`, `sourceDeviceId`.
+
+Для единого окна диагностики сервер также отдаёт `GET /admin-api/devices/:deviceId/diagnostic-window`: GPS chunks/points, health samples, runtime events и snapshots в одном time range.
+
+В diagnostic window выделение строк может начинаться из GPS coordinates, GPS chunks, health samples, runtime events или snapshots. Plain click выбирает строку, Ctrl/Cmd-click добавляет или убирает строку, Shift-click выбирает диапазон внутри активной таблицы. Активное выделение задаёт временной диапазон для подсветки остальных таблиц, timeline/map и inspector raw JSON.
 
 ## Linked scope
 

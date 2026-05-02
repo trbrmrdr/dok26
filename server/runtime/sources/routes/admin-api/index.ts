@@ -14,6 +14,8 @@ router.get("/", (_req, res) => {
     endpoints: {
       resources: "/admin-api/resources/:resource",
       devices: "/admin-api/devices",
+      runtimeEvents: "/admin-api/devices/:deviceId/runtime-events",
+      diagnosticWindow: "/admin-api/devices/:deviceId/diagnostic-window",
       charts: "/admin-api/charts/devices/:deviceId/health",
       map: "/admin-api/map/devices/:deviceId/location-geojson"
     }

@@ -218,6 +218,13 @@ class StorageLayer {
     );
   }
 
+  static Future<List<RuntimeLogRecord>> loadRecentRuntimeLogs(
+    StorageLayerContext context, {
+    int limit = 100,
+  }) {
+    return context.localDatabase.loadRecentRuntimeLogs(limit: limit);
+  }
+
   static Future<List<DeviceVitalRecord>> loadPendingVitals(
     StorageLayerContext context, {
     int limit = 30,
@@ -244,6 +251,13 @@ class StorageLayer {
     int limit = 30,
   }) {
     return context.localDatabase.loadPendingDeviceStates(limit: limit);
+  }
+
+  static Future<List<RuntimeLogRecord>> loadPendingRuntimeLogs(
+    StorageLayerContext context, {
+    int limit = 30,
+  }) {
+    return context.localDatabase.loadPendingRuntimeLogs(limit: limit);
   }
 
   static Future<void> markVitalsUploaded(
@@ -274,6 +288,24 @@ class StorageLayer {
     return context.localDatabase.markDeviceStatesUploaded(ids);
   }
 
+  static Future<void> markRuntimeLogsUploaded(
+    StorageLayerContext context,
+    List<String> ids, {
+    required String uploadedAtIso,
+  }) {
+    return context.localDatabase.markRuntimeLogsUploaded(
+      ids,
+      uploadedAtIso: uploadedAtIso,
+    );
+  }
+
+  static Future<void> markRuntimeLogsRetryable(
+    StorageLayerContext context,
+    List<String> ids,
+  ) {
+    return context.localDatabase.markRuntimeLogsRetryable(ids);
+  }
+
   static Future<bool> insertVital(
     StorageLayerContext context,
     DeviceVitalRecord record,
@@ -300,6 +332,13 @@ class StorageLayer {
     DeviceStateRecord record,
   ) {
     return context.localDatabase.insertDeviceState(record);
+  }
+
+  static Future<bool> insertRuntimeLog(
+    StorageLayerContext context,
+    RuntimeLogRecord record,
+  ) {
+    return context.localDatabase.insertRuntimeLog(record);
   }
 
   static Future<void> clearAll(

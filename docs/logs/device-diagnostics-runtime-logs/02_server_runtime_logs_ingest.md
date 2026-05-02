@@ -179,3 +179,13 @@
 - Можно получить развёрнутую ленту runtime events через admin API.
 - Фильтры по времени, level, scope/tag и appVersion работают.
 
+## Рабочий лог
+
+### 2026-05-01
+
+- Проверены `server/docs/rules.md`, `server/docs/api-and-storage.md`, текущий `runtime-log-chunks.service.ts` и `admin-api/devices.ts`.
+- Серверный ingest расширен на canonical fields runtime event: `tags`, `operation`, `stage`, `result`, `durationMs`, `adapterId`, `sourcePackageName`, `measuredAtIso`, `receivedAtIso`, `localRecordId`, `chunkKey`, `snapshotKey`, `error`, `stackTrace`; исходный `context` сохраняется.
+- `summary` runtime chunk теперь содержит `scopes`, `tags`, `operations`, `firstEventAt`, `lastEventAt` вместе с first/last message и warn/error counts.
+- Добавлен admin read API `GET /admin-api/devices/:deviceId/runtime-events` с построчными events, `X-Total-Count`, `Content-Range` и фильтрами по time range, level, event scope, tag, text, operation/stage/result, app/package/source device.
+- В текущем рабочем дереве параллельный контекст уже добавил черновой `diagnostic-window`; эту часть не расширял как отдельную задачу, только сохранил совместимость с runtime-events.
+- Проверка компиляции: `npm run server:type-check` и `npm run server:build` прошли без ошибок.

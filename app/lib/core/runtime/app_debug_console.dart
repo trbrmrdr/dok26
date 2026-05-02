@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:logarte/logarte.dart';
+
+import 'runtime_log_store.dart';
 
 class AppDebugConsole {
   AppDebugConsole._();
@@ -43,12 +47,30 @@ class AppDebugConsole {
   static void log(
     String scope,
     String message, {
+    String? level,
+    Iterable<String> tags = const <String>[],
+    Map<String, Object?> context = const <String, Object?>{},
     Object? error,
     StackTrace? stackTrace,
+    bool persist = true,
   }) {
     final buffer = StringBuffer('[$scope] $message');
     if (error != null) {
       buffer.write('\nerror: $error');
+    }
+
+    if (persist) {
+      unawaited(
+        RuntimeLogStore.appendEvent(
+          scope: scope,
+          level: level,
+          message: message,
+          tags: tags,
+          context: context,
+          error: error,
+          stackTrace: stackTrace,
+        ),
+      );
     }
 
     instance.log(
@@ -69,27 +91,69 @@ class AppDebugConsole {
     DateTime? sentAt,
     DateTime? receivedAt,
     Object? error,
+    bool persist = true,
   }) {
     final normalizedMethod = method.toUpperCase();
+    final safeUrl = _redactedUri(uri);
+    final summarizedRequestBody = _summarizePayload(requestBody);
+    final summarizedResponseBody = error == null
+        ? _summarizePayload(responseBody)
+        : <String, Object?>{
+            'error': error.toString(),
+            if (responseBody != null) 'body': _summarizePayload(responseBody),
+          };
+    if (persist) {
+      unawaited(
+        RuntimeLogStore.appendEvent(
+          scope: 'network',
+          level: _networkLevel(statusCode: statusCode, error: error),
+          message: _networkMessage(
+            method: normalizedMethod,
+            uri: uri,
+            statusCode: statusCode,
+            error: error,
+          ),
+          tags: <String>[
+            'network',
+            normalizedMethod.toLowerCase(),
+            if (statusCode != null) 'http_${statusCode ~/ 100}xx',
+          ],
+          context: <String, Object?>{
+            'operation': 'http_request',
+            'method': normalizedMethod,
+            'url': safeUrl,
+            'path': uri.path,
+            if (statusCode != null) 'statusCode': statusCode,
+            if (sentAt != null) 'sentAtIso': sentAt.toUtc().toIso8601String(),
+            if (receivedAt != null)
+              'receivedAtIso': receivedAt.toUtc().toIso8601String(),
+            if (sentAt != null && receivedAt != null)
+              'durationMs': receivedAt.difference(sentAt).inMilliseconds,
+            'requestHeaders': _redactHeaders(requestHeaders),
+            if (requestBody != null) 'requestBody': summarizedRequestBody,
+            if (responseHeaders != null)
+              'responseHeaders': _redactHeaders(responseHeaders),
+            if (responseBody != null || error != null)
+              'responseBody': summarizedResponseBody,
+          },
+          error: error,
+          recordedAtUtc: sentAt?.toUtc(),
+        ),
+      );
+    }
     instance.network(
       request: NetworkRequestLogarteEntry(
-        url: _redactedUri(uri),
+        url: safeUrl,
         method: normalizedMethod,
         headers: _redactHeaders(requestHeaders),
-        body: _summarizePayload(requestBody),
+        body: summarizedRequestBody,
         sentAt: sentAt,
       ),
       response: NetworkResponseLogarteEntry(
         statusCode: statusCode,
         headers:
             responseHeaders == null ? null : _redactHeaders(responseHeaders),
-        body: error == null
-            ? _summarizePayload(responseBody)
-            : <String, Object?>{
-                'error': error.toString(),
-                if (responseBody != null)
-                  'body': _summarizePayload(responseBody),
-              },
+        body: summarizedResponseBody,
         receivedAt: receivedAt,
       ),
       write: false,
@@ -113,6 +177,30 @@ class AppDebugConsole {
     }
 
     return 'info/$scope';
+  }
+
+  static String _networkLevel({
+    required int? statusCode,
+    required Object? error,
+  }) {
+    if (error != null || (statusCode != null && statusCode >= 500)) {
+      return 'error';
+    }
+    if (statusCode != null && statusCode >= 400) {
+      return 'warn';
+    }
+    return 'info';
+  }
+
+  static String _networkMessage({
+    required String method,
+    required Uri uri,
+    required int? statusCode,
+    required Object? error,
+  }) {
+    final status = statusCode == null ? 'pending' : statusCode.toString();
+    final suffix = error == null ? status : 'failed: $error';
+    return '$method ${uri.path} $suffix';
   }
 
   static String _redactedUri(Uri uri) {
@@ -143,7 +231,8 @@ class AppDebugConsole {
     }
 
     if (value is String) {
-      return value.length <= 800 ? value : '${value.substring(0, 800)}...';
+      final safe = RuntimeLogSanitizer.sanitizeValue(value).toString();
+      return safe.length <= 800 ? safe : '${safe.substring(0, 800)}...';
     }
 
     if (value is Map) {
@@ -178,25 +267,12 @@ class AppDebugConsole {
     }
 
     final text = value.toString();
-    return text.length <= 800 ? text : '${text.substring(0, 800)}...';
+    final safe = RuntimeLogSanitizer.sanitizeValue(text).toString();
+    return safe.length <= 800 ? safe : '${safe.substring(0, 800)}...';
   }
 
   static bool _isSensitiveKey(String key) {
-    final lower = key.toLowerCase();
-    return lower == 'authorization' ||
-        lower == 'x-watch-guard-key' ||
-        lower == 'x-ingest-key' ||
-        lower.contains('token') ||
-        lower.contains('password') ||
-        lower.contains('secret') ||
-        lower.contains('api_key') ||
-        lower.contains('api-key') ||
-        lower == 'apikey' ||
-        lower == 'devicekey' ||
-        lower == 'device_key' ||
-        lower == 'stabledevicekey' ||
-        lower == 'stable_device_key' ||
-        lower == 'serverstabledevicekey';
+    return RuntimeLogSanitizer.isSensitiveKey(key);
   }
 }
 

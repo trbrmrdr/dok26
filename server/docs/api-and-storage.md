@@ -82,10 +82,23 @@ Runtime log chunk:
   "deviceId": "server-device-id",
   "chunkKey": "runtime:first:last:count",
   "events": [
-    { "t": "2026-04-30T10:00:00.000Z", "level": "info", "scope": "upload", "message": "Uploaded health chunk", "context": {} }
+    {
+      "t": "2026-04-30T10:00:00.000Z",
+      "level": "info",
+      "scope": "upload",
+      "message": "Uploaded health chunk",
+      "tags": ["upload", "health"],
+      "operation": "upload_health_chunk",
+      "stage": "response",
+      "result": "success",
+      "durationMs": 420,
+      "context": {}
+    }
   ]
 }
 ```
+
+Runtime events keep canonical diagnostic fields when they arrive at the top level or inside `context`: `tags`, `operation`, `stage`, `result`, `durationMs`, `adapterId`, `sourcePackageName`, `measuredAtIso`, `receivedAtIso`, `localRecordId`, `chunkKey`, `snapshotKey`, `error`, `stackTrace`.
 
 Device snapshot:
 
@@ -109,6 +122,8 @@ Admin API живёт отдельно от mobile API:
 
 - `/admin-api/resources/*` - generic resources;
 - `/admin-api/devices/*` - device detail, chunks, snapshots, runtime logs;
+- `/admin-api/devices/:deviceId/runtime-events` - expanded runtime log events with filters and pagination;
+- `/admin-api/devices/:deviceId/diagnostic-window` - combined diagnostic window for GPS/health/runtime/snapshots;
 - `/admin-api/charts/*` - health/location chart data;
 - `/admin-api/map/*` - location GeoJSON.
 

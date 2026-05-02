@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class DeviceVitalRecord {
   const DeviceVitalRecord({
     required this.id,
@@ -341,6 +343,109 @@ class DeviceStateRecord {
   }
 }
 
+class RuntimeLogRecord {
+  const RuntimeLogRecord({
+    required this.id,
+    required this.recordedAtIso,
+    required this.createdAtIso,
+    required this.scope,
+    required this.level,
+    required this.message,
+    required this.tags,
+    required this.context,
+    required this.uploadState,
+    required this.uploadedAtIso,
+    required this.uploadAttemptCount,
+  });
+
+  final String id;
+  final String recordedAtIso;
+  final String createdAtIso;
+  final String scope;
+  final String level;
+  final String message;
+  final List<String> tags;
+  final Map<String, Object?> context;
+  final String uploadState;
+  final String? uploadedAtIso;
+  final int uploadAttemptCount;
+
+  String? get error {
+    final raw = context['error'];
+    return raw?.toString();
+  }
+
+  String? get stackTrace {
+    final raw = context['stackTrace'];
+    return raw?.toString();
+  }
+
+  RuntimeLogRecord copyWith({
+    String? uploadState,
+    String? uploadedAtIso,
+    int? uploadAttemptCount,
+  }) {
+    return RuntimeLogRecord(
+      id: id,
+      recordedAtIso: recordedAtIso,
+      createdAtIso: createdAtIso,
+      scope: scope,
+      level: level,
+      message: message,
+      tags: tags,
+      context: context,
+      uploadState: uploadState ?? this.uploadState,
+      uploadedAtIso: uploadedAtIso ?? this.uploadedAtIso,
+      uploadAttemptCount: uploadAttemptCount ?? this.uploadAttemptCount,
+    );
+  }
+
+  Map<String, Object?> toMap() => <String, Object?>{
+        'id': id,
+        'recorded_at_iso': recordedAtIso,
+        'created_at_iso': createdAtIso,
+        'scope': scope,
+        'level': level,
+        'message': message,
+        'tags_json': jsonEncode(tags),
+        'context_json': jsonEncode(context),
+        'upload_state': uploadState,
+        'uploaded_at_iso': uploadedAtIso,
+        'upload_attempt_count': uploadAttemptCount,
+      };
+
+  factory RuntimeLogRecord.fromMap(Map<String, Object?> map) {
+    final recordedAtIso = map['recorded_at_iso'] as String? ??
+        map['recordedAtIso'] as String? ??
+        '';
+    final createdAtIso = map['created_at_iso'] as String? ??
+        map['createdAtIso'] as String? ??
+        recordedAtIso;
+    return RuntimeLogRecord(
+      id: map['id'] as String? ?? '',
+      recordedAtIso: recordedAtIso,
+      createdAtIso: createdAtIso,
+      scope: map['scope'] as String? ?? 'runtime',
+      level: map['level'] as String? ?? 'info',
+      message: map['message'] as String? ?? '',
+      tags: _decodeStringList(
+        map['tags_json'] ?? map['tags'] ?? const <String>[],
+      ),
+      context: _decodeObjectMap(
+        map['context_json'] ?? map['context'] ?? const <String, Object?>{},
+      ),
+      uploadState: map['upload_state'] as String? ??
+          map['uploadState'] as String? ??
+          'queued',
+      uploadedAtIso:
+          map['uploaded_at_iso'] as String? ?? map['uploadedAtIso'] as String?,
+      uploadAttemptCount: (map['upload_attempt_count'] as num?)?.toInt() ??
+          (map['uploadAttemptCount'] as num?)?.toInt() ??
+          0,
+    );
+  }
+}
+
 class LocalDatabaseSummary {
   const LocalDatabaseSummary({
     required this.vitalCount,
@@ -386,4 +491,54 @@ class LocalDatabaseSummary {
       lastDeviceState: null,
     );
   }
+}
+
+List<String> _decodeStringList(Object? raw) {
+  final value = _decodeJsonValue(raw);
+  if (value is! List) {
+    return <String>[];
+  }
+  return value
+      .map((item) => item.toString().trim())
+      .where((item) => item.isNotEmpty)
+      .toList(growable: false);
+}
+
+Map<String, Object?> _decodeObjectMap(Object? raw) {
+  final value = _decodeJsonValue(raw);
+  if (value is! Map) {
+    return <String, Object?>{};
+  }
+  return value.map(
+    (key, value) => MapEntry(key.toString(), _normalizeJsonValue(value)),
+  );
+}
+
+Object? _decodeJsonValue(Object? raw) {
+  if (raw is String) {
+    if (raw.trim().isEmpty) {
+      return null;
+    }
+    try {
+      return jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+  return raw;
+}
+
+Object? _normalizeJsonValue(Object? value) {
+  if (value == null || value is String || value is num || value is bool) {
+    return value;
+  }
+  if (value is Map) {
+    return value.map(
+      (key, nested) => MapEntry(key.toString(), _normalizeJsonValue(nested)),
+    );
+  }
+  if (value is Iterable) {
+    return value.map(_normalizeJsonValue).toList(growable: false);
+  }
+  return value.toString();
 }

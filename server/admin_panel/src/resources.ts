@@ -1,15 +1,7 @@
 import { AutoCreate, AutoEdit, AutoList, AutoShow } from "./components/AutoResource";
 import { DeviceShow } from "./components/DeviceDetail";
 
-export const resources = [
-  {
-    name: "users",
-    label: "Users",
-    list: AutoList,
-    edit: AutoEdit,
-    create: AutoCreate,
-    show: AutoShow
-  },
+export const managementResources = [
   {
     name: "devices",
     label: "Devices",
@@ -17,6 +9,14 @@ export const resources = [
     edit: AutoEdit,
     create: AutoCreate,
     show: DeviceShow
+  },
+  {
+    name: "users",
+    label: "Users",
+    list: AutoList,
+    edit: AutoEdit,
+    create: AutoCreate,
+    show: AutoShow
   },
   {
     name: "device_keys",
@@ -33,7 +33,10 @@ export const resources = [
     edit: AutoEdit,
     create: AutoCreate,
     show: AutoShow
-  },
+  }
+] as const;
+
+export const dataResources = [
   {
     name: "location_chunks",
     label: "Location Chunks",
@@ -51,14 +54,6 @@ export const resources = [
     show: AutoShow
   },
   {
-    name: "device_snapshots",
-    label: "Device Snapshots",
-    list: AutoList,
-    edit: AutoEdit,
-    create: AutoCreate,
-    show: AutoShow
-  },
-  {
     name: "runtime_log_chunks",
     label: "Runtime Log Chunks",
     list: AutoList,
@@ -67,11 +62,11 @@ export const resources = [
     show: AutoShow
   },
   {
-    name: "device_map_latest",
-    label: "Map Latest",
+    name: "device_snapshots",
+    label: "Device Snapshots",
     list: AutoList,
-    edit: undefined,
-    create: undefined,
+    edit: AutoEdit,
+    create: AutoCreate,
     show: AutoShow
   },
   {
@@ -81,5 +76,15 @@ export const resources = [
     edit: undefined,
     create: undefined,
     show: AutoShow
+  },
+  {
+    name: "device_map_latest",
+    label: "Latest Location",
+    list: AutoList,
+    edit: undefined,
+    create: undefined,
+    show: AutoShow
   }
 ] as const;
+
+export const resources = [...managementResources, ...dataResources] as const;

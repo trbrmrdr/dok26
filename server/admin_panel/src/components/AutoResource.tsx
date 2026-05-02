@@ -52,6 +52,7 @@ const DATE_TYPES = new Set(["date"]);
 const TIMESTAMP_TYPES = new Set(["timestamp without time zone", "timestamp with time zone"]);
 const READ_ONLY_RESOURCES = new Set(["device_map_latest", "device_diagnostics_latest"]);
 const COMMON_ALWAYS_ON_FILTERS = new Set([
+  "q",
   "device_id",
   "owner_user_id",
   "stable_device_key",
@@ -209,46 +210,49 @@ const makeDateRangeFilters = (column: ColumnMetadata): ReactElement[] => {
 };
 
 const buildFilters = (columns: ColumnMetadata[]): ReactElement[] => {
-  return columns.flatMap((column) => {
-    if (column.name === "id") {
-      return [<TextInput key={column.name} source={column.name} label={column.name} />];
-    }
+  return [
+    <TextInput key="q" source="q" label="Search" alwaysOn />,
+    ...columns.flatMap((column) => {
+      if (column.name === "id") {
+        return [<TextInput key={column.name} source={column.name} label={column.name} />];
+      }
 
-    if (isDateOrTimestampColumn(column)) {
-      return makeDateRangeFilters(column);
-    }
+      if (isDateOrTimestampColumn(column)) {
+        return makeDateRangeFilters(column);
+      }
 
-    if (BOOLEAN_TYPES.has(column.dataType)) {
+      if (BOOLEAN_TYPES.has(column.dataType)) {
+        return (
+          <BooleanInput
+            key={column.name}
+            source={column.name}
+            label={column.name}
+            alwaysOn={COMMON_ALWAYS_ON_FILTERS.has(column.name)}
+          />
+        );
+      }
+
+      if (NUMBER_TYPES.has(column.dataType)) {
+        return (
+          <NumberInput
+            key={column.name}
+            source={column.name}
+            label={column.name}
+            alwaysOn={COMMON_ALWAYS_ON_FILTERS.has(column.name)}
+          />
+        );
+      }
+
       return (
-        <BooleanInput
+        <TextInput
           key={column.name}
           source={column.name}
           label={column.name}
           alwaysOn={COMMON_ALWAYS_ON_FILTERS.has(column.name)}
         />
       );
-    }
-
-    if (NUMBER_TYPES.has(column.dataType)) {
-      return (
-        <NumberInput
-          key={column.name}
-          source={column.name}
-          label={column.name}
-          alwaysOn={COMMON_ALWAYS_ON_FILTERS.has(column.name)}
-        />
-      );
-    }
-
-    return (
-      <TextInput
-        key={column.name}
-        source={column.name}
-        label={column.name}
-        alwaysOn={COMMON_ALWAYS_ON_FILTERS.has(column.name)}
-      />
-    );
-  });
+    })
+  ];
 };
 
 const getDefaultSort = (columns: ColumnMetadata[]): string => {

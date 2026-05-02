@@ -228,6 +228,11 @@ class UploadService {
         metrics,
         effectiveMaxChunkSize,
       );
+      final hasPrimaryDataRows = locations.isNotEmpty ||
+          healthItems.isNotEmpty ||
+          deviceStates.isNotEmpty;
+      final suppressRuntimeOnlyUploadNoise =
+          !hasPrimaryDataRows && runtimeLogs.isNotEmpty;
 
       final headers = _headers();
 
@@ -247,6 +252,7 @@ class UploadService {
         headers: headers,
         prefsState: prefsState,
         deviceRuntime: deviceRuntime,
+        persistNetworkLogs: !suppressRuntimeOnlyUploadNoise,
       );
       serverDeviceId = resolvedIdentity.serverSyncState.serverDeviceId;
       if (serverDeviceId.isEmpty) {
@@ -412,6 +418,7 @@ class UploadService {
             serverBaseUrl: serverBaseUrl,
             path: '/mobile/runtime/log-chunks',
             headers: headers,
+            persistNetworkLog: !suppressRuntimeOnlyUploadNoise,
             body: <String, Object?>{
               'deviceId': serverDeviceId,
               'chunkKey': chunkKey,
@@ -421,6 +428,7 @@ class UploadService {
           );
           await RuntimeLogStore.markUploaded(
             chunk.map((item) => item.id).toList(growable: false),
+            uploadedAtIso: _nowIso(),
           );
           uploadedRuntimeLogs = chunk.length;
           uploadedChunkKeys.add(chunkKey);
@@ -432,8 +440,16 @@ class UploadService {
             headers: headers,
             deviceKey: deviceKey,
             deviceId: serverDeviceId,
+            persistNetworkLog: !suppressRuntimeOnlyUploadNoise,
           );
         } catch (error, stackTrace) {
+          try {
+            await RuntimeLogStore.markRetryable(
+              chunk.map((item) => item.id).toList(growable: false),
+            );
+          } catch (_) {
+            // Keep the original upload failure visible.
+          }
           runtimeLog(
             'upload',
             'Runtime log chunk upload failed.',
@@ -554,6 +570,7 @@ class UploadService {
     required Map<String, String> headers,
     required AppPrefsState prefsState,
     required DeviceRuntimeState deviceRuntime,
+    bool persistNetworkLogs = true,
   }) async {
     final state = await StorageLayer.loadServerSyncState();
     if (state.serverDeviceId.trim().isNotEmpty) {
@@ -562,6 +579,7 @@ class UploadService {
           serverBaseUrl: serverBaseUrl,
           path: '/mobile/devices/${state.serverDeviceId}/bootstrap',
           headers: headers,
+          persistNetworkLog: persistNetworkLogs,
         );
         final refreshedState = _applyBootstrapResponse(state, bootstrap);
         await StorageLayer.saveServerSyncState(refreshedState);
@@ -591,6 +609,7 @@ class UploadService {
       headers: headers,
       prefsState: prefsState,
       deviceRuntime: deviceRuntime,
+      persistNetworkLogs: persistNetworkLogs,
     );
   }
 
@@ -599,6 +618,7 @@ class UploadService {
     required Map<String, String> headers,
     required AppPrefsState prefsState,
     required DeviceRuntimeState deviceRuntime,
+    bool persistNetworkLogs = true,
   }) async {
     final appInstallId = await AppPrefsStore.loadOrCreateAppInstallId();
     final stableDeviceKey =
@@ -616,6 +636,7 @@ class UploadService {
       serverBaseUrl: serverBaseUrl,
       path: '/mobile/devices/register',
       headers: headers,
+      persistNetworkLog: persistNetworkLogs,
       body: <String, Object?>{
         'user': <String, Object?>{
           'externalUserKey': 'local:$appInstallId',
@@ -669,6 +690,7 @@ class UploadService {
         serverBaseUrl: serverBaseUrl,
         path: '/mobile/devices/${nextState.serverDeviceId}/bootstrap',
         headers: headers,
+        persistNetworkLog: persistNetworkLogs,
       );
       nextState = _applyBootstrapResponse(nextState, bootstrap);
       await StorageLayer.saveServerSyncState(nextState);
@@ -757,6 +779,7 @@ class UploadService {
     required String path,
     required Map<String, String> headers,
     required Map<String, Object?> body,
+    bool persistNetworkLog = true,
   }) async {
     return _sendJson(
       method: 'POST',
@@ -764,6 +787,7 @@ class UploadService {
       path: path,
       headers: headers,
       body: body,
+      persistNetworkLog: persistNetworkLog,
     );
   }
 
@@ -772,6 +796,7 @@ class UploadService {
     required String path,
     required Map<String, String> headers,
     required Map<String, Object?> body,
+    bool persistNetworkLog = true,
   }) async {
     return _sendJson(
       method: 'PATCH',
@@ -779,6 +804,7 @@ class UploadService {
       path: path,
       headers: headers,
       body: body,
+      persistNetworkLog: persistNetworkLog,
     );
   }
 
@@ -788,6 +814,7 @@ class UploadService {
     required String path,
     required Map<String, String> headers,
     required Map<String, Object?> body,
+    bool persistNetworkLog = true,
   }) async {
     final uri = _apiUri(serverBaseUrl, path);
     final sentAt = DateTime.now();
@@ -813,6 +840,7 @@ class UploadService {
         responseBody: responseBody,
         sentAt: sentAt,
         receivedAt: receivedAt,
+        persist: persistNetworkLog,
       );
       networkLogged = true;
 
@@ -835,6 +863,7 @@ class UploadService {
           sentAt: sentAt,
           receivedAt: DateTime.now(),
           error: error,
+          persist: persistNetworkLog,
         );
       }
       AppDebugConsole.log(
@@ -842,6 +871,7 @@ class UploadService {
         '$method $path failed.',
         error: error,
         stackTrace: stackTrace,
+        persist: persistNetworkLog,
       );
       rethrow;
     }
@@ -851,6 +881,7 @@ class UploadService {
     required String serverBaseUrl,
     required String path,
     required Map<String, String> headers,
+    bool persistNetworkLog = true,
   }) async {
     final uri = _apiUri(serverBaseUrl, path);
     final sentAt = DateTime.now();
@@ -875,6 +906,7 @@ class UploadService {
         responseBody: responseBody,
         sentAt: sentAt,
         receivedAt: receivedAt,
+        persist: persistNetworkLog,
       );
       networkLogged = true;
 
@@ -896,6 +928,7 @@ class UploadService {
           sentAt: sentAt,
           receivedAt: DateTime.now(),
           error: error,
+          persist: persistNetworkLog,
         );
       }
       AppDebugConsole.log(
@@ -903,6 +936,7 @@ class UploadService {
         'GET $path failed.',
         error: error,
         stackTrace: stackTrace,
+        persist: persistNetworkLog,
       );
       rethrow;
     }
@@ -959,6 +993,7 @@ class UploadService {
     required Map<String, String> headers,
     required String deviceKey,
     required String deviceId,
+    bool persistNetworkLog = true,
   }) async {
     final acceptedAtIso = _nowIso();
     await _updateServerSyncState((state) {
@@ -1000,6 +1035,7 @@ class UploadService {
         serverBaseUrl: serverBaseUrl,
         path: '/mobile/sync/ack',
         headers: headers,
+        persistNetworkLog: persistNetworkLog,
         body: <String, Object?>{
           'deviceId': deviceId,
           'syncScope': scope,
@@ -1162,14 +1198,12 @@ class UploadService {
   static Map<String, Object?> _runtimeLogEvent(RuntimeLogRecord record) {
     return <String, Object?>{
       't': record.recordedAtIso,
+      'createdAtIso': record.createdAtIso,
       'level': record.level,
       'scope': record.scope,
       'message': record.message,
-      if (record.error != null || record.stackTrace != null)
-        'context': <String, Object?>{
-          if (record.error != null) 'error': record.error,
-          if (record.stackTrace != null) 'stackTrace': record.stackTrace,
-        },
+      'tags': record.tags,
+      'context': record.context,
     };
   }
 

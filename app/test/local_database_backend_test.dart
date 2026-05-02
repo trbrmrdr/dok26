@@ -110,6 +110,70 @@ void main() {
 
     await database.dispose();
   });
+
+  test('local database keeps runtime logs after upload', () async {
+    final database = await createLocalDatabaseBackendImpl();
+
+    await database.insertRuntimeLog(
+      _runtimeLog(
+        id: 'newer',
+        recordedAtIso: '2026-04-30T00:02:00.000Z',
+      ),
+    );
+    await database.insertRuntimeLog(
+      _runtimeLog(
+        id: 'older',
+        recordedAtIso: '2026-04-30T00:01:00.000Z',
+      ),
+    );
+
+    final pending = await database.loadPendingRuntimeLogs(limit: 30);
+    expect(pending.map((item) => item.id).toList(), <String>[
+      'older',
+      'newer',
+    ]);
+
+    await database.markRuntimeLogsUploaded(
+      <String>['older'],
+      uploadedAtIso: '2026-04-30T00:03:00.000Z',
+    );
+
+    final nextPending = await database.loadPendingRuntimeLogs(limit: 30);
+    final recent = await database.loadRecentRuntimeLogs(limit: 30);
+
+    expect(nextPending.map((item) => item.id), <String>['newer']);
+    expect(recent.map((item) => item.id), contains('older'));
+    expect(
+      recent.firstWhere((item) => item.id == 'older').uploadState,
+      'uploaded',
+    );
+    expect(
+      recent.firstWhere((item) => item.id == 'older').uploadedAtIso,
+      '2026-04-30T00:03:00.000Z',
+    );
+
+    await database.dispose();
+  });
+
+  test('local database marks runtime logs retryable', () async {
+    final database = await createLocalDatabaseBackendImpl();
+
+    await database.insertRuntimeLog(
+      _runtimeLog(
+        id: 'retry-me',
+        recordedAtIso: '2026-04-30T00:01:00.000Z',
+      ),
+    );
+    await database.markRuntimeLogsRetryable(<String>['retry-me']);
+
+    final pending = await database.loadPendingRuntimeLogs(limit: 30);
+
+    expect(pending, hasLength(1));
+    expect(pending.single.uploadState, 'failed_retryable');
+    expect(pending.single.uploadAttemptCount, 1);
+
+    await database.dispose();
+  });
 }
 
 DeviceVitalRecord _vital({
@@ -174,5 +238,27 @@ DeviceLocationRecord _location({
     accuracyM: 30,
     provider: 'geolocator',
     uploadState: 'queued',
+  );
+}
+
+RuntimeLogRecord _runtimeLog({
+  required String id,
+  required String recordedAtIso,
+}) {
+  return RuntimeLogRecord(
+    id: id,
+    recordedAtIso: recordedAtIso,
+    createdAtIso: recordedAtIso,
+    scope: 'gps',
+    level: 'info',
+    message: 'GPS persisted.',
+    tags: const <String>['gps', 'persisted'],
+    context: const <String, Object?>{
+      'operation': 'collect_location',
+      'result': 'ok',
+    },
+    uploadState: 'queued',
+    uploadedAtIso: null,
+    uploadAttemptCount: 0,
   );
 }
