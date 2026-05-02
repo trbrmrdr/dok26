@@ -1,6 +1,6 @@
 # App status
 
-Дата последней консолидации: 2026-04-30.
+Дата последней консолидации: 2026-05-02.
 
 ## Уже закреплено
 
@@ -12,13 +12,14 @@
 - Android Health Connect bridge подключён для heart rate, SpO2, steps и calories runtime-read.
 - Watch route поддерживает отдельные source adapters: Health Connect, generic BLE, Haylou/FitCloud SDK, Zepp SDK placeholder/internal adapter.
 - Upload отправляет location, health, snapshots и runtime logs на `/api/mobile/*`.
+- Runtime logs переведены в SQLite outbox `runtime_log_samples`; upload оставляет успешные строки локально как `uploaded`.
+- Runtime log events отправляются с датами, `tags` и `context`; чувствительные ключи/headers редактируются до записи и upload.
 - Release APK с Haylou/FitCloud bridge собирался и устанавливался на Redmi Note 8T.
 
 ## Живые зоны риска
 
 - `AppController` ещё остаётся transitional orchestration и требует дальнейшего утончения.
 - `WatchLayer` нужно дальше дробить на discovery, pairing, sync, SDK adapters, persistence и auto-check flow.
-- Runtime logs пока требуют перевода в полноценный SQLite outbox по задаче из `docs/logs/device-diagnostics-runtime-logs/`.
 - Health freshness/dedupe должен опираться на фактический `measuredAtIso`.
 - Реальный Haylou/FitCloud runtime sync нужно проверить на Redmi Note 8T с HAYLOU RT / LS05s.
 

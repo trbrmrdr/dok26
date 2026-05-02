@@ -1,6 +1,6 @@
 # Server status
 
-Дата последней консолидации: 2026-04-30.
+Дата последней консолидации: 2026-05-02.
 
 ## Уже есть
 
@@ -12,14 +12,15 @@
 - Service layer для devices, chunks, snapshots и sync cursors.
 - Chunk-based SQL MVP.
 - React-admin based admin panel.
-- Device detail screen с charts/map/runtime chunks/snapshots.
+- Device detail screen с phone configuration и diagnostic window для GPS/health/runtime events/snapshots.
 - Linked device scopes: `single`, `linked`, `owner`.
+- Runtime log ingest сохраняет расширенные event-поля и отдаёт expanded runtime events через admin API.
+- Diagnostic window API отдаёт GPS chunks/points, health samples, runtime events и snapshots в одном time range.
+- Sidebar разделён на `Управление` и `Логи / данные`, с ручным доступом к storage/read-model таблицам.
 - Compatibility ingest aliases для старых/manual flows.
 
 ## Живые задачи
 
-- Runtime logs нужно перевести в расширенный формат событий и дать expanded read API для админки.
-- Admin diagnostics window должен читать GPS, health, snapshots и runtime events как единую timeline.
 - Server audit events для rejected ingest/auth/rate-limit пока отложены.
 - Production env должен иметь сильные `ADMIN_*` и `DB_*` настройки.
 

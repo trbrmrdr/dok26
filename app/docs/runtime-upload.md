@@ -27,6 +27,21 @@
 - строка помечается uploaded только после успешного ответа сервера;
 - разные типы данных отправляются независимо: сбой health не блокирует GPS.
 
+## Runtime logs outbox
+
+Runtime logs являются длинным локальным потоком и хранятся в SQLite-таблице `runtime_log_samples`.
+
+Правила:
+
+- `runtimeLog(...)`, прямые `AppDebugConsole.log(...)` и `AppDebugConsole.network(...)` пишут события в устойчивый outbox;
+- текущая Logarte/debug-консоль остаётся визуальным отображением и не заменяет локальное хранилище;
+- pending upload читает runtime logs oldest-first, максимум по 30 events;
+- после успешного upload строки не удаляются, а помечаются `upload_state=uploaded` и получают `uploaded_at_iso`;
+- retry использует стабильный `chunkKey = runtime:<firstEventId>:<lastEventId>:<count>`;
+- `tags` и `context` отправляются вместе с событием, а чувствительные ключи/headers редактируются до записи и отправки;
+- повторяющиеся info-level tick/skipped/no-pending события троттлятся локально, warn/error/fatal не троттлятся;
+- успешный flush, в котором были только runtime logs, не создаёт новые info-level self-logs о загрузке логов.
+
 ## Upload defaults
 
 Текущие дефолты MVP:

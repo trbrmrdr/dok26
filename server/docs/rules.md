@@ -42,6 +42,29 @@ Mobile ingest принимает chunks:
 
 Повторный upload того же `chunk_key` не должен создавать дубль.
 
+Runtime log events нормализуются без потери диагностических полей. Сервер должен сохранять поля, пришедшие на верхнем уровне event или внутри `context`:
+
+- `tags`;
+- `operation`;
+- `stage`;
+- `result`;
+- `durationMs`;
+- `adapterId`;
+- `sourcePackageName`;
+- `measuredAtIso`;
+- `receivedAtIso`;
+- `localRecordId`;
+- `chunkKey`;
+- `snapshotKey`;
+- `error`;
+- `stackTrace`.
+
+`runtime_log_chunks.summary` должен оставаться компактным read-helper: first/last message, warn/error counts, scopes, tags, operations и границы времени events.
+
 ## Admin
 
 Админка является рабочим инструментом разработки и диагностики. Она должна показывать не только generic CRUD, но и device detail, linked device scopes, charts, map и runtime diagnostics.
+
+Device detail читает GPS, health, runtime events и snapshots через diagnostic window как единую временную историю. Старые отдельные device-detail блоки для тех же потоков не должны возвращаться как основной UX.
+
+Generic storage/read-model таблицы в sidebar допустимы как ручной диагностический доступ, но основной рабочий путь по конкретному телефону остаётся `Devices` -> device detail -> diagnostic window.

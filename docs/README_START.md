@@ -86,6 +86,4 @@ Log-файл при этом остаётся историей задачи, н�
 
 ## Активные task logs
 
-- [Device identity, runtime logs, admin diagnostics](logs/2026-04-30-device-identity-runtime-logs-admin-diagnostics.md)
-- [Device diagnostics runtime logs split](logs/device-diagnostics-runtime-logs/00_overview.md)
-- [Admin linked phone geo scope](logs/2026-04-30-admin-linked-phone-geo-scope.md)
+Активных task logs сейчас нет.

@@ -50,6 +50,7 @@ Foreground UI и background/headless runtime должны работать че�
 - `metric_samples`
 - `location_samples`
 - `device_state_samples`
+- `runtime_log_samples`
 
 Новые длинные потоки должны добавляться в SQLite только если они реально нужны как история или outbox.
 
