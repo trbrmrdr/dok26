@@ -1,5 +1,6 @@
 import db from "../database/connection";
 import { DeviceRow, resolveDevice, verifyDeviceKeyIfConfigured } from "./devices.service";
+import { sourceAppIdentityFromPayload } from "./source-app-identity";
 import { updateCursor } from "./sync-cursors.service";
 import { snapshotKeyFor } from "../utils/ids";
 import { asObject, cleanText, jsonbParam, JsonObject, textOr } from "../utils/json";
@@ -9,6 +10,7 @@ export const storeSnapshot = async (payload: JsonObject): Promise<JsonObject> =>
   const body = asObject(payload);
   const device: DeviceRow = await resolveDevice(body);
   await verifyDeviceKeyIfConfigured(device.id, body.deviceKey ?? body.device_key);
+  const sourceApp = sourceAppIdentityFromPayload(body);
 
   const recordedAt = toIso(body.recordedAt ?? body.recorded_at ?? body.recordedAtIso ?? body.recorded_at_iso);
   const snapshotKey = textOr(body.snapshotKey ?? body.snapshot_key, snapshotKeyFor(device.id, recordedAt));
@@ -18,11 +20,13 @@ export const storeSnapshot = async (payload: JsonObject): Promise<JsonObject> =>
 
   const rows = await db.query<{ id: string }>(
     `INSERT INTO device_snapshots (
-       owner_user_id, device_id, snapshot_key, recorded_at, runtime_state, permission_state,
+       owner_user_id, device_id, snapshot_key, source_app_version, source_package_name, recorded_at, runtime_state, permission_state,
        health_connect_state, location_state, app_state, raw
-     ) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb)
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11::jsonb, $12::jsonb)
      ON CONFLICT (device_id, snapshot_key)
      DO UPDATE SET
+       source_app_version = EXCLUDED.source_app_version,
+       source_package_name = EXCLUDED.source_package_name,
        recorded_at = EXCLUDED.recorded_at,
        runtime_state = EXCLUDED.runtime_state,
        permission_state = EXCLUDED.permission_state,
@@ -36,6 +40,8 @@ export const storeSnapshot = async (payload: JsonObject): Promise<JsonObject> =>
       device.owner_user_id,
       device.id,
       snapshotKey,
+      sourceApp.sourceAppVersion,
+      sourceApp.sourcePackageName,
       recordedAt,
       jsonbParam(asObject(body.runtimeState ?? body.runtime_state)),
       jsonbParam(permissionState),

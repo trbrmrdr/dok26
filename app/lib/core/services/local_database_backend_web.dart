@@ -332,6 +332,12 @@ class _WebLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<void> clearRuntimeLogs() async {
+    _runtimeLogs.clear();
+    await _persistRuntimeLogs();
+  }
+
+  @override
   Future<LocalDatabaseSummary> loadSummary({
     String? wardId,
     String? deviceId,

@@ -6,6 +6,7 @@ import '../models/server_sync_state.dart';
 import '../models/ward.dart';
 import '../services/local_cache_service.dart';
 import '../services/local_database_backend.dart';
+import '../services/source_app_identity_service.dart';
 
 void _bootLog(String message) {
   developer.log(message, name: 'WatchGuardBoot');
@@ -306,39 +307,53 @@ class StorageLayer {
     return context.localDatabase.markRuntimeLogsRetryable(ids);
   }
 
+  static Future<void> clearRuntimeLogs(StorageLayerContext context) {
+    return context.localDatabase.clearRuntimeLogs();
+  }
+
   static Future<bool> insertVital(
     StorageLayerContext context,
     DeviceVitalRecord record,
-  ) {
-    return context.localDatabase.insertVital(record);
+  ) async {
+    return context.localDatabase.insertVital(
+      await _withSourceAppIdentity(record),
+    );
   }
 
   static Future<bool> insertMetric(
     StorageLayerContext context,
     DeviceMetricRecord record,
-  ) {
-    return context.localDatabase.insertMetric(record);
+  ) async {
+    return context.localDatabase.insertMetric(
+      await _withSourceAppIdentity(record),
+    );
   }
 
   static Future<bool> insertLocation(
     StorageLayerContext context,
     DeviceLocationRecord record,
-  ) {
-    return context.localDatabase.insertLocation(record);
+  ) async {
+    return context.localDatabase.insertLocation(
+      await _withSourceAppIdentity(record),
+    );
   }
 
   static Future<bool> insertDeviceState(
     StorageLayerContext context,
     DeviceStateRecord record,
-  ) {
-    return context.localDatabase.insertDeviceState(record);
+  ) async {
+    return context.localDatabase.insertDeviceState(
+      await _withSourceAppIdentity(record),
+    );
   }
 
   static Future<bool> insertRuntimeLog(
     StorageLayerContext context,
     RuntimeLogRecord record,
-  ) {
-    return context.localDatabase.insertRuntimeLog(record);
+  ) async {
+    return context.localDatabase.insertRuntimeLog(
+      await _withSourceAppIdentity(record),
+    );
   }
 
   static Future<void> clearAll(
@@ -354,6 +369,64 @@ class StorageLayer {
 
   static Future<void> dispose(StorageLayerContext context) =>
       context.localDatabase.dispose();
+
+  static Future<T> _withSourceAppIdentity<T>(T record) async {
+    final identity = await SourceAppIdentityService.current();
+    if (identity.appVersion.isEmpty && identity.packageName.isEmpty) {
+      return record;
+    }
+    if (record is DeviceVitalRecord) {
+      return record.copyWith(
+        sourceAppVersion: record.sourceAppVersion.trim().isEmpty
+            ? identity.appVersion
+            : record.sourceAppVersion,
+        sourceAppPackageName: record.sourceAppPackageName.trim().isEmpty
+            ? identity.packageName
+            : record.sourceAppPackageName,
+      ) as T;
+    }
+    if (record is DeviceMetricRecord) {
+      return record.copyWith(
+        sourceAppVersion: record.sourceAppVersion.trim().isEmpty
+            ? identity.appVersion
+            : record.sourceAppVersion,
+        sourceAppPackageName: record.sourceAppPackageName.trim().isEmpty
+            ? identity.packageName
+            : record.sourceAppPackageName,
+      ) as T;
+    }
+    if (record is DeviceLocationRecord) {
+      return record.copyWith(
+        sourceAppVersion: record.sourceAppVersion.trim().isEmpty
+            ? identity.appVersion
+            : record.sourceAppVersion,
+        sourceAppPackageName: record.sourceAppPackageName.trim().isEmpty
+            ? identity.packageName
+            : record.sourceAppPackageName,
+      ) as T;
+    }
+    if (record is DeviceStateRecord) {
+      return record.copyWith(
+        sourceAppVersion: record.sourceAppVersion.trim().isEmpty
+            ? identity.appVersion
+            : record.sourceAppVersion,
+        sourceAppPackageName: record.sourceAppPackageName.trim().isEmpty
+            ? identity.packageName
+            : record.sourceAppPackageName,
+      ) as T;
+    }
+    if (record is RuntimeLogRecord) {
+      return record.copyWith(
+        sourceAppVersion: record.sourceAppVersion.trim().isEmpty
+            ? identity.appVersion
+            : record.sourceAppVersion,
+        sourceAppPackageName: record.sourceAppPackageName.trim().isEmpty
+            ? identity.packageName
+            : record.sourceAppPackageName,
+      ) as T;
+    }
+    return record;
+  }
 }
 
 class _StoragePrefsStore {

@@ -676,6 +676,7 @@ const tableColumns: Record<SelectionSource, TableColumn[]> = {
     { key: "t", label: "time", render: (row) => formatDateTime(row.t) },
     { key: "level", label: "level", render: (row) => formatValue(row.level) },
     { key: "scope", label: "scope", render: (row) => formatValue(row.scope) },
+    { key: "app", label: "app", render: (row) => formatValue(row.source_app_version) },
     { key: "tags", label: "tags", render: (row) => (row.tags || []).join(", ") || "-" },
     { key: "operation", label: "operation", render: (row) => formatValue(row.operation) },
     { key: "stage", label: "stage", render: (row) => formatValue(row.stage) },

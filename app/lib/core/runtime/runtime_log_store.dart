@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/local_records.dart';
 import '../services/local_database_backend.dart';
+import '../services/source_app_identity_service.dart';
 
 class RuntimeLogSanitizer {
   RuntimeLogSanitizer._();
@@ -315,10 +316,26 @@ class RuntimeLogStore {
     await database.markRuntimeLogsRetryable(ids);
   }
 
+  static Future<void> clear() async {
+    await _writeQueue.catchError((_) {});
+    final database = await _database();
+    await database.clearRuntimeLogs();
+  }
+
   static Future<void> _appendRecord(RuntimeLogRecord record) async {
     try {
       final database = await _database();
-      await database.insertRuntimeLog(record);
+      final identity = await SourceAppIdentityService.current();
+      await database.insertRuntimeLog(
+        record.copyWith(
+          sourceAppVersion: record.sourceAppVersion.trim().isEmpty
+              ? identity.appVersion
+              : record.sourceAppVersion,
+          sourceAppPackageName: record.sourceAppPackageName.trim().isEmpty
+              ? identity.packageName
+              : record.sourceAppPackageName,
+        ),
+      );
     } catch (_) {
       // Logging must never break the runtime path that emitted the log.
     }

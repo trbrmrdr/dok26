@@ -9,39 +9,56 @@ Widget layerSection({
   required String title,
   String? subtitle,
   required Widget child,
+  bool initiallyExpanded = false,
 }) {
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: <Widget>[
-      Text(
-        title,
-        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: AppTokens.text,
-              fontWeight: FontWeight.w800,
-            ),
+  return Theme(
+    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+    child: Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.56),
+        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        border: Border.all(color: AppTokens.line),
       ),
-      if (subtitle != null) ...<Widget>[
-        const SizedBox(height: AppTokens.space8),
-        Text(
-          subtitle,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: AppTokens.textSoft,
-                height: 1.45,
+      child: ExpansionTile(
+        initiallyExpanded: initiallyExpanded,
+        maintainState: true,
+        tilePadding: const EdgeInsets.symmetric(
+          horizontal: AppTokens.space16,
+          vertical: AppTokens.space8,
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(
+          AppTokens.space16,
+          0,
+          AppTokens.space16,
+          AppTokens.space16,
+        ),
+        title: Text(
+          title,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: AppTokens.text,
+                fontWeight: FontWeight.w800,
               ),
         ),
-      ],
-      const SizedBox(height: AppTokens.space12),
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(AppTokens.space16),
-        decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.56),
-          borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-          border: Border.all(color: AppTokens.line),
-        ),
-        child: child,
+        subtitle: subtitle == null
+            ? null
+            : Text(
+                subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppTokens.textSoft,
+                      height: 1.35,
+                    ),
+              ),
+        children: <Widget>[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: child,
+          ),
+        ],
       ),
-    ],
+    ),
   );
 }
 

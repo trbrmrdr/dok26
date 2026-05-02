@@ -6,8 +6,8 @@ export const phoneConfigFormFromPolicy = (policy: AdminRecord | null): PhoneConf
   const notice = policy?.notice || {};
   return {
     revision: String(policy?.revision || ""),
-    latestSyncSeconds: String(policy?.latestSyncSeconds ?? 30),
-    gpsIntervalSeconds: String(policy?.gpsIntervalSeconds ?? 30),
+    latestSyncSeconds: String(policy?.latestSyncSeconds ?? 60),
+    gpsIntervalSeconds: String(policy?.gpsIntervalSeconds ?? 60),
     gpsAccuracyTargetM: String(policy?.gpsAccuracyTargetM ?? 150),
     gpsRetryPoorAccuracySeconds: String(policy?.gpsRetryPoorAccuracySeconds ?? 30),
     gpsMinDistanceM: String(policy?.gpsMinDistanceM ?? 50),
@@ -38,8 +38,8 @@ export const phoneConfigPayloadFromForm = (form: PhoneConfigFormState): AdminRec
   const noticeBody = form.noticeBody.trim();
   return {
     revision,
-    latestSyncSeconds: numberField(form.latestSyncSeconds, 30),
-    gpsIntervalSeconds: numberField(form.gpsIntervalSeconds, 30),
+    latestSyncSeconds: numberField(form.latestSyncSeconds, 60),
+    gpsIntervalSeconds: numberField(form.gpsIntervalSeconds, 60),
     gpsAccuracyTargetM: numberField(form.gpsAccuracyTargetM, 150),
     gpsRetryPoorAccuracySeconds: numberField(form.gpsRetryPoorAccuracySeconds, 30),
     gpsMinDistanceM: numberField(form.gpsMinDistanceM, 50),
@@ -136,8 +136,8 @@ export const phoneConfigPreset = (
   return {
     ...current,
     revision: `normal-${stamp}`,
-    latestSyncSeconds: "30",
-    gpsIntervalSeconds: "30",
+    latestSyncSeconds: "60",
+    gpsIntervalSeconds: "60",
     gpsAccuracyTargetM: "150",
     gpsRetryPoorAccuracySeconds: "30",
     gpsMinDistanceM: "50",

@@ -7,6 +7,10 @@ export interface DeviceDetailResponse {
   device: AdminRecord;
   diagnostics: AdminRecord | null;
   mapLatest: AdminRecord | null;
+  filterOptions?: {
+    appVersions?: string[];
+    packageNames?: string[];
+  };
   scope?: {
     mode: DeviceScopeMode;
     deviceIds: string[];

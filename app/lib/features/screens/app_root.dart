@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/runtime/app_debug_console.dart';
+import '../../core/state/app_controller.dart';
 import '../../core/state/app_scope.dart';
 import '../widgets/permission_center_sheet.dart';
 import 'app_routes.dart';
@@ -21,9 +22,11 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   bool _permissionCenterStateLoaded = false;
   bool _permissionCenterShownOnce = false;
   bool _permissionSheetOpen = false;
+  bool _appUpdatePromptOpen = false;
   bool _permissionReminderDismissedForSession = false;
   bool _bootstrappedPermissionCenter = false;
   bool _permissionResumeCheckRunning = false;
+  String _lastAppUpdatePromptFingerprint = '';
 
   @override
   void initState() {
@@ -173,6 +176,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     // ignore: avoid_print
     print('WG_BOOT app_root: build route=$_currentRoute');
     final controller = AppScope.of(context);
+    _scheduleAppUpdatePrompt(controller);
     final showReminder = _permissionCenterStateLoaded &&
         _permissionCenterShownOnce &&
         controller.hasPermissionAttentionItems &&
@@ -204,6 +208,73 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           ),
       ],
     );
+  }
+
+  void _scheduleAppUpdatePrompt(AppController controller) {
+    final update = controller.appUpdateState;
+    final shouldPrompt =
+        update.awaitingInstallConfirmation || update.installNotCompleted;
+    if (!shouldPrompt || _permissionSheetOpen || _appUpdatePromptOpen) {
+      return;
+    }
+
+    final fingerprint =
+        '${update.status}:${update.latestVersionCode}:${update.downloadFingerprint}';
+    if (fingerprint == _lastAppUpdatePromptFingerprint) {
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _permissionSheetOpen || _appUpdatePromptOpen) {
+        return;
+      }
+      final currentUpdate = AppScope.of(context).appUpdateState;
+      final stillRelevant = currentUpdate.awaitingInstallConfirmation ||
+          currentUpdate.installNotCompleted;
+      if (!stillRelevant) {
+        return;
+      }
+      _openAppUpdatePrompt(fingerprint);
+    });
+  }
+
+  Future<void> _openAppUpdatePrompt(String fingerprint) async {
+    setState(() {
+      _appUpdatePromptOpen = true;
+      _lastAppUpdatePromptFingerprint = fingerprint;
+    });
+    final controller = AppScope.of(context);
+    final update = controller.appUpdateState;
+    final openInstaller = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('APK уже скачан'),
+        content: Text(
+          update.message.trim().isEmpty
+              ? 'Android ждёт подтверждения установки. Можно открыть установщик ещё раз.'
+              : update.message,
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Не сейчас'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Открыть установщик'),
+          ),
+        ],
+      ),
+    );
+    if (openInstaller == true) {
+      await controller.installAppUpdate();
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _appUpdatePromptOpen = false;
+    });
   }
 
   Widget _buildScreen(String route) {

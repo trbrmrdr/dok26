@@ -261,6 +261,11 @@ class _MemoryLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<void> clearRuntimeLogs() async {
+    _runtimeLogs.clear();
+  }
+
+  @override
   Future<LocalDatabaseSummary> loadSummary({
     String? wardId,
     String? deviceId,

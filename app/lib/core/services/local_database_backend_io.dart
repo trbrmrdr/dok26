@@ -297,6 +297,11 @@ class _SqliteLocalDatabaseBackend implements LocalDatabaseBackend {
   }
 
   @override
+  Future<void> clearRuntimeLogs() {
+    return _db.delete('runtime_log_samples');
+  }
+
+  @override
   Future<LocalDatabaseSummary> loadSummary({
     String? wardId,
     String? deviceId,
@@ -590,7 +595,7 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
   _bootLog('db: openDatabase start path=$dbPath');
   final db = await openDatabase(
     dbPath,
-    version: 5,
+    version: 6,
     onCreate: (db, version) async {
       _bootLog('db: onCreate version=$version');
       await db.execute('''
@@ -606,6 +611,8 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
             battery_pct INTEGER NOT NULL,
             source_package_name TEXT NOT NULL DEFAULT '',
             source_label TEXT NOT NULL DEFAULT '',
+            source_app_version TEXT NOT NULL DEFAULT '',
+            source_app_package_name TEXT NOT NULL DEFAULT '',
             upload_state TEXT NOT NULL
           )
         ''');
@@ -625,6 +632,8 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
             window_end_iso TEXT,
             source_package_name TEXT NOT NULL DEFAULT '',
             source_label TEXT NOT NULL DEFAULT '',
+            source_app_version TEXT NOT NULL DEFAULT '',
+            source_app_package_name TEXT NOT NULL DEFAULT '',
             upload_state TEXT NOT NULL
           )
         ''');
@@ -640,6 +649,8 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
             longitude REAL NOT NULL,
             accuracy_m REAL NOT NULL,
             provider TEXT NOT NULL,
+            source_app_version TEXT NOT NULL DEFAULT '',
+            source_app_package_name TEXT NOT NULL DEFAULT '',
             upload_state TEXT NOT NULL
           )
         ''');
@@ -666,6 +677,8 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
             status_text TEXT NOT NULL,
             gatt_service_count INTEGER NOT NULL,
             gatt_characteristic_count INTEGER NOT NULL,
+            source_app_version TEXT NOT NULL DEFAULT '',
+            source_app_package_name TEXT NOT NULL DEFAULT '',
             upload_state TEXT NOT NULL
           )
         ''');
@@ -699,25 +712,29 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
         );
       }
       if (oldVersion < 3) {
-        await _ensureVitalColumn(
+        await _ensureColumn(
           db,
+          tableName: 'vital_samples',
           columnName: 'source_package_name',
           definition: "TEXT NOT NULL DEFAULT ''",
         );
-        await _ensureVitalColumn(
+        await _ensureColumn(
           db,
+          tableName: 'vital_samples',
           columnName: 'source_label',
           definition: "TEXT NOT NULL DEFAULT ''",
         );
       }
       if (oldVersion < 4) {
-        await _ensureVitalColumn(
+        await _ensureColumn(
           db,
+          tableName: 'vital_samples',
           columnName: 'source_package_name',
           definition: "TEXT NOT NULL DEFAULT ''",
         );
-        await _ensureVitalColumn(
+        await _ensureColumn(
           db,
+          tableName: 'vital_samples',
           columnName: 'source_label',
           definition: "TEXT NOT NULL DEFAULT ''",
         );
@@ -737,6 +754,8 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
               window_end_iso TEXT,
               source_package_name TEXT NOT NULL DEFAULT '',
               source_label TEXT NOT NULL DEFAULT '',
+              source_app_version TEXT NOT NULL DEFAULT '',
+              source_app_package_name TEXT NOT NULL DEFAULT '',
               upload_state TEXT NOT NULL
             )
           ''');
@@ -747,22 +766,49 @@ Future<LocalDatabaseBackend> createLocalDatabaseBackendImpl() async {
       if (oldVersion < 5) {
         await _ensureRuntimeLogSchema(db);
       }
+      if (oldVersion < 6) {
+        await _ensureSourceAppColumns(db);
+      }
     },
   );
   _bootLog('db: openDatabase complete');
   return _SqliteLocalDatabaseBackend(db);
 }
 
-Future<void> _ensureVitalColumn(
+Future<void> _ensureColumn(
   Database db, {
+  required String tableName,
   required String columnName,
   required String definition,
 }) async {
-  final rows = await db.rawQuery('PRAGMA table_info(vital_samples)');
+  final rows = await db.rawQuery('PRAGMA table_info($tableName)');
   final exists = rows.any((row) => row['name'] == columnName);
   if (!exists) {
     await db.execute(
-      'ALTER TABLE vital_samples ADD COLUMN $columnName $definition',
+      'ALTER TABLE $tableName ADD COLUMN $columnName $definition',
+    );
+  }
+}
+
+Future<void> _ensureSourceAppColumns(Database db) async {
+  for (final tableName in <String>[
+    'vital_samples',
+    'metric_samples',
+    'location_samples',
+    'device_state_samples',
+    'runtime_log_samples',
+  ]) {
+    await _ensureColumn(
+      db,
+      tableName: tableName,
+      columnName: 'source_app_version',
+      definition: "TEXT NOT NULL DEFAULT ''",
+    );
+    await _ensureColumn(
+      db,
+      tableName: tableName,
+      columnName: 'source_app_package_name',
+      definition: "TEXT NOT NULL DEFAULT ''",
     );
   }
 }
@@ -780,9 +826,12 @@ Future<void> _ensureRuntimeLogSchema(Database db) async {
         context_json TEXT NOT NULL DEFAULT '{}',
         upload_state TEXT NOT NULL DEFAULT 'queued',
         uploaded_at_iso TEXT,
-        upload_attempt_count INTEGER NOT NULL DEFAULT 0
+        upload_attempt_count INTEGER NOT NULL DEFAULT 0,
+        source_app_version TEXT NOT NULL DEFAULT '',
+        source_app_package_name TEXT NOT NULL DEFAULT ''
       )
     ''');
+  await _ensureSourceAppColumns(db);
   await db.execute(
     'CREATE INDEX IF NOT EXISTS idx_runtime_log_samples_time ON runtime_log_samples(recorded_at_iso DESC)',
   );

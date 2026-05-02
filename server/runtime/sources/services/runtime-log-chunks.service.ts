@@ -2,6 +2,7 @@ import db from "../database/connection";
 import { ApiError } from "../middleware/error-handler";
 import { DeviceRow, MAX_CHUNK_ITEMS, resolveDevice, verifyDeviceKeyIfConfigured } from "./devices.service";
 import { updateCursor } from "./sync-cursors.service";
+import { sourceAppIdentityFromPayload } from "./source-app-identity";
 import { chunkKeyFor } from "../utils/ids";
 import { asArray, asObject, cleanText, compactUndefined, jsonbParam, JsonObject, numberOrNull, textOr } from "../utils/json";
 import { maxIso, minIso, toIso } from "../utils/time";
@@ -211,6 +212,7 @@ export const storeRuntimeLogChunk = async (payload: JsonObject): Promise<JsonObj
   const body = asObject(payload);
   const device: DeviceRow = await resolveDevice(body);
   await verifyDeviceKeyIfConfigured(device.id, body.deviceKey ?? body.device_key);
+  const sourceApp = sourceAppIdentityFromPayload(body);
 
   const events = asArray(body.events)
     .map(normalizeLogEvent)
@@ -242,11 +244,13 @@ export const storeRuntimeLogChunk = async (payload: JsonObject): Promise<JsonObj
 
   const rows = await db.query<{ id: string }>(
     `INSERT INTO runtime_log_chunks (
-       owner_user_id, device_id, chunk_key, recorded_start_at, recorded_end_at,
+       owner_user_id, device_id, chunk_key, source_app_version, source_package_name, recorded_start_at, recorded_end_at,
        event_count, max_level, scopes, events, summary
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text[], $9::jsonb, $10::jsonb)
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11::jsonb, $12::jsonb)
      ON CONFLICT (device_id, chunk_key)
      DO UPDATE SET
+       source_app_version = EXCLUDED.source_app_version,
+       source_package_name = EXCLUDED.source_package_name,
        recorded_start_at = EXCLUDED.recorded_start_at,
        recorded_end_at = EXCLUDED.recorded_end_at,
        received_at = CURRENT_TIMESTAMP,
@@ -261,6 +265,8 @@ export const storeRuntimeLogChunk = async (payload: JsonObject): Promise<JsonObj
       device.owner_user_id,
       device.id,
       chunkKey,
+      sourceApp.sourceAppVersion,
+      sourceApp.sourcePackageName,
       startAt,
       endAt,
       events.length,

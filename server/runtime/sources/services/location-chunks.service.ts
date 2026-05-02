@@ -2,6 +2,7 @@ import db from "../database/connection";
 import { ApiError } from "../middleware/error-handler";
 import { DeviceRow, MAX_CHUNK_ITEMS, resolveDevice, verifyDeviceKeyIfConfigured } from "./devices.service";
 import { updateCursor } from "./sync-cursors.service";
+import { sourceAppIdentityFromPayload } from "./source-app-identity";
 import { chunkKeyFor } from "../utils/ids";
 import {
   asArray,
@@ -50,6 +51,7 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
   const body = asObject(payload);
   const device: DeviceRow = await resolveDevice(body);
   await verifyDeviceKeyIfConfigured(device.id, body.deviceKey ?? body.device_key);
+  const sourceApp = sourceAppIdentityFromPayload(body);
 
   const points = asArray(body.points)
     .map(normalizeLocationPoint)
@@ -79,13 +81,15 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
 
   const rows = await db.query<{ id: string }>(
     `INSERT INTO location_chunks (
-       owner_user_id, device_id, chunk_key, source_adapter_id, recorded_start_at, recorded_end_at,
+       owner_user_id, device_id, chunk_key, source_adapter_id, source_app_version, source_package_name, recorded_start_at, recorded_end_at,
        point_count, first_latitude, first_longitude, last_latitude, last_longitude,
        min_accuracy_m, max_accuracy_m, bbox, path_geojson, points, meta
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb)
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb)
      ON CONFLICT (device_id, chunk_key)
      DO UPDATE SET
        source_adapter_id = EXCLUDED.source_adapter_id,
+       source_app_version = EXCLUDED.source_app_version,
+       source_package_name = EXCLUDED.source_package_name,
        recorded_start_at = EXCLUDED.recorded_start_at,
        recorded_end_at = EXCLUDED.recorded_end_at,
        received_at = CURRENT_TIMESTAMP,
@@ -107,6 +111,8 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
       device.id,
       chunkKey,
       textOr(body.sourceAdapterId ?? body.source_adapter_id, "gps"),
+      sourceApp.sourceAppVersion,
+      sourceApp.sourcePackageName,
       startAt,
       endAt,
       points.length,

@@ -19,6 +19,15 @@
 
 Схема лежит в `server/schema.watch_guard_mvp.sql`.
 
+`devices.app_version` и `devices.package_name` являются latest/current полями карточки устройства. Историческая версия приложения хранится на source tables:
+
+- `location_chunks.source_app_version` / `source_package_name`;
+- `health_chunks.source_app_version` / `source_package_name`;
+- `device_snapshots.source_app_version` / `source_package_name`;
+- `runtime_log_chunks.source_app_version` / `source_package_name`.
+
+Старые chunks без этих полей не backfill-ятся. Admin read paths показывают их через fallback к текущим `devices.app_version` / `devices.package_name`.
+
 ## Почему chunks
 
 Телефон отправляет компактные пачки, а сервер делает UPSERT по `(device_id, chunk_key)`.
@@ -55,6 +64,8 @@ Location chunk:
 {
   "deviceId": "server-device-id",
   "chunkKey": "loc:first:last:count",
+  "sourceAppVersion": "1.0.1+34",
+  "sourcePackageName": "online.dok26.watchguard",
   "sourceAdapterId": "gps_only",
   "points": [
     { "t": "2026-04-30T10:00:00.000Z", "lat": 59.9, "lon": 30.3, "acc": 42, "p": "gps" }
@@ -68,6 +79,8 @@ Health chunk:
 {
   "deviceId": "server-device-id",
   "chunkKey": "health:first:last:count",
+  "sourceAppVersion": "1.0.1+34",
+  "sourcePackageName": "online.dok26.watchguard",
   "sourceAdapterId": "haylou_fitcloud_sdk",
   "samples": [
     { "t": "2026-04-30T10:00:00.000Z", "hr": 82, "spo2": 97, "steps": 1400, "battery": 76 }
@@ -81,6 +94,8 @@ Runtime log chunk:
 {
   "deviceId": "server-device-id",
   "chunkKey": "runtime:first:last:count",
+  "sourceAppVersion": "1.0.1+34",
+  "sourcePackageName": "online.dok26.watchguard",
   "events": [
     {
       "t": "2026-04-30T10:00:00.000Z",
@@ -106,6 +121,8 @@ Device snapshot:
 {
   "deviceId": "server-device-id",
   "snapshotKey": "local-device-state-row-id",
+  "sourceAppVersion": "1.0.1+34",
+  "sourcePackageName": "online.dok26.watchguard",
   "recordedAt": "2026-04-30T10:00:00.000Z",
   "runtimeState": {},
   "permissionState": {},

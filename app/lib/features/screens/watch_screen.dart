@@ -39,9 +39,6 @@ class WatchScreen extends BaseScreen {
     final active = controller.activeDevice?.isTestDevice == true
         ? null
         : controller.activeDevice;
-    final deviceEvents = controller.recentTimelineEntries
-        .where((item) => item.kind == RuntimeTimelineKind.device)
-        .toList(growable: false);
     final integrationSummary = controller.watchIntegrationSummary;
 
     return Column(
@@ -377,29 +374,6 @@ class WatchScreen extends BaseScreen {
                       ],
                     );
                   }),
-                ),
-        ),
-        const SizedBox(height: AppTokens.space16),
-        layerSection(
-          context: context,
-          title: 'Логи связи с часами',
-          subtitle:
-              'Последние device-state события и состояния синхронизации, которые уже записаны локально.',
-          child: deviceEvents.isEmpty
-              ? const Text(
-                  'Device-state событий пока нет.',
-                  style: TextStyle(color: AppTokens.textSoft),
-                )
-              : layerGroup(
-                  deviceEvents
-                      .map(
-                        (item) => layerTile(
-                          title: item.title,
-                          subtitle:
-                              '${item.subtitle}\n${controller.formatTimestampLabel(item.measuredAtIso)}${item.qualityLabel == null ? '' : '\n${item.qualityLabel!}'}',
-                        ),
-                      )
-                      .toList(growable: false),
                 ),
         ),
       ],

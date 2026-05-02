@@ -10,6 +10,7 @@ import '../../core/state/app_controller.dart';
 import '../../core/state/app_scope.dart';
 import '../widgets/web_apk_download_strip.dart';
 import '../screens/app_routes.dart';
+import '../widgets/permission_center_sheet.dart';
 
 enum ScreenBranch { neutral, control, trust, signal }
 
@@ -405,6 +406,16 @@ abstract class BaseScreen extends StatelessWidget {
                                                                                 AppTokens.textSoft,
                                                                           ),
                                                                     ),
+                                                                    if (controller
+                                                                        .hasPermissionAttentionItems) ...<Widget>[
+                                                                      const SizedBox(
+                                                                          height:
+                                                                              AppTokens.space12),
+                                                                      _PermissionAttentionStrip(
+                                                                        controller:
+                                                                            controller,
+                                                                      ),
+                                                                    ],
                                                                   ],
                                                                 ),
                                                               ),
@@ -461,6 +472,7 @@ abstract class BaseScreen extends StatelessWidget {
                                       left: showPreviewChrome ? 22 : 14,
                                       bottom: showPreviewChrome ? 48 : 42,
                                       child: _ServerSyncBadge(
+                                        controller: controller,
                                         isAvailable: !controller
                                             .showServerUnavailableBadge,
                                         compactLabel: controller
@@ -470,16 +482,6 @@ abstract class BaseScreen extends StatelessWidget {
                                                 controller
                                                     .lastSuccessfulServerSyncIso,
                                               ),
-                                        expandedLabel: controller
-                                                .showServerUnavailableBadge
-                                            ? controller.serverUnavailableLabel
-                                            : _expandedSyncLabel(
-                                                controller
-                                                    .lastSuccessfulServerSyncIso,
-                                                controller.serverSyncState
-                                                    .lastUploadStatus,
-                                              ),
-                                        onTap: controller.refreshServerSyncNow,
                                       ),
                                     ),
                                   ],
@@ -501,6 +503,76 @@ abstract class BaseScreen extends StatelessWidget {
   }
 }
 
+class _PermissionAttentionStrip extends StatelessWidget {
+  const _PermissionAttentionStrip({required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = controller.permissionAttentionItems;
+    if (items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final first = items.first;
+    final extra = items.length - 1;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppTokens.space12),
+      decoration: BoxDecoration(
+        color: AppTokens.warning.withOpacity(0.18),
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        border: Border.all(color: AppTokens.warning.withOpacity(0.42)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Icon(
+            Icons.lock_open_outlined,
+            color: AppTokens.warning,
+            size: 20,
+          ),
+          const SizedBox(width: AppTokens.space10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  extra > 0
+                      ? '${first.definition.title} и ещё $extra'
+                      : first.definition.title,
+                  style: const TextStyle(
+                    color: AppTokens.text,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  first.statusNote,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppTokens.textSoft,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppTokens.space10),
+          TextButton(
+            onPressed: () => openPermissionCenter(
+              context: context,
+              controller: controller,
+            ),
+            child: const Text('Открыть'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 String _compactSyncLabel(String isoString) {
   final parsed = DateTime.tryParse(isoString);
   if (parsed == null) {
@@ -509,22 +581,6 @@ String _compactSyncLabel(String isoString) {
   final local = parsed.toLocal();
   String two(int value) => value.toString().padLeft(2, '0');
   return 'sync ${two(local.day)}.${two(local.month)} ${two(local.hour)}:${two(local.minute)}';
-}
-
-String _expandedSyncLabel(String isoString, String status) {
-  final parsed = DateTime.tryParse(isoString);
-  if (parsed == null) {
-    return 'Синхронизации ещё не было';
-  }
-  final local = parsed.toLocal();
-  String two(int value) => value.toString().padLeft(2, '0');
-  final date =
-      '${two(local.day)}.${two(local.month)}.${local.year} ${two(local.hour)}:${two(local.minute)}';
-  final trimmedStatus = status.trim();
-  if (trimmedStatus.isEmpty) {
-    return 'Синхронизация: $date';
-  }
-  return 'Синхронизация: $date · $trimmedStatus';
 }
 
 class _AppVersionBadge extends StatelessWidget {
@@ -584,50 +640,42 @@ class _AppVersionBadge extends StatelessWidget {
 
 class _ServerSyncBadge extends StatefulWidget {
   const _ServerSyncBadge({
+    required this.controller,
     required this.isAvailable,
     required this.compactLabel,
-    required this.expandedLabel,
-    required this.onTap,
   });
 
+  final AppController controller;
   final bool isAvailable;
   final String compactLabel;
-  final String expandedLabel;
-  final Future<void> Function() onTap;
 
   @override
   State<_ServerSyncBadge> createState() => _ServerSyncBadgeState();
 }
 
 class _ServerSyncBadgeState extends State<_ServerSyncBadge> {
-  bool _expanded = false;
-  bool _refreshing = false;
+  bool _sheetOpen = false;
 
-  Future<void> _handleTap() async {
-    if (_refreshing) {
-      return;
-    }
-    if (_expanded) {
-      AppDebugConsole.action(
-        'Server status badge collapsed.',
-        scope: 'sync',
-      );
-      setState(() => _expanded = false);
+  Future<void> _openSheet() async {
+    if (_sheetOpen) {
       return;
     }
     AppDebugConsole.action(
-      'Server status badge tapped; manual sync check requested.',
+      'Server status badge tapped; status sheet opened.',
       scope: 'sync',
     );
-    setState(() {
-      _expanded = true;
-      _refreshing = true;
-    });
+    setState(() => _sheetOpen = true);
     try {
-      await widget.onTap();
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => _ServerStatusSheet(controller: widget.controller),
+      );
     } finally {
       if (mounted) {
-        setState(() => _refreshing = false);
+        setState(() => _sheetOpen = false);
       }
     }
   }
@@ -647,34 +695,319 @@ class _ServerSyncBadgeState extends State<_ServerSyncBadge> {
       borderRadius: BorderRadius.circular(999),
       elevation: widget.isAvailable ? 0 : 8,
       child: InkWell(
-        onTap: () => unawaited(_handleTap()),
+        onTap: () => unawaited(_openSheet()),
         borderRadius: BorderRadius.circular(999),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          constraints: BoxConstraints(maxWidth: _expanded ? 260 : 112),
-          padding: EdgeInsets.symmetric(
-            horizontal: _expanded ? 11 : 8,
-            vertical: _expanded ? 8 : 5,
-          ),
+          constraints: const BoxConstraints(maxWidth: 128),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
             border: Border.all(color: borderColor),
           ),
           child: Text(
-            _refreshing
-                ? 'Обновление...'
-                : _expanded
-                    ? widget.expandedLabel
-                    : widget.compactLabel,
+            _sheetOpen ? 'статус...' : widget.compactLabel,
             overflow: TextOverflow.ellipsis,
             maxLines: 1,
             style: TextStyle(
               color: foreground,
-              fontSize: _expanded ? 11 : 10,
+              fontSize: 10,
               fontWeight: FontWeight.w800,
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ServerStatusSheet extends StatefulWidget {
+  const _ServerStatusSheet({required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<_ServerStatusSheet> createState() => _ServerStatusSheetState();
+}
+
+class _ServerStatusSheetState extends State<_ServerStatusSheet> {
+  bool _refreshing = false;
+  bool _updating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(_refreshAll());
+      }
+    });
+  }
+
+  Future<void> _refreshAll() async {
+    if (_refreshing) {
+      return;
+    }
+    setState(() => _refreshing = true);
+    try {
+      await widget.controller.refreshServerSyncNow();
+      await widget.controller.checkAppUpdate(force: true);
+    } finally {
+      if (mounted) {
+        setState(() => _refreshing = false);
+      }
+    }
+  }
+
+  Future<void> _installUpdate() async {
+    if (_updating) {
+      return;
+    }
+    setState(() => _updating = true);
+    try {
+      await widget.controller.installAppUpdate();
+    } finally {
+      if (mounted) {
+        setState(() => _updating = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
+    final sync = controller.serverSyncState;
+    final update = controller.appUpdateState;
+    final installedVersion = controller.appVersionLabel;
+    final latestVersion = update.latestVersionLabel.trim().isEmpty
+        ? 'нет данных'
+        : update.latestVersionLabel;
+    final canInstall = update.updateAvailable ||
+        update.awaitingInstallConfirmation ||
+        update.installNotCompleted ||
+        update.needsInstallPermission ||
+        update.waitingForAutoDownloadRetry;
+    final installLabel = update.isBusy
+        ? 'Идёт загрузка'
+        : update.awaitingInstallConfirmation
+            ? 'Открыть установщик ещё раз'
+            : update.installNotCompleted
+                ? 'Повторить установку'
+                : update.needsInstallPermission
+                    ? 'Проверить разрешение и открыть'
+                    : 'Обновить сейчас';
+
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 12,
+        right: 12,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 12,
+      ),
+      child: Material(
+        color: AppTokens.surfaceStrong,
+        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 620),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppTokens.space18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    const Expanded(
+                      child: Text(
+                        'Обновление и сервер',
+                        style: TextStyle(
+                          color: AppTokens.text,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppTokens.space12),
+                _SheetStatusGroup(
+                  children: <Widget>[
+                    _SheetStatusRow(
+                      title: 'Сервер',
+                      value: sync.serverAvailable ? 'доступен' : 'недоступен',
+                      detail:
+                          '${sync.lastReachabilityStatus.isEmpty ? 'нет проверки' : sync.lastReachabilityStatus} · ${_timestampOrDash(controller, sync.lastReachabilityAtIso)}',
+                    ),
+                    _SheetStatusRow(
+                      title: 'Последняя выгрузка',
+                      value: _timestampOrDash(
+                        controller,
+                        sync.lastSuccessfulUploadAtIso.isEmpty
+                            ? sync.lastUploadAtIso
+                            : sync.lastSuccessfulUploadAtIso,
+                      ),
+                      detail: sync.lastUploadStatus.isEmpty
+                          ? 'статус ещё не записан'
+                          : sync.lastUploadStatus,
+                    ),
+                    _SheetStatusRow(
+                      title: 'Очередь',
+                      value: controller.localQueueStatusLabel,
+                      detail: sync.lastUploadError.isEmpty
+                          ? 'ошибок последней выгрузки нет'
+                          : sync.lastUploadError,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppTokens.space12),
+                _SheetStatusGroup(
+                  children: <Widget>[
+                    _SheetStatusRow(
+                      title: 'Установлено',
+                      value: installedVersion,
+                      detail: 'текущая версия приложения',
+                    ),
+                    _SheetStatusRow(
+                      title: 'На сервере',
+                      value: latestVersion,
+                      detail:
+                          'File: ${update.latestFileName.trim().isEmpty ? '-' : update.latestFileName}\nBuilt: ${update.latestBuiltAtLabel.trim().isEmpty ? '-' : update.latestBuiltAtLabel}',
+                    ),
+                    _SheetStatusRow(
+                      title: 'Состояние APK',
+                      value: update.status,
+                      detail: update.message.trim().isEmpty
+                          ? 'проверка ещё не запускалась'
+                          : update.message,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppTokens.space16),
+                if (_refreshing)
+                  const LinearProgressIndicator(
+                    minHeight: 6,
+                    color: AppTokens.accent,
+                    backgroundColor: AppTokens.line,
+                  ),
+                if (_refreshing) const SizedBox(height: AppTokens.space12),
+                Wrap(
+                  spacing: AppTokens.space10,
+                  runSpacing: AppTokens.space10,
+                  children: <Widget>[
+                    FilledButton(
+                      onPressed:
+                          _refreshing ? null : () => unawaited(_refreshAll()),
+                      child:
+                          Text(_refreshing ? 'Обновляю...' : 'Обновить сейчас'),
+                    ),
+                    FilledButton.tonal(
+                      onPressed: !canInstall || _updating || update.isBusy
+                          ? null
+                          : () => unawaited(_installUpdate()),
+                      child: Text(_updating ? 'Открываю...' : installLabel),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      child: const Text('Не сейчас'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _timestampOrDash(AppController controller, String isoString) {
+    final label = controller.formatTimestampLabel(isoString);
+    return label.trim().isEmpty ? '-' : label;
+  }
+}
+
+class _SheetStatusGroup extends StatelessWidget {
+  const _SheetStatusGroup({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppTokens.space14),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.62),
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        border: Border.all(color: AppTokens.line),
+      ),
+      child: Column(
+        children: List<Widget>.generate(children.length * 2 - 1, (index) {
+          if (index.isEven) {
+            return children[index ~/ 2];
+          }
+          return const Divider(color: AppTokens.line);
+        }),
+      ),
+    );
+  }
+}
+
+class _SheetStatusRow extends StatelessWidget {
+  const _SheetStatusRow({
+    required this.title,
+    required this.value,
+    required this.detail,
+  });
+
+  final String title;
+  final String value;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppTokens.space8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: AppTokens.text,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  detail,
+                  style: const TextStyle(
+                    color: AppTokens.textSoft,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppTokens.space12),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                color: AppTokens.accent,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

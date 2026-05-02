@@ -14,6 +14,8 @@ class DeviceVitalRecord {
     required this.sourcePackageName,
     required this.sourceLabel,
     required this.uploadState,
+    this.sourceAppVersion = '',
+    this.sourceAppPackageName = '',
   });
 
   final String id;
@@ -28,9 +30,13 @@ class DeviceVitalRecord {
   final String sourcePackageName;
   final String sourceLabel;
   final String uploadState;
+  final String sourceAppVersion;
+  final String sourceAppPackageName;
 
   DeviceVitalRecord copyWith({
     String? uploadState,
+    String? sourceAppVersion,
+    String? sourceAppPackageName,
   }) {
     return DeviceVitalRecord(
       id: id,
@@ -45,6 +51,8 @@ class DeviceVitalRecord {
       sourcePackageName: sourcePackageName,
       sourceLabel: sourceLabel,
       uploadState: uploadState ?? this.uploadState,
+      sourceAppVersion: sourceAppVersion ?? this.sourceAppVersion,
+      sourceAppPackageName: sourceAppPackageName ?? this.sourceAppPackageName,
     );
   }
 
@@ -61,6 +69,8 @@ class DeviceVitalRecord {
         'source_package_name': sourcePackageName,
         'source_label': sourceLabel,
         'upload_state': uploadState,
+        'source_app_version': sourceAppVersion,
+        'source_app_package_name': sourceAppPackageName,
       };
 
   factory DeviceVitalRecord.fromMap(Map<String, Object?> map) {
@@ -77,6 +87,12 @@ class DeviceVitalRecord {
       sourcePackageName: map['source_package_name'] as String? ?? '',
       sourceLabel: map['source_label'] as String? ?? '',
       uploadState: map['upload_state'] as String? ?? 'queued',
+      sourceAppVersion: map['source_app_version'] as String? ??
+          map['sourceAppVersion'] as String? ??
+          '',
+      sourceAppPackageName: map['source_app_package_name'] as String? ??
+          map['sourceAppPackageName'] as String? ??
+          '',
     );
   }
 }
@@ -98,6 +114,8 @@ class DeviceMetricRecord {
     required this.sourcePackageName,
     required this.sourceLabel,
     required this.uploadState,
+    this.sourceAppVersion = '',
+    this.sourceAppPackageName = '',
   });
 
   final String id;
@@ -115,9 +133,13 @@ class DeviceMetricRecord {
   final String sourcePackageName;
   final String sourceLabel;
   final String uploadState;
+  final String sourceAppVersion;
+  final String sourceAppPackageName;
 
   DeviceMetricRecord copyWith({
     String? uploadState,
+    String? sourceAppVersion,
+    String? sourceAppPackageName,
   }) {
     return DeviceMetricRecord(
       id: id,
@@ -135,6 +157,8 @@ class DeviceMetricRecord {
       sourcePackageName: sourcePackageName,
       sourceLabel: sourceLabel,
       uploadState: uploadState ?? this.uploadState,
+      sourceAppVersion: sourceAppVersion ?? this.sourceAppVersion,
+      sourceAppPackageName: sourceAppPackageName ?? this.sourceAppPackageName,
     );
   }
 
@@ -154,6 +178,8 @@ class DeviceMetricRecord {
         'source_package_name': sourcePackageName,
         'source_label': sourceLabel,
         'upload_state': uploadState,
+        'source_app_version': sourceAppVersion,
+        'source_app_package_name': sourceAppPackageName,
       };
 
   factory DeviceMetricRecord.fromMap(Map<String, Object?> map) {
@@ -173,6 +199,12 @@ class DeviceMetricRecord {
       sourcePackageName: map['source_package_name'] as String? ?? '',
       sourceLabel: map['source_label'] as String? ?? '',
       uploadState: map['upload_state'] as String? ?? 'queued',
+      sourceAppVersion: map['source_app_version'] as String? ??
+          map['sourceAppVersion'] as String? ??
+          '',
+      sourceAppPackageName: map['source_app_package_name'] as String? ??
+          map['sourceAppPackageName'] as String? ??
+          '',
     );
   }
 }
@@ -190,6 +222,8 @@ class DeviceLocationRecord {
     required this.accuracyM,
     required this.provider,
     required this.uploadState,
+    this.sourceAppVersion = '',
+    this.sourceAppPackageName = '',
   });
 
   final String id;
@@ -203,12 +237,16 @@ class DeviceLocationRecord {
   final double accuracyM;
   final String provider;
   final String uploadState;
+  final String sourceAppVersion;
+  final String sourceAppPackageName;
 
   String get coordinateLabel =>
       '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}';
 
   DeviceLocationRecord copyWith({
     String? uploadState,
+    String? sourceAppVersion,
+    String? sourceAppPackageName,
   }) {
     return DeviceLocationRecord(
       id: id,
@@ -222,6 +260,8 @@ class DeviceLocationRecord {
       accuracyM: accuracyM,
       provider: provider,
       uploadState: uploadState ?? this.uploadState,
+      sourceAppVersion: sourceAppVersion ?? this.sourceAppVersion,
+      sourceAppPackageName: sourceAppPackageName ?? this.sourceAppPackageName,
     );
   }
 
@@ -237,6 +277,8 @@ class DeviceLocationRecord {
         'accuracy_m': accuracyM,
         'provider': provider,
         'upload_state': uploadState,
+        'source_app_version': sourceAppVersion,
+        'source_app_package_name': sourceAppPackageName,
       };
 
   factory DeviceLocationRecord.fromMap(Map<String, Object?> map) {
@@ -252,6 +294,12 @@ class DeviceLocationRecord {
       accuracyM: (map['accuracy_m'] as num?)?.toDouble() ?? 0,
       provider: map['provider'] as String? ?? 'unknown',
       uploadState: map['upload_state'] as String? ?? 'queued',
+      sourceAppVersion: map['source_app_version'] as String? ??
+          map['sourceAppVersion'] as String? ??
+          '',
+      sourceAppPackageName: map['source_app_package_name'] as String? ??
+          map['sourceAppPackageName'] as String? ??
+          '',
     );
   }
 }
@@ -271,6 +319,8 @@ class DeviceStateRecord {
     required this.gattServiceCount,
     required this.gattCharacteristicCount,
     required this.uploadState,
+    this.sourceAppVersion = '',
+    this.sourceAppPackageName = '',
   });
 
   final String id;
@@ -286,9 +336,13 @@ class DeviceStateRecord {
   final int gattServiceCount;
   final int gattCharacteristicCount;
   final String uploadState;
+  final String sourceAppVersion;
+  final String sourceAppPackageName;
 
   DeviceStateRecord copyWith({
     String? uploadState,
+    String? sourceAppVersion,
+    String? sourceAppPackageName,
   }) {
     return DeviceStateRecord(
       id: id,
@@ -304,6 +358,8 @@ class DeviceStateRecord {
       gattServiceCount: gattServiceCount,
       gattCharacteristicCount: gattCharacteristicCount,
       uploadState: uploadState ?? this.uploadState,
+      sourceAppVersion: sourceAppVersion ?? this.sourceAppVersion,
+      sourceAppPackageName: sourceAppPackageName ?? this.sourceAppPackageName,
     );
   }
 
@@ -321,6 +377,8 @@ class DeviceStateRecord {
         'gatt_service_count': gattServiceCount,
         'gatt_characteristic_count': gattCharacteristicCount,
         'upload_state': uploadState,
+        'source_app_version': sourceAppVersion,
+        'source_app_package_name': sourceAppPackageName,
       };
 
   factory DeviceStateRecord.fromMap(Map<String, Object?> map) {
@@ -339,6 +397,12 @@ class DeviceStateRecord {
       gattCharacteristicCount:
           (map['gatt_characteristic_count'] as num?)?.toInt() ?? 0,
       uploadState: map['upload_state'] as String? ?? 'queued',
+      sourceAppVersion: map['source_app_version'] as String? ??
+          map['sourceAppVersion'] as String? ??
+          '',
+      sourceAppPackageName: map['source_app_package_name'] as String? ??
+          map['sourceAppPackageName'] as String? ??
+          '',
     );
   }
 }
@@ -356,6 +420,8 @@ class RuntimeLogRecord {
     required this.uploadState,
     required this.uploadedAtIso,
     required this.uploadAttemptCount,
+    this.sourceAppVersion = '',
+    this.sourceAppPackageName = '',
   });
 
   final String id;
@@ -369,6 +435,8 @@ class RuntimeLogRecord {
   final String uploadState;
   final String? uploadedAtIso;
   final int uploadAttemptCount;
+  final String sourceAppVersion;
+  final String sourceAppPackageName;
 
   String? get error {
     final raw = context['error'];
@@ -384,6 +452,8 @@ class RuntimeLogRecord {
     String? uploadState,
     String? uploadedAtIso,
     int? uploadAttemptCount,
+    String? sourceAppVersion,
+    String? sourceAppPackageName,
   }) {
     return RuntimeLogRecord(
       id: id,
@@ -397,6 +467,8 @@ class RuntimeLogRecord {
       uploadState: uploadState ?? this.uploadState,
       uploadedAtIso: uploadedAtIso ?? this.uploadedAtIso,
       uploadAttemptCount: uploadAttemptCount ?? this.uploadAttemptCount,
+      sourceAppVersion: sourceAppVersion ?? this.sourceAppVersion,
+      sourceAppPackageName: sourceAppPackageName ?? this.sourceAppPackageName,
     );
   }
 
@@ -412,6 +484,8 @@ class RuntimeLogRecord {
         'upload_state': uploadState,
         'uploaded_at_iso': uploadedAtIso,
         'upload_attempt_count': uploadAttemptCount,
+        'source_app_version': sourceAppVersion,
+        'source_app_package_name': sourceAppPackageName,
       };
 
   factory RuntimeLogRecord.fromMap(Map<String, Object?> map) {
@@ -442,6 +516,12 @@ class RuntimeLogRecord {
       uploadAttemptCount: (map['upload_attempt_count'] as num?)?.toInt() ??
           (map['uploadAttemptCount'] as num?)?.toInt() ??
           0,
+      sourceAppVersion: map['source_app_version'] as String? ??
+          map['sourceAppVersion'] as String? ??
+          '',
+      sourceAppPackageName: map['source_app_package_name'] as String? ??
+          map['sourceAppPackageName'] as String? ??
+          '',
     );
   }
 }

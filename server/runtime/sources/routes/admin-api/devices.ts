@@ -105,6 +105,12 @@ const parseDateValue = (value: unknown): Date | null => {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
+const sourceAppVersionExpression = (alias = "item"): string =>
+  `COALESCE(NULLIF(${alias}.source_app_version, ''), d.app_version)`;
+
+const sourcePackageNameExpression = (alias = "item"): string =>
+  `COALESCE(NULLIF(${alias}.source_package_name, ''), d.package_name)`;
+
 const hasTimeRange = (query: Record<string, unknown>): boolean => {
   return Boolean(parseDateValue(query.from) || parseDateValue(query.to));
 };
@@ -127,11 +133,11 @@ const addDeviceInfoFilters = (
   }
   if (appVersion) {
     values.push(`%${appVersion}%`);
-    where.push(`d.app_version ILIKE $${values.length}`);
+    where.push(`${sourceAppVersionExpression()} ILIKE $${values.length}`);
   }
   if (packageName) {
     values.push(`%${packageName}%`);
-    where.push(`d.package_name ILIKE $${values.length}`);
+    where.push(`${sourcePackageNameExpression()} ILIKE $${values.length}`);
   }
   if (status) {
     values.push(status);
@@ -181,8 +187,8 @@ const addTimestampRangeFilters = (
 
 const scopedSelect = (table: ChunkTable): string => {
   return `item.*,
-    d.app_version AS source_app_version,
-    d.package_name AS source_package_name,
+    ${sourceAppVersionExpression()} AS source_app_version,
+    ${sourcePackageNameExpression()} AS source_package_name,
     d.label AS source_device_label,
     d.status AS source_device_status,
     d.stable_device_key AS source_stable_device_key`;
@@ -202,6 +208,54 @@ const getRecentScopedRows = async (
      LIMIT 10`,
     [deviceIds]
   );
+};
+
+const uniqueSorted = (values: unknown[]): string[] => {
+  return [...new Set(
+    values
+      .map((value) => String(value || "").trim())
+      .filter(Boolean)
+  )].sort((left, right) => left.localeCompare(right));
+};
+
+const querySourceOptions = async (deviceIds: string[]) => {
+  const rows = await db.query<{
+    app_version: string | null;
+    package_name: string | null;
+  }>(
+    `SELECT DISTINCT app_version, package_name
+     FROM (
+       SELECT d.app_version AS app_version, d.package_name AS package_name
+       FROM ${quoteTable("devices")} d
+       WHERE d.id = ANY($1::text[])
+       UNION ALL
+       SELECT ${sourceAppVersionExpression()} AS app_version, ${sourcePackageNameExpression()} AS package_name
+       FROM ${quoteTable("location_chunks")} item
+       JOIN ${quoteTable("devices")} d ON d.id = item.device_id
+       WHERE item.device_id = ANY($1::text[])
+       UNION ALL
+       SELECT ${sourceAppVersionExpression()} AS app_version, ${sourcePackageNameExpression()} AS package_name
+       FROM ${quoteTable("health_chunks")} item
+       JOIN ${quoteTable("devices")} d ON d.id = item.device_id
+       WHERE item.device_id = ANY($1::text[])
+       UNION ALL
+       SELECT ${sourceAppVersionExpression()} AS app_version, ${sourcePackageNameExpression()} AS package_name
+       FROM ${quoteTable("runtime_log_chunks")} item
+       JOIN ${quoteTable("devices")} d ON d.id = item.device_id
+       WHERE item.device_id = ANY($1::text[])
+       UNION ALL
+       SELECT ${sourceAppVersionExpression()} AS app_version, ${sourcePackageNameExpression()} AS package_name
+       FROM ${quoteTable("device_snapshots")} item
+       JOIN ${quoteTable("devices")} d ON d.id = item.device_id
+       WHERE item.device_id = ANY($1::text[])
+     ) source_options
+     WHERE COALESCE(NULLIF(app_version, ''), NULLIF(package_name, '')) IS NOT NULL`,
+    [deviceIds]
+  );
+  return {
+    appVersions: uniqueSorted(rows.map((row) => row.app_version)),
+    packageNames: uniqueSorted(rows.map((row) => row.package_name))
+  };
 };
 
 const listScopedRows = async (
@@ -426,8 +480,8 @@ const queryRuntimeEvents = async (
     `SELECT
        item.id AS chunk_id,
        item.device_id,
-       d.app_version AS source_app_version,
-       d.package_name AS source_package_name,
+       ${sourceAppVersionExpression()} AS source_app_version,
+       ${sourcePackageNameExpression()} AS source_package_name,
        d.label AS source_device_label,
        d.status AS source_device_status,
        item.chunk_key,
@@ -502,8 +556,8 @@ const queryWindowHealthSamples = async (
     `SELECT
        item.id AS chunk_id,
        item.device_id AS source_device_id,
-       d.app_version AS source_app_version,
-       d.package_name AS source_package_name,
+       ${sourceAppVersionExpression()} AS source_app_version,
+       ${sourcePackageNameExpression()} AS source_package_name,
        d.label AS source_device_label,
        d.status AS source_device_status,
        item.chunk_key,
@@ -664,7 +718,8 @@ router.get("/:deviceId", async (req, res, next) => {
       locationChunks,
       healthChunks,
       runtimeLogChunks,
-      snapshots
+      snapshots,
+      sourceOptions
     ] = await Promise.all([
       db.query(
         `SELECT *
@@ -695,7 +750,8 @@ router.get("/:deviceId", async (req, res, next) => {
       getRecentScopedRows("location_chunks", scope.deviceIds, "recorded_end_at"),
       getRecentScopedRows("health_chunks", scope.deviceIds, "recorded_end_at"),
       getRecentScopedRows("runtime_log_chunks", scope.deviceIds, "recorded_end_at"),
-      getRecentScopedRows("device_snapshots", scope.deviceIds, "recorded_at")
+      getRecentScopedRows("device_snapshots", scope.deviceIds, "recorded_at"),
+      querySourceOptions(scope.deviceIds)
     ]);
 
     const counts = Object.fromEntries(countRows.map((row) => [row.source, Number(row.count)]));
@@ -712,6 +768,7 @@ router.get("/:deviceId", async (req, res, next) => {
           scopeDeviceSummary(device as Record<string, unknown>)
         )
       },
+      filterOptions: sourceOptions,
       counts,
       recent: {
         locationChunks,
@@ -796,12 +853,14 @@ router.get("/:deviceId/diagnostic-window", async (req, res, next) => {
       locationChunks,
       healthSamples,
       runtimeEvents,
-      snapshots
+      snapshots,
+      sourceOptions
     ] = await Promise.all([
       queryWindowLocationChunks(scope, query),
       queryWindowHealthSamples(scope, query),
       queryRuntimeEvents(scope, query, runtimePagination),
-      queryWindowSnapshots(scope, query)
+      queryWindowSnapshots(scope, query),
+      querySourceOptions(scope.deviceIds)
     ]);
 
     const locationPoints = locationPointsFromChunks(locationChunks, query);
@@ -829,6 +888,7 @@ router.get("/:deviceId/diagnostic-window", async (req, res, next) => {
         stage: firstValue(query.stage) || null,
         result: firstValue(query.result) || null
       },
+      filterOptions: sourceOptions,
       locationChunks,
       locationPoints,
       healthSamples,

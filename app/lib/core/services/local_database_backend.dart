@@ -77,6 +77,8 @@ abstract class LocalDatabaseBackend {
 
   Future<void> markRuntimeLogsRetryable(List<String> ids);
 
+  Future<void> clearRuntimeLogs();
+
   Future<LocalDatabaseSummary> loadSummary({
     String? wardId,
     String? deviceId,

@@ -74,6 +74,18 @@ Runtime logs являются длинным локальным потоком �
 - stale registration может очистить `serverDeviceId`, но не должна терять стабильную локальную identity;
 - `appVersion`, `packageName`, build и permission state являются диагностикой, а не identity.
 
+## Source app version
+
+`appVersion` и `packageName` устройства остаются latest/current состоянием карточки `devices`, но диагностическая история должна знать, какой билд записал конкретные данные.
+
+Правила:
+
+- local outbox records получают `sourceAppVersion` и `sourceAppPackageName` в момент локальной записи, не в момент upload;
+- pending rows, созданные до обновления приложения, должны уйти с прежней source app version даже если upload случился после update;
+- upload chunk не смешивает разные source app version/package: если в очереди есть old/new rows, они уходят отдельными chunks;
+- chunk payload для GPS, health, runtime logs и snapshots отправляет `sourceAppVersion` и `sourcePackageName` на уровне chunk/snapshot;
+- health sample `sourcePackageName` остаётся package источника данных Health Connect/vendor, а `sourceAppPackageName` относится к нашему приложению.
+
 ## Mobile API
 
 Flutter-клиент использует `/api/mobile/*`:

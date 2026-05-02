@@ -22,7 +22,11 @@ export const DeviceShow = () => {
     : null;
   const detail = useAdminFetch<DeviceDetailResponse>(detailUrl);
   const scopedDevices = detail.data?.scope?.devices || [];
-  const filters = useDeviceFilters(scopedDevices, deviceScope);
+  const filters = useDeviceFilters(
+    scopedDevices,
+    deviceScope,
+    detail.data?.filterOptions
+  );
 
   if (detail.isLoading) {
     return <Loading />;

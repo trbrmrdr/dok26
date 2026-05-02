@@ -228,18 +228,42 @@ class UploadService {
         metrics,
         effectiveMaxChunkSize,
       );
-      final hasPrimaryDataRows = locations.isNotEmpty ||
-          healthItems.isNotEmpty ||
-          deviceStates.isNotEmpty;
+      final locationChunk = _sameSourceAppChunk<DeviceLocationRecord>(
+        locations,
+        effectiveMaxChunkSize,
+        sourceAppVersion: (item) => item.sourceAppVersion,
+        sourceAppPackageName: (item) => item.sourceAppPackageName,
+      );
+      final healthChunk = _sameSourceAppChunk<_HealthPendingItem>(
+        healthItems,
+        effectiveMaxChunkSize,
+        sourceAppVersion: (item) => item.sourceAppVersion,
+        sourceAppPackageName: (item) => item.sourceAppPackageName,
+      );
+      final deviceStateChunk = _sameSourceAppChunk<DeviceStateRecord>(
+        deviceStates,
+        effectiveMaxChunkSize,
+        sourceAppVersion: (item) => item.sourceAppVersion,
+        sourceAppPackageName: (item) => item.sourceAppPackageName,
+      );
+      final runtimeLogChunk = _sameSourceAppChunk<RuntimeLogRecord>(
+        runtimeLogs,
+        effectiveMaxChunkSize,
+        sourceAppVersion: (item) => item.sourceAppVersion,
+        sourceAppPackageName: (item) => item.sourceAppPackageName,
+      );
+      final hasPrimaryDataRows = locationChunk.isNotEmpty ||
+          healthChunk.isNotEmpty ||
+          deviceStateChunk.isNotEmpty;
       final suppressRuntimeOnlyUploadNoise =
-          !hasPrimaryDataRows && runtimeLogs.isNotEmpty;
+          !hasPrimaryDataRows && runtimeLogChunk.isNotEmpty;
 
       final headers = _headers();
 
       if (locations.isEmpty &&
           healthItems.isEmpty &&
           deviceStates.isEmpty &&
-          runtimeLogs.isEmpty) {
+          runtimeLogChunk.isEmpty) {
         return UploadRunResult.skipped(
           emptyVitalIds.isEmpty
               ? 'No pending rows to upload.'
@@ -263,10 +287,9 @@ class UploadService {
         createIfMissing: false,
       );
 
-      if (locations.isNotEmpty) {
-        final chunk =
-            locations.take(effectiveMaxChunkSize).toList(growable: false);
-        final chunkKey = _locationChunkKey(chunk);
+      if (locationChunk.isNotEmpty) {
+        final chunkKey = _locationChunkKey(locationChunk);
+        final sourceAppIdentity = _sourceAppIdentity(locationChunk.first);
         try {
           await _postJson(
             serverBaseUrl: serverBaseUrl,
@@ -276,20 +299,22 @@ class UploadService {
               'deviceId': serverDeviceId,
               'chunkKey': chunkKey,
               if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
-              'sourceAdapterId': _sourceAdapterId(chunk),
-              'points': chunk.map(_locationPoint).toList(growable: false),
+              ..._sourceAppPayload(sourceAppIdentity),
+              'sourceAdapterId': _sourceAdapterId(locationChunk),
+              'points':
+                  locationChunk.map(_locationPoint).toList(growable: false),
             },
           );
           await StorageLayer.markLocationsUploaded(
             storageContext,
-            chunk.map((item) => item.id).toList(growable: false),
+            locationChunk.map((item) => item.id).toList(growable: false),
           );
-          uploadedLocations = chunk.length;
+          uploadedLocations = locationChunk.length;
           uploadedChunkKeys.add(chunkKey);
           await _recordAcceptedChunk(
             scope: 'location',
             chunkKey: chunkKey,
-            pendingCount: max(0, locations.length - chunk.length),
+            pendingCount: max(0, locations.length - locationChunk.length),
             serverBaseUrl: serverBaseUrl,
             headers: headers,
             deviceKey: deviceKey,
@@ -307,10 +332,9 @@ class UploadService {
         }
       }
 
-      if (healthItems.isNotEmpty) {
-        final chunk =
-            healthItems.take(effectiveMaxChunkSize).toList(growable: false);
-        final chunkKey = _healthChunkKey(chunk);
+      if (healthChunk.isNotEmpty) {
+        final chunkKey = _healthChunkKey(healthChunk);
+        final sourceAppIdentity = _sourceAppIdentity(healthChunk.first);
         try {
           await _postJson(
             serverBaseUrl: serverBaseUrl,
@@ -320,31 +344,33 @@ class UploadService {
               'deviceId': serverDeviceId,
               'chunkKey': chunkKey,
               if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
-              'sourceAdapterId': _healthSourceAdapterId(chunk),
-              'samples':
-                  chunk.map((item) => item.sample).toList(growable: false),
+              ..._sourceAppPayload(sourceAppIdentity),
+              'sourceAdapterId': _healthSourceAdapterId(healthChunk),
+              'samples': healthChunk
+                  .map((item) => item.sample)
+                  .toList(growable: false),
             },
           );
           await StorageLayer.markVitalsUploaded(
             storageContext,
-            chunk
+            healthChunk
                 .where((item) => item.vitalId != null)
                 .map((item) => item.vitalId!)
                 .toList(growable: false),
           );
           await StorageLayer.markMetricsUploaded(
             storageContext,
-            chunk
+            healthChunk
                 .where((item) => item.metricId != null)
                 .map((item) => item.metricId!)
                 .toList(growable: false),
           );
-          uploadedHealth = chunk.length;
+          uploadedHealth = healthChunk.length;
           uploadedChunkKeys.add(chunkKey);
           await _recordAcceptedChunk(
             scope: 'health',
             chunkKey: chunkKey,
-            pendingCount: max(0, healthItems.length - chunk.length),
+            pendingCount: max(0, healthItems.length - healthChunk.length),
             serverBaseUrl: serverBaseUrl,
             headers: headers,
             deviceKey: deviceKey,
@@ -362,12 +388,10 @@ class UploadService {
         }
       }
 
-      if (deviceStates.isNotEmpty) {
-        final chunk =
-            deviceStates.take(effectiveMaxChunkSize).toList(growable: false);
+      if (deviceStateChunk.isNotEmpty) {
         final serverSyncState = await StorageLayer.loadServerSyncState();
         try {
-          for (final state in chunk) {
+          for (final state in deviceStateChunk) {
             await _postJson(
               serverBaseUrl: serverBaseUrl,
               path: '/mobile/snapshots',
@@ -384,14 +408,14 @@ class UploadService {
           }
           await StorageLayer.markDeviceStatesUploaded(
             storageContext,
-            chunk.map((item) => item.id).toList(growable: false),
+            deviceStateChunk.map((item) => item.id).toList(growable: false),
           );
-          uploadedDeviceStates = chunk.length;
-          uploadedChunkKeys.addAll(chunk.map((item) => item.id));
+          uploadedDeviceStates = deviceStateChunk.length;
+          uploadedChunkKeys.addAll(deviceStateChunk.map((item) => item.id));
           await _recordAcceptedChunk(
             scope: 'device_state',
-            chunkKey: chunk.last.id,
-            pendingCount: max(0, deviceStates.length - chunk.length),
+            chunkKey: deviceStateChunk.last.id,
+            pendingCount: max(0, deviceStates.length - deviceStateChunk.length),
             serverBaseUrl: serverBaseUrl,
             headers: headers,
             deviceKey: deviceKey,
@@ -409,10 +433,9 @@ class UploadService {
         }
       }
 
-      if (runtimeLogs.isNotEmpty) {
-        final chunk =
-            runtimeLogs.take(effectiveMaxChunkSize).toList(growable: false);
-        final chunkKey = _runtimeLogChunkKey(chunk);
+      if (runtimeLogChunk.isNotEmpty) {
+        final chunkKey = _runtimeLogChunkKey(runtimeLogChunk);
+        final sourceAppIdentity = _sourceAppIdentity(runtimeLogChunk.first);
         try {
           await _postJson(
             serverBaseUrl: serverBaseUrl,
@@ -423,19 +446,21 @@ class UploadService {
               'deviceId': serverDeviceId,
               'chunkKey': chunkKey,
               if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
-              'events': chunk.map(_runtimeLogEvent).toList(growable: false),
+              ..._sourceAppPayload(sourceAppIdentity),
+              'events':
+                  runtimeLogChunk.map(_runtimeLogEvent).toList(growable: false),
             },
           );
           await RuntimeLogStore.markUploaded(
-            chunk.map((item) => item.id).toList(growable: false),
+            runtimeLogChunk.map((item) => item.id).toList(growable: false),
             uploadedAtIso: _nowIso(),
           );
-          uploadedRuntimeLogs = chunk.length;
+          uploadedRuntimeLogs = runtimeLogChunk.length;
           uploadedChunkKeys.add(chunkKey);
           await _recordAcceptedChunk(
             scope: 'runtime_logs',
             chunkKey: chunkKey,
-            pendingCount: max(0, runtimeLogs.length - chunk.length),
+            pendingCount: max(0, runtimeLogs.length - runtimeLogChunk.length),
             serverBaseUrl: serverBaseUrl,
             headers: headers,
             deviceKey: deviceKey,
@@ -445,7 +470,7 @@ class UploadService {
         } catch (error, stackTrace) {
           try {
             await RuntimeLogStore.markRetryable(
-              chunk.map((item) => item.id).toList(growable: false),
+              runtimeLogChunk.map((item) => item.id).toList(growable: false),
             );
           } catch (_) {
             // Keep the original upload failure visible.
@@ -1207,6 +1232,84 @@ class UploadService {
     };
   }
 
+  static List<T> _sameSourceAppChunk<T>(
+    List<T> records,
+    int limit, {
+    required String Function(T item) sourceAppVersion,
+    required String Function(T item) sourceAppPackageName,
+  }) {
+    if (records.isEmpty) {
+      return <T>[];
+    }
+    final firstVersion = sourceAppVersion(records.first).trim();
+    final firstPackageName = sourceAppPackageName(records.first).trim();
+    final result = <T>[];
+    for (final record in records) {
+      if (result.length >= limit) {
+        break;
+      }
+      if (sourceAppVersion(record).trim() != firstVersion ||
+          sourceAppPackageName(record).trim() != firstPackageName) {
+        break;
+      }
+      result.add(record);
+    }
+    return result;
+  }
+
+  static List<T> sameSourceAppChunkForTesting<T>(
+    List<T> records,
+    int limit, {
+    required String Function(T item) sourceAppVersion,
+    required String Function(T item) sourceAppPackageName,
+  }) {
+    return _sameSourceAppChunk(
+      records,
+      limit,
+      sourceAppVersion: sourceAppVersion,
+      sourceAppPackageName: sourceAppPackageName,
+    );
+  }
+
+  static _ChunkSourceAppIdentity _sourceAppIdentity(Object item) {
+    if (item is DeviceLocationRecord) {
+      return _ChunkSourceAppIdentity(
+        appVersion: item.sourceAppVersion,
+        packageName: item.sourceAppPackageName,
+      );
+    }
+    if (item is DeviceStateRecord) {
+      return _ChunkSourceAppIdentity(
+        appVersion: item.sourceAppVersion,
+        packageName: item.sourceAppPackageName,
+      );
+    }
+    if (item is RuntimeLogRecord) {
+      return _ChunkSourceAppIdentity(
+        appVersion: item.sourceAppVersion,
+        packageName: item.sourceAppPackageName,
+      );
+    }
+    if (item is _HealthPendingItem) {
+      return _ChunkSourceAppIdentity(
+        appVersion: item.sourceAppVersion,
+        packageName: item.sourceAppPackageName,
+      );
+    }
+    return _ChunkSourceAppIdentity(appVersion: '', packageName: '');
+  }
+
+  static Map<String, Object?> _sourceAppPayload(
+    _ChunkSourceAppIdentity identity,
+  ) {
+    return <String, Object?>{
+      if (identity.appVersion.isNotEmpty)
+        'sourceAppVersion': identity.appVersion,
+      if (identity.packageName.isNotEmpty)
+        'sourcePackageName': identity.packageName,
+    };
+  }
+
   static Map<String, dynamic> _objectValue(Object? value) {
     if (value is Map) {
       return value.cast<String, dynamic>();
@@ -1311,6 +1414,7 @@ class UploadService {
       if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
       'snapshotKey': state.id,
       'recordedAt': state.recordedAtIso,
+      ..._sourceAppPayload(_sourceAppIdentity(state)),
       'runtimeState': <String, Object?>{
         'wardId': state.wardId,
         'deviceId': state.deviceId,
@@ -1363,6 +1467,8 @@ class UploadService {
           localKey: 'vital:${item.id}',
           measuredAtIso: item.measuredAtIso,
           sourceAdapterId: item.sourceAdapterId,
+          sourceAppVersion: item.sourceAppVersion,
+          sourceAppPackageName: item.sourceAppPackageName,
           vitalId: item.id,
           metricId: null,
           sample: <String, Object?>{
@@ -1381,6 +1487,8 @@ class UploadService {
               localKey: 'metric:${item.id}',
               measuredAtIso: item.measuredAtIso,
               sourceAdapterId: item.sourceAdapterId,
+              sourceAppVersion: item.sourceAppVersion,
+              sourceAppPackageName: item.sourceAppPackageName,
               vitalId: null,
               metricId: item.id,
               sample: <String, Object?>{
@@ -1451,6 +1559,8 @@ class _HealthPendingItem {
     required this.localKey,
     required this.measuredAtIso,
     required this.sourceAdapterId,
+    required this.sourceAppVersion,
+    required this.sourceAppPackageName,
     required this.vitalId,
     required this.metricId,
     required this.sample,
@@ -1459,7 +1569,20 @@ class _HealthPendingItem {
   final String localKey;
   final String measuredAtIso;
   final String sourceAdapterId;
+  final String sourceAppVersion;
+  final String sourceAppPackageName;
   final String? vitalId;
   final String? metricId;
   final Map<String, Object?> sample;
+}
+
+class _ChunkSourceAppIdentity {
+  _ChunkSourceAppIdentity({
+    required String appVersion,
+    required String packageName,
+  })  : appVersion = appVersion.trim(),
+        packageName = packageName.trim();
+
+  final String appVersion;
+  final String packageName;
 }

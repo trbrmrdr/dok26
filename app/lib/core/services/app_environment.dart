@@ -1,23 +1,13 @@
 class AppEnvironment {
   AppEnvironment._();
 
-  static const String productionServerBaseUrl = 'https://api.dok26.z4m.online';
   static const String productionSiteBaseUrl = 'https://dok26.z4m.online';
-  static const String serverBaseUrlOverride = String.fromEnvironment(
-    'WATCH_GUARD_SERVER_URL',
-  );
   static const String apkMetadataUrlOverride = String.fromEnvironment(
     'APK_METADATA_URL',
   );
 
-  static String get defaultServerBaseUrl {
-    if (serverBaseUrlOverride.trim().isNotEmpty) {
-      return serverBaseUrlOverride.trim();
-    }
-    return productionServerBaseUrl;
-  }
-
-  static String effectiveServerBaseUrl(String _) => defaultServerBaseUrl;
+  static String effectiveServerBaseUrl(String _) => 'https://api.dok26.z4m.online';
+  // static String effectiveServerBaseUrl(String _) => 'http://172.16.254.170:4100/';
 
   static String effectiveApkMetadataUrl(String configuredValue) {
     final trimmed = configuredValue.trim();

@@ -66,6 +66,8 @@ const addDeviceInfoFilters = (
   const sourceDeviceId = firstValue(
     query.sourceDeviceId ?? query.source_device_id
   );
+  const sourceAppVersion = `COALESCE(NULLIF(${sourceAlias}.source_app_version, ''), d.app_version)`;
+  const sourcePackageName = `COALESCE(NULLIF(${sourceAlias}.source_package_name, ''), d.package_name)`;
 
   if (sourceDeviceId) {
     values.push(sourceDeviceId);
@@ -73,11 +75,11 @@ const addDeviceInfoFilters = (
   }
   if (appVersion) {
     values.push(`%${appVersion}%`);
-    where.push(`d.app_version ILIKE $${values.length}`);
+    where.push(`${sourceAppVersion} ILIKE $${values.length}`);
   }
   if (packageName) {
     values.push(`%${packageName}%`);
-    where.push(`d.package_name ILIKE $${values.length}`);
+    where.push(`${sourcePackageName} ILIKE $${values.length}`);
   }
   if (status) {
     values.push(status);
@@ -122,8 +124,8 @@ router.get("/devices/:deviceId/health", async (req, res, next) => {
       `SELECT
          hc.id AS chunk_id,
          hc.device_id AS source_device_id,
-         d.app_version AS source_app_version,
-         d.package_name AS source_package_name,
+         COALESCE(NULLIF(hc.source_app_version, ''), d.app_version) AS source_app_version,
+         COALESCE(NULLIF(hc.source_package_name, ''), d.package_name) AS source_package_name,
          d.label AS source_device_label,
          d.status AS source_device_status,
          hc.chunk_key,
@@ -204,8 +206,8 @@ router.get("/devices/:deviceId/location-volume", async (req, res, next) => {
       `SELECT
          lc.id AS chunk_id,
          lc.device_id AS source_device_id,
-         d.app_version AS source_app_version,
-         d.package_name AS source_package_name,
+         COALESCE(NULLIF(lc.source_app_version, ''), d.app_version) AS source_app_version,
+         COALESCE(NULLIF(lc.source_package_name, ''), d.package_name) AS source_package_name,
          d.label AS source_device_label,
          d.status AS source_device_status,
          lc.chunk_key,

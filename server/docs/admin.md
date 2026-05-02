@@ -46,6 +46,8 @@ Sidebar разделён на две рабочие зоны:
 
 `app_version` и `package_name` являются diagnostic filters, а не identity boundaries.
 
+По умолчанию diagnostic window показывает историю всех app versions вместе. Если выбран `appVersion`, сервер фильтрует GPS chunks/points, health samples, runtime events и snapshots по source app version конкретного chunk/snapshot, а для legacy rows без source fields применяет fallback к текущему `devices.app_version`. Список доступных app versions/package names приходит из source chunks/snapshots и текущей карточки устройства.
+
 ## Что нельзя делать автоматически
 
 - Не переписывать старые rows без явной миграции.

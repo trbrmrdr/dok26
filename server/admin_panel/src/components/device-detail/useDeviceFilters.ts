@@ -4,7 +4,8 @@ import { buildDeviceDataQuery, uniqueDeviceValues } from "./utils";
 
 export const useDeviceFilters = (
   scopedDevices: AdminRecord[],
-  deviceScope: DeviceScopeMode
+  deviceScope: DeviceScopeMode,
+  filterOptions?: { appVersions?: string[]; packageNames?: string[] }
 ) => {
   const [sourceDeviceIdFilter, setSourceDeviceIdFilter] = useState("");
   const [appVersionFilter, setAppVersionFilter] = useState("");
@@ -25,12 +26,22 @@ export const useDeviceFilters = (
     [deviceScope, filters]
   );
   const appVersionOptions = useMemo(
-    () => uniqueDeviceValues(scopedDevices, "app_version"),
-    [scopedDevices]
+    () => [
+      ...new Set([
+        ...(filterOptions?.appVersions || []),
+        ...uniqueDeviceValues(scopedDevices, "app_version")
+      ])
+    ].sort((left, right) => left.localeCompare(right)),
+    [filterOptions?.appVersions, scopedDevices]
   );
   const packageNameOptions = useMemo(
-    () => uniqueDeviceValues(scopedDevices, "package_name"),
-    [scopedDevices]
+    () => [
+      ...new Set([
+        ...(filterOptions?.packageNames || []),
+        ...uniqueDeviceValues(scopedDevices, "package_name")
+      ])
+    ].sort((left, right) => left.localeCompare(right)),
+    [filterOptions?.packageNames, scopedDevices]
   );
   const statusOptions = useMemo(
     () => uniqueDeviceValues(scopedDevices, "status"),

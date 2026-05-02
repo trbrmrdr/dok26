@@ -2,6 +2,7 @@ import db from "../database/connection";
 import { ApiError } from "../middleware/error-handler";
 import { DeviceRow, MAX_CHUNK_ITEMS, resolveDevice, verifyDeviceKeyIfConfigured } from "./devices.service";
 import { updateCursor } from "./sync-cursors.service";
+import { sourceAppIdentityFromPayload } from "./source-app-identity";
 import { chunkKeyFor } from "../utils/ids";
 import {
   asArray,
@@ -64,6 +65,7 @@ export const storeHealthChunk = async (payload: JsonObject): Promise<JsonObject>
   const body = asObject(payload);
   const device: DeviceRow = await resolveDevice(body);
   await verifyDeviceKeyIfConfigured(device.id, body.deviceKey ?? body.device_key);
+  const sourceApp = sourceAppIdentityFromPayload(body);
 
   const samples = asArray(body.samples)
     .map(normalizeHealthSample)
@@ -87,12 +89,14 @@ export const storeHealthChunk = async (payload: JsonObject): Promise<JsonObject>
 
   const rows = await db.query<{ id: string }>(
     `INSERT INTO health_chunks (
-       owner_user_id, device_id, chunk_key, source_adapter_id, recorded_start_at, recorded_end_at,
+       owner_user_id, device_id, chunk_key, source_adapter_id, source_app_version, source_package_name, recorded_start_at, recorded_end_at,
        sample_count, samples, summary, meta
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb)
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb)
      ON CONFLICT (device_id, chunk_key)
      DO UPDATE SET
        source_adapter_id = EXCLUDED.source_adapter_id,
+       source_app_version = EXCLUDED.source_app_version,
+       source_package_name = EXCLUDED.source_package_name,
        recorded_start_at = EXCLUDED.recorded_start_at,
        recorded_end_at = EXCLUDED.recorded_end_at,
        received_at = CURRENT_TIMESTAMP,
@@ -107,6 +111,8 @@ export const storeHealthChunk = async (payload: JsonObject): Promise<JsonObject>
       device.id,
       chunkKey,
       textOr(body.sourceAdapterId ?? body.source_adapter_id, "health_connect"),
+      sourceApp.sourceAppVersion,
+      sourceApp.sourcePackageName,
       startAt,
       endAt,
       samples.length,

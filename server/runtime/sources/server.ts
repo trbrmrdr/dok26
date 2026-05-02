@@ -3,6 +3,7 @@ import "dotenv/config";
 import cors from "cors";
 import express from "express";
 import rateLimit from "express-rate-limit";
+import { networkInterfaces } from "os";
 import config from "./config";
 import db from "./database/connection";
 import adminBasicAuth from "./middleware/admin-basic-auth";
@@ -85,9 +86,45 @@ app.use((req, res) => {
 
 app.use(errorHandler);
 
+const serverUrl = (host: string, port: number): string => `http://${host}:${port}/`;
+
+const lanServerUrls = (port: number): string[] => {
+  const urls = new Set<string>();
+
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if (String(entry.family) !== "IPv4" || entry.internal) {
+        continue;
+      }
+      urls.add(serverUrl(entry.address, port));
+    }
+  }
+
+  return Array.from(urls).sort();
+};
+
+const logStartupUrls = (port: number): void => {
+  const localUrl = serverUrl("localhost", port);
+  const lanUrls = lanServerUrls(port);
+
+  console.log(`Local server URL: ${localUrl}`);
+  if (lanUrls.length === 0) {
+    console.log("Phone debug URL: no LAN IPv4 address found");
+    console.log("Use the computer LAN IP instead of localhost in app_environment.dart");
+    return;
+  }
+
+  console.log(`Phone debug URL: ${lanUrls[0]}`);
+  if (lanUrls.length > 1) {
+    console.log(`All LAN server URLs: ${lanUrls.join(", ")}`);
+  }
+  console.log("Use the phone debug URL instead of localhost in app_environment.dart");
+};
+
 const start = async (): Promise<void> => {
   app.listen(config.serverPort, () => {
     console.log(`Watch Guard server listening on :${config.serverPort}`);
+    logStartupUrls(config.serverPort);
     console.log(
       `Database target: host=${config.database.host} port=${config.database.port} db=${config.database.database} schema=${config.schemaName}`
     );

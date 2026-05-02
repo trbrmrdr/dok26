@@ -29,6 +29,8 @@
 - `permission_state`;
 - `meta`.
 
+Версия приложения для исторической диагностики хранится на source chunk/snapshot уровне, а не выводится из текущей строки `devices`. Новые ingest payloads должны сохранять `sourceAppVersion` и `sourcePackageName` в `location_chunks`, `health_chunks`, `device_snapshots` и `runtime_log_chunks`. Старые rows не backfill-ятся и читаются через fallback к текущей версии устройства.
+
 Per-device key хранится в `device_keys` как prefix + hash, а не как открытый секрет.
 
 ## Ingest
