@@ -8,6 +8,7 @@ class WatchDeviceRules {
   static String layerLabelForAdapter(ConnectorAdapter adapter) {
     return switch (adapter.layer) {
       ConnectorLayer.healthLayer => 'L1 · Health layer',
+      ConnectorLayer.xiaomiWearableSdk => 'L2 · Xiaomi Wearable SDK',
       ConnectorLayer.zeppAppSdk => 'L0 · Zepp App SDK',
       ConnectorLayer.haylouFitCloudSdk => 'L2 · Haylou FitCloud SDK',
       ConnectorLayer.vendorSdk => 'L2 · Vendor SDK',
@@ -17,6 +18,7 @@ class WatchDeviceRules {
 
   static String syncButtonLabelForAdapter(String adapterId) {
     return switch (adapterId) {
+      'xiaomi_wearable_sdk' => 'Xiaomi SDK sync',
       'haylou_fitcloud_sdk' => 'Haylou SDK sync',
       'zepp_app_sdk' => 'Zepp SDK sync',
       'health_layer' => 'Health sync',
@@ -27,6 +29,8 @@ class WatchDeviceRules {
 
   static String fallbackFreshnessTarget(String adapterId) {
     return switch (adapterId) {
+      'xiaomi_wearable_sdk' =>
+        'Нормальная свежесть: Xiaomi Wearable SDK должен отдавать latest health и history sync напрямую через поддерживаемый Xiaomi watch/app bridge. Пока SDK-доступ не подтверждён, рабочий fallback — Mi Fitness -> Health Connect.',
       'zepp_app_sdk' =>
         'Нормальная свежесть: часы синхронизируются в Zepp app, а Zepp SDK отдаёт данные нашему приложению или серверу напрямую. Health Connect здесь только fallback.',
       'health_layer' =>
@@ -81,6 +85,24 @@ class WatchDeviceRules {
         identity.contains('liesheng') ||
         identity.contains('gloryfit') ||
         identity.contains('ls05');
+  }
+
+  static bool isHaylouFitCloudHealthSource({
+    String? sourcePackageName,
+    String? sourceLabel,
+    Iterable<String?> sampleSourcePackageNames = const <String?>[],
+    Iterable<String?> sampleSourceLabels = const <String?>[],
+  }) {
+    final identity = <String>[
+      sourcePackageName ?? '',
+      sourceLabel ?? '',
+      ...sampleSourcePackageNames.map((item) => item ?? ''),
+      ...sampleSourceLabels.map((item) => item ?? ''),
+    ].join(' ').toLowerCase();
+    return identity.contains('com.yingsheng.hayloufun') ||
+        identity.contains('haylou') ||
+        identity.contains('fitcloud') ||
+        identity.contains('yingsheng');
   }
 
   static bool isXiaomiCompanionIdentity({

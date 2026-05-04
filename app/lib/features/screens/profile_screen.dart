@@ -421,8 +421,9 @@ class ProfileScreen extends BaseScreen {
               ),
             ),
             layerSwitchTile(
-              title: 'BLE/watch module',
-              subtitle: 'Включает BLE/vendor collectors для активных часов.',
+              title: 'Watch SDK module',
+              subtitle:
+                  'Включает SDK collectors для сохранённых часов. Xiaomi сейчас работает через Health Connect, пока watch/app SDK bridge не подключён.',
               value: settings.bleEnabled,
               onChanged: (value) => controller.updateSettings(
                 mutateSettings(bleEnabled: value),
@@ -431,7 +432,7 @@ class ProfileScreen extends BaseScreen {
             layerStepperTile(
               title: 'Watch refresh stale after',
               subtitle:
-                  'Через сколько секунд watch/Health Connect данные считаются устаревшими. Фоновый Health Connect без BLE-часов теперь тоже использует этот интервал.',
+                  'Через сколько секунд watch/Health Connect данные считаются устаревшими. Фоновый Health Connect без активной SDK-интеграции тоже использует этот интервал.',
               value: settings.latestSyncSeconds,
               suffix: ' сек',
               onDecrease: () => controller.updateSettings(

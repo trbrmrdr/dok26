@@ -17,6 +17,13 @@ void main() {
     );
     expect(
       WatchDiagnostics.sourceMatchesAdapter(
+        'xiaomi_wearable_sdk',
+        'xiaomi_wearable_sdk',
+      ),
+      isTrue,
+    );
+    expect(
+      WatchDiagnostics.sourceMatchesAdapter(
         'android_health_layer',
         'health_layer',
       ),

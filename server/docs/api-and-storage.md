@@ -39,6 +39,8 @@
 - админка могла читать поток по chunk windows;
 - сервер мог быстро строить summary/read models.
 
+Location ingest перед записью сжимает последовательные GPS-дубли: если несколько соседних точек остаются в радиусе 1 м от начала серии, сервер сохраняет первую и последнюю точку этой серии. SQL-схема и лимит до 30 points на chunk при этом не меняются. В `location_chunks.meta.locationCompression` сохраняются raw/stored/dropped counts и параметры алгоритма.
+
 ## Mobile API
 
 Основной mobile API:

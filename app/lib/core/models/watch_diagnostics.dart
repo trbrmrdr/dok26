@@ -151,7 +151,7 @@ class WatchDiagnostics {
     final adapter =
         ConnectorRegistry.byId(device?.adapterId ?? context.selectedAdapterId);
     return <WatchIntegrationCheck>[
-      _activeWatchCheck(device),
+      _activeWatchCheck(context),
       _adapterCheck(device, adapter),
       _permissionsCheck(context),
       _runtimeBridgeCheck(context, device, adapter),
@@ -189,6 +189,7 @@ class WatchDiagnostics {
     return switch (adapterId) {
       'health_layer' => source == 'android_health_layer' ||
           source == 'android_health_background',
+      'xiaomi_wearable_sdk' => source == 'xiaomi_wearable_sdk',
       'haylou_fitcloud_sdk' => source == 'haylou_fitcloud_sdk',
       'zepp_app_sdk' => source == 'zepp_app_sdk',
       'vendor_sdk' => source == 'android_ble_metrics' ||
@@ -198,13 +199,30 @@ class WatchDiagnostics {
     };
   }
 
-  static WatchIntegrationCheck _activeWatchCheck(DeviceBinding? device) {
+  static WatchIntegrationCheck _activeWatchCheck(
+    WatchDiagnosticsContext context,
+  ) {
+    final device = context.activeDevice;
     if (device == null) {
+      if (context.hasHealthConnectAvailable) {
+        return WatchIntegrationCheck(
+          title: 'Источник выбран',
+          detail: context.hasHealthConnectPacket
+              ? 'Активной SDK-интеграции нет, но системный Health Connect уже отдаёт реальные данные.'
+              : 'Активной SDK-интеграции нет. Можно работать через системный Health Connect, когда companion app запишет данные.',
+          statusLabel: context.hasHealthConnectPacket
+              ? 'Health Connect'
+              : 'system layer',
+          status: context.hasHealthConnectPacket
+              ? WatchIntegrationCheckStatus.passed
+              : WatchIntegrationCheckStatus.warning,
+        );
+      }
       return const WatchIntegrationCheck(
         title: 'Часы выбраны',
         detail:
-            'Нет активных часов. Добавьте устройство или выберите сохранённую интеграцию.',
-        statusLabel: 'нет часов',
+            'Нет активной SDK-интеграции и системный Health Connect недоступен.',
+        statusLabel: 'нет источника',
         status: WatchIntegrationCheckStatus.failed,
       );
     }
@@ -280,9 +298,20 @@ class WatchDiagnostics {
     ConnectorAdapter adapter,
   ) {
     if (device == null) {
+      if (context.hasHealthConnectAvailable) {
+        return WatchIntegrationCheck(
+          title: 'Bridge / подключение',
+          detail: context.healthConnectStatusMessage,
+          statusLabel: context.hasHealthConnectPacket ? 'читает' : 'готов',
+          status: context.hasHealthConnectPacket
+              ? WatchIntegrationCheckStatus.passed
+              : WatchIntegrationCheckStatus.warning,
+        );
+      }
       return const WatchIntegrationCheck(
         title: 'Bridge / подключение',
-        detail: 'Проверка начнётся после выбора часов.',
+        detail:
+            'Проверка начнётся после выбора SDK-интеграции или включения Health Connect.',
         statusLabel: 'ожидает',
         status: WatchIntegrationCheckStatus.pending,
       );
@@ -344,6 +373,34 @@ class WatchDiagnostics {
       );
     }
 
+    if (device.adapterId == 'xiaomi_wearable_sdk') {
+      if (state == null) {
+        return const WatchIntegrationCheck(
+          title: 'Bridge / подключение',
+          detail:
+              'Xiaomi watch/app SDK bridge ещё не подключён в этой сборке. Рабочий путь для Redmi/Xiaomi сейчас — Mi Fitness -> Health Connect.',
+          statusLabel: 'SDK не готов',
+          status: WatchIntegrationCheckStatus.pending,
+        );
+      }
+      if (state.syncState == 'xiaomi_wearable_sdk_saved') {
+        return WatchIntegrationCheck(
+          title: 'Bridge / подключение',
+          detail: state.statusText,
+          statusLabel: 'SDK ответил',
+          status: WatchIntegrationCheckStatus.passed,
+        );
+      }
+      return WatchIntegrationCheck(
+        title: 'Bridge / подключение',
+        detail: state.statusText.isEmpty
+            ? 'Xiaomi watch/app SDK не вернул данных.'
+            : state.statusText,
+        statusLabel: 'SDK нет данных',
+        status: WatchIntegrationCheckStatus.warning,
+      );
+    }
+
     if (device.isConnected) {
       return WatchIntegrationCheck(
         title: 'Bridge / подключение',
@@ -374,11 +431,32 @@ class WatchDiagnostics {
     DeviceBinding? device,
   ) {
     if (device == null) {
+      final vital = _latestVitalForSource(context, 'health_layer');
+      final metric = _latestMetricForSource(context, 'health_layer');
+      final latest = latestIso(<String>[
+        vital?.measuredAtIso ?? '',
+        metric?.measuredAtIso ?? '',
+      ]);
+      if (latest.isNotEmpty) {
+        final metricLabel = <String>[
+          if (vital != null && vital.pulse > 0) 'pulse ${vital.pulse}',
+          if (vital != null && vital.spo2 > 0) 'SpO2 ${vital.spo2}',
+          if (metric != null)
+            '${metric.metricKey} ${metric.valueInt ?? metric.valueDouble ?? '?'}',
+        ].join(' · ');
+        return WatchIntegrationCheck(
+          title: 'Свежие данные',
+          detail:
+              '${metricLabel.isEmpty ? 'Health Connect пакет получен' : metricLabel} · ${context.formatTimestampLabel(latest)}.',
+          statusLabel: 'Health Connect',
+          status: WatchIntegrationCheckStatus.passed,
+        );
+      }
       return const WatchIntegrationCheck(
         title: 'Свежие данные',
-        detail: 'Нет активного устройства, с которым можно связать записи.',
-        statusLabel: 'нет',
-        status: WatchIntegrationCheckStatus.failed,
+        detail: 'Нет активной SDK-интеграции и ещё нет Health Connect пакета.',
+        statusLabel: 'ожидает',
+        status: WatchIntegrationCheckStatus.pending,
       );
     }
     final vital = _latestVitalForDevice(context, device, matchAdapter: true);
@@ -528,6 +606,36 @@ class WatchDiagnostics {
         continue;
       }
       return record;
+    }
+    return null;
+  }
+
+  static DeviceVitalRecord? _latestVitalForSource(
+    WatchDiagnosticsContext context,
+    String adapterId,
+  ) {
+    for (final record in context.recentVitalRecords) {
+      if (record.wardId != context.currentWardStorageId) {
+        continue;
+      }
+      if (sourceMatchesAdapter(record.sourceAdapterId, adapterId)) {
+        return record;
+      }
+    }
+    return null;
+  }
+
+  static DeviceMetricRecord? _latestMetricForSource(
+    WatchDiagnosticsContext context,
+    String adapterId,
+  ) {
+    for (final record in context.recentMetricRecords) {
+      if (record.wardId != context.currentWardStorageId) {
+        continue;
+      }
+      if (sourceMatchesAdapter(record.sourceAdapterId, adapterId)) {
+        return record;
+      }
     }
     return null;
   }

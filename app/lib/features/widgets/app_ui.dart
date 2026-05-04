@@ -16,26 +16,27 @@ Widget appPanel({
   required Widget child,
   AppPanelTone tone = AppPanelTone.normal,
 }) {
+  final colors = context.appColors;
   final gradient = switch (tone) {
-    AppPanelTone.normal => const LinearGradient(
+    AppPanelTone.normal => LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: <Color>[Color(0xEDFFFBF6), Color(0xF5FFFCF8)],
+        colors: <Color>[colors.surface, colors.surfaceStrong],
       ),
-    AppPanelTone.soft => const LinearGradient(
+    AppPanelTone.soft => LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: <Color>[Color(0xE6FFFFFF), Color(0xF0F5EFE8)],
+        colors: <Color>[colors.surfaceMuted, colors.surface],
       ),
-    AppPanelTone.accent => const LinearGradient(
+    AppPanelTone.accent => LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: <Color>[Color(0xFAEEF5F2), Color(0xF5F7F9F7)],
+        colors: <Color>[colors.accentSoft, colors.surface],
       ),
-    AppPanelTone.danger => const LinearGradient(
+    AppPanelTone.danger => LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: <Color>[Color(0xFAFBF2EF), Color(0xF5F7ECE9)],
+        colors: <Color>[colors.criticalSoft, colors.surfaceDanger],
       ),
   };
 
@@ -44,12 +45,12 @@ Widget appPanel({
     decoration: BoxDecoration(
       gradient: gradient,
       borderRadius: BorderRadius.circular(AppTokens.radiusXl),
-      border: Border.all(color: AppTokens.line),
-      boxShadow: const <BoxShadow>[
+      border: Border.all(color: colors.line),
+      boxShadow: <BoxShadow>[
         BoxShadow(
-          color: Color(0x172F2923),
+          color: colors.panelShadow,
           blurRadius: 32,
-          offset: Offset(0, 16),
+          offset: const Offset(0, 16),
         ),
       ],
     ),
@@ -85,30 +86,31 @@ Widget actionButton({
   AppActionTone tone = AppActionTone.primary,
   bool expand = true,
 }) {
+  final colors = context.appColors;
   final style = switch (tone) {
     AppActionTone.primary => ElevatedButton.styleFrom(
-        backgroundColor: AppTokens.text,
-        foregroundColor: AppTokens.surfaceStrong,
+        backgroundColor: colors.text,
+        foregroundColor: colors.surfaceStrong,
         elevation: 0,
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
     AppActionTone.secondary => OutlinedButton.styleFrom(
-        backgroundColor: Colors.white.withOpacity(0.72),
-        foregroundColor: AppTokens.text,
-        side: const BorderSide(color: AppTokens.line),
+        backgroundColor: colors.fieldFill,
+        foregroundColor: colors.text,
+        side: BorderSide(color: colors.line),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
     AppActionTone.ghost => OutlinedButton.styleFrom(
-        foregroundColor: AppTokens.textSoft,
-        side: const BorderSide(color: AppTokens.line),
+        foregroundColor: colors.textSoft,
+        side: BorderSide(color: colors.line),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
     AppActionTone.danger => ElevatedButton.styleFrom(
-        backgroundColor: AppTokens.signal,
-        foregroundColor: AppTokens.surfaceStrong,
+        backgroundColor: colors.signal,
+        foregroundColor: colors.surfaceStrong,
         elevation: 0,
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -140,12 +142,13 @@ Widget metricTile({
   required String value,
   String? note,
 }) {
+  final colors = context.appColors;
   return Container(
     padding: const EdgeInsets.all(AppTokens.space16),
     decoration: BoxDecoration(
-      color: Colors.white.withOpacity(0.74),
+      color: colors.fieldFill,
       borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-      border: Border.all(color: AppTokens.line),
+      border: Border.all(color: colors.line),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -193,27 +196,80 @@ Widget statusBadge({
   required String label,
   AppBadgeTone tone = AppBadgeTone.muted,
 }) {
-  final colors = switch (tone) {
-    AppBadgeTone.online => (const Color(0x1F46725F), AppTokens.success),
-    AppBadgeTone.warn => (const Color(0x1FAE6E44), AppTokens.warning),
-    AppBadgeTone.muted => (const Color(0x14172229), AppTokens.textSoft),
-    AppBadgeTone.critical => (const Color(0x1FA55346), AppTokens.critical),
-  };
+  return Builder(
+    builder: (context) {
+      final appColors = context.appColors;
+      final badgeColors = switch (tone) {
+        AppBadgeTone.online => (appColors.successSoft, appColors.success),
+        AppBadgeTone.warn => (appColors.warningSoft, appColors.warning),
+        AppBadgeTone.muted => (appColors.line, appColors.textSoft),
+        AppBadgeTone.critical => (appColors.criticalSoft, appColors.critical),
+      };
 
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-    decoration: BoxDecoration(
-      color: colors.$1,
-      borderRadius: BorderRadius.circular(999),
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: badgeColors.$1,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          label.toUpperCase(),
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.0,
+            color: badgeColors.$2,
+          ),
+        ),
+      );
+    },
+  );
+}
+
+InputDecoration _appFieldDecoration({
+  required AppThemeColors colors,
+  String? hint,
+  required int maxLines,
+}) {
+  return InputDecoration(
+    hintText: hint,
+    filled: true,
+    fillColor: colors.fieldFill,
+    contentPadding: EdgeInsets.symmetric(
+      horizontal: 14,
+      vertical: maxLines > 1 ? 14 : 16,
     ),
-    child: Text(
-      label.toUpperCase(),
-      style: TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w900,
-        letterSpacing: 1.0,
-        color: colors.$2,
-      ),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+      borderSide: BorderSide(color: colors.line),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+      borderSide: BorderSide(color: colors.line),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+      borderSide: BorderSide(color: colors.accent),
+    ),
+  );
+}
+
+InputDecoration _appSelectDecoration(AppThemeColors colors) {
+  return InputDecoration(
+    filled: true,
+    fillColor: colors.fieldFill,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+      borderSide: BorderSide(color: colors.line),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+      borderSide: BorderSide(color: colors.line),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+      borderSide: BorderSide(color: colors.accent),
     ),
   );
 }
@@ -225,55 +281,45 @@ Widget appTextField({
   String? hint,
   int maxLines = 1,
 }) {
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: <Widget>[
-      Text(
-        label,
-        style: const TextStyle(
-          color: AppTokens.textSoft,
-          fontSize: 12,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-      const SizedBox(height: 7),
-      TextFormField(
-        initialValue: initialValue,
-        onChanged: onChanged,
-        maxLines: maxLines,
-        decoration: InputDecoration(
-          hintText: hint,
-          filled: true,
-          fillColor: Colors.white.withOpacity(0.78),
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: maxLines > 1 ? 14 : 16,
+  return Builder(
+    builder: (context) {
+      final colors = context.appColors;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            label,
+            style: TextStyle(
+              color: colors.textSoft,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.line),
+          const SizedBox(height: 7),
+          TextFormField(
+            initialValue: initialValue,
+            onChanged: onChanged,
+            maxLines: maxLines,
+            style: TextStyle(color: colors.text),
+            decoration: _appFieldDecoration(
+              colors: colors,
+              hint: hint,
+              maxLines: maxLines,
+            ),
           ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.line),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.accent),
-          ),
-        ),
-      ),
-      if (hint != null && maxLines == 1) ...<Widget>[
-        const SizedBox(height: 6),
-        Text(
-          hint,
-          style: const TextStyle(
-            color: AppTokens.textSoft,
-            fontSize: 12,
-          ),
-        ),
-      ],
-    ],
+          if (hint != null && maxLines == 1) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              hint,
+              style: TextStyle(
+                color: colors.textSoft,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ],
+      );
+    },
   );
 }
 
@@ -283,42 +329,32 @@ Widget appSelectField({
   required List<DropdownMenuItem<String>> items,
   required ValueChanged<String?> onChanged,
 }) {
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: <Widget>[
-      Text(
-        label,
-        style: const TextStyle(
-          color: AppTokens.textSoft,
-          fontSize: 12,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-      const SizedBox(height: 7),
-      DropdownButtonFormField<String>(
-        value: value,
-        items: items,
-        onChanged: onChanged,
-        decoration: InputDecoration(
-          filled: true,
-          fillColor: Colors.white.withOpacity(0.78),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.line),
+  return Builder(
+    builder: (context) {
+      final colors = context.appColors;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            label,
+            style: TextStyle(
+              color: colors.textSoft,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.line),
+          const SizedBox(height: 7),
+          DropdownButtonFormField<String>(
+            value: value,
+            items: items,
+            onChanged: onChanged,
+            dropdownColor: colors.surfaceStrong,
+            style: TextStyle(color: colors.text),
+            decoration: _appSelectDecoration(colors),
           ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.accent),
-          ),
-        ),
-      ),
-    ],
+        ],
+      );
+    },
   );
 }
 
@@ -330,14 +366,15 @@ Widget appToggleTile({
 }) {
   return LayoutBuilder(
     builder: (context, constraints) {
+      final colors = context.appColors;
       final isCompact = constraints.maxWidth <= AppTokens.breakpointCompact;
 
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.72),
+          color: colors.fieldFill,
           borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-          border: Border.all(color: AppTokens.line),
+          border: Border.all(color: colors.line),
         ),
         child: isCompact
             ? Column(
@@ -348,7 +385,7 @@ Widget appToggleTile({
                   Switch.adaptive(
                     value: value,
                     onChanged: onChanged,
-                    activeColor: AppTokens.accent,
+                    activeColor: colors.accent,
                   ),
                 ],
               )
@@ -358,7 +395,7 @@ Widget appToggleTile({
                   Switch.adaptive(
                     value: value,
                     onChanged: onChanged,
-                    activeColor: AppTokens.accent,
+                    activeColor: colors.accent,
                   ),
                 ],
               ),
@@ -375,6 +412,7 @@ Widget detailRow({
     padding: const EdgeInsets.only(bottom: AppTokens.space12),
     child: LayoutBuilder(
       builder: (context, constraints) {
+        final colors = context.appColors;
         final isCompact = constraints.maxWidth <= AppTokens.breakpointCompact;
 
         if (isCompact) {
@@ -383,8 +421,8 @@ Widget detailRow({
             children: <Widget>[
               Text(
                 label,
-                style: const TextStyle(
-                  color: AppTokens.textSoft,
+                style: TextStyle(
+                  color: colors.textSoft,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
@@ -392,8 +430,8 @@ Widget detailRow({
               const SizedBox(height: AppTokens.space4),
               Text(
                 value,
-                style: const TextStyle(
-                  color: AppTokens.text,
+                style: TextStyle(
+                  color: colors.text,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                   height: 1.45,
@@ -410,8 +448,8 @@ Widget detailRow({
               width: 110,
               child: Text(
                 label,
-                style: const TextStyle(
-                  color: AppTokens.textSoft,
+                style: TextStyle(
+                  color: colors.textSoft,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
@@ -420,8 +458,8 @@ Widget detailRow({
             Expanded(
               child: Text(
                 value,
-                style: const TextStyle(
-                  color: AppTokens.text,
+                style: TextStyle(
+                  color: colors.text,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                   height: 1.45,
@@ -441,26 +479,27 @@ Widget appInfoStrip({
   required String body,
   AppPanelTone tone = AppPanelTone.soft,
 }) {
-  final colors = switch (tone) {
+  final appColors = context.appColors;
+  final stripColors = switch (tone) {
     AppPanelTone.normal => (
-        const Color(0x14B99567),
-        const Color(0xFF70614E),
-        const Color(0xFF3F352A),
+        appColors.trustSoft,
+        appColors.trust,
+        appColors.text,
       ),
     AppPanelTone.soft => (
-        const Color(0x18467E73),
-        AppTokens.accent,
-        AppTokens.text,
+        appColors.accentSoft,
+        appColors.accent,
+        appColors.text,
       ),
     AppPanelTone.accent => (
-        const Color(0x19516B7B),
-        AppTokens.control,
-        AppTokens.text,
+        appColors.controlSoft,
+        appColors.control,
+        appColors.text,
       ),
     AppPanelTone.danger => (
-        const Color(0x17A55346),
-        AppTokens.critical,
-        AppTokens.text,
+        appColors.criticalSoft,
+        appColors.critical,
+        appColors.text,
       ),
   };
 
@@ -468,9 +507,9 @@ Widget appInfoStrip({
     width: double.infinity,
     padding: const EdgeInsets.all(AppTokens.space14),
     decoration: BoxDecoration(
-      color: colors.$1,
+      color: stripColors.$1,
       borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-      border: Border.all(color: AppTokens.line),
+      border: Border.all(color: appColors.line),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -478,14 +517,14 @@ Widget appInfoStrip({
         Text(
           title,
           style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: colors.$2,
+                color: stripColors.$2,
               ),
         ),
         const SizedBox(height: AppTokens.space8),
         Text(
           body,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: colors.$3,
+                color: stripColors.$3,
               ),
         ),
       ],
@@ -497,38 +536,43 @@ Widget appStepList({
   required List<String> items,
   bool ordered = false,
 }) {
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: List<Widget>.generate(items.length, (index) {
-      final marker = ordered ? '${index + 1}.' : '•';
-      return Padding(
-        padding: const EdgeInsets.only(bottom: AppTokens.space10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            SizedBox(
-              width: 20,
-              child: Text(
-                marker,
-                style: const TextStyle(
-                  color: AppTokens.textSoft,
-                  fontWeight: FontWeight.w800,
+  return Builder(
+    builder: (context) {
+      final colors = context.appColors;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: List<Widget>.generate(items.length, (index) {
+          final marker = ordered ? '${index + 1}.' : '•';
+          return Padding(
+            padding: const EdgeInsets.only(bottom: AppTokens.space10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                SizedBox(
+                  width: 20,
+                  child: Text(
+                    marker,
+                    style: TextStyle(
+                      color: colors.textSoft,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            Expanded(
-              child: Text(
-                items[index],
-                style: const TextStyle(
-                  color: AppTokens.text,
-                  height: 1.45,
+                Expanded(
+                  child: Text(
+                    items[index],
+                    style: TextStyle(
+                      color: colors.text,
+                      height: 1.45,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
+          );
+        }),
       );
-    }),
+    },
   );
 }
 
@@ -557,12 +601,13 @@ class _AppDisclosurePanelState extends State<AppDisclosurePanel> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     return Container(
       padding: const EdgeInsets.all(AppTokens.space14),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.58),
+        color: colors.fieldFill,
         borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        border: Border.all(color: AppTokens.line),
+        border: Border.all(color: colors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -589,8 +634,8 @@ class _AppDisclosurePanelState extends State<AppDisclosurePanel> {
                       const SizedBox(height: AppTokens.space8),
                       Text(
                         widget.body!,
-                        style: const TextStyle(
-                          color: AppTokens.textSoft,
+                        style: TextStyle(
+                          color: colors.textSoft,
                           height: 1.45,
                         ),
                       ),
@@ -642,17 +687,17 @@ class _ToggleCopy extends StatelessWidget {
       children: <Widget>[
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w700,
-            color: AppTokens.text,
+            color: context.appColors.text,
           ),
         ),
         if (hint != null) ...<Widget>[
           const SizedBox(height: 4),
           Text(
             hint!,
-            style: const TextStyle(color: AppTokens.textSoft, fontSize: 13),
+            style: TextStyle(color: context.appColors.textSoft, fontSize: 13),
           ),
         ],
       ],

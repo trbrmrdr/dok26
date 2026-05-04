@@ -24,6 +24,8 @@ Sidebar разделён на две рабочие зоны:
 
 Для построчного чтения runtime logs используется `GET /admin-api/devices/:deviceId/runtime-events`. Endpoint разворачивает `runtime_log_chunks.events`, возвращает `data` + `total`, выставляет `X-Total-Count`/`Content-Range` и поддерживает фильтры `from`, `to`, `level`, `scopeFilter`/`eventScope`, `tag`, `text`, `operation`, `stage`, `result`, `appVersion`, `packageName`, `sourceDeviceId`.
 
+В diagnostic window runtime events не загружаются целиком. Таблица `Runtime events` берёт первую страницу вместе с окном диагностики и дозагружает следующие страницы через `/runtime-events` при прокрутке вниз, сохраняя текущие фильтры.
+
 Для единого окна диагностики сервер также отдаёт `GET /admin-api/devices/:deviceId/diagnostic-window`: GPS chunks/points, health samples, runtime events и snapshots в одном time range.
 
 В diagnostic window выделение строк может начинаться из GPS coordinates, GPS chunks, health samples, runtime events или snapshots. Plain click выбирает строку, Ctrl/Cmd-click добавляет или убирает строку, Shift-click выбирает диапазон внутри активной таблицы. Активное выделение задаёт временной диапазон для подсветки остальных таблиц, timeline/map и inspector raw JSON.

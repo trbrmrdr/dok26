@@ -1,5 +1,6 @@
 enum ConnectorLayer {
   healthLayer,
+  xiaomiWearableSdk,
   zeppAppSdk,
   haylouFitCloudSdk,
   vendorSdk,
@@ -9,6 +10,7 @@ enum ConnectorLayer {
 class ConnectorRegistry {
   static const List<ConnectorAdapter> items = <ConnectorAdapter>[
     HealthLayerAdapter(),
+    XiaomiWearableSdkAdapter(),
     ZeppAppSdkAdapter(),
     HaylouFitCloudSdkAdapter(),
     VendorSdkAdapter(),
@@ -72,6 +74,29 @@ class ZeppAppSdkAdapter extends ConnectorAdapter {
 
   @override
   ConnectorLayer get layer => ConnectorLayer.zeppAppSdk;
+
+  @override
+  bool get productionReady => false;
+
+  @override
+  bool get debugOnly => false;
+}
+
+class XiaomiWearableSdkAdapter extends ConnectorAdapter {
+  const XiaomiWearableSdkAdapter();
+
+  @override
+  String get id => 'xiaomi_wearable_sdk';
+
+  @override
+  String get label => 'Xiaomi Wearable SDK';
+
+  @override
+  String get description =>
+      'Будущий официальный Xiaomi watch/app SDK канал: связь с часами через поддерживаемый Xiaomi SDK bridge без внешнего аккаунтного API, root и приватной базы Mi Fitness.';
+
+  @override
+  ConnectorLayer get layer => ConnectorLayer.xiaomiWearableSdk;
 
   @override
   bool get productionReady => false;

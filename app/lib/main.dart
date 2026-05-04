@@ -126,7 +126,9 @@ class _WatchGuardAppState extends State<WatchGuardApp> {
       child: MaterialApp(
         title: 'Watch Guard',
         debugShowCheckedModeBanner: false,
-        theme: buildAppTheme(),
+        theme: buildLightAppTheme(),
+        darkTheme: buildDarkAppTheme(),
+        themeMode: ThemeMode.system,
         home: const AppRoot(),
       ),
     );

@@ -310,6 +310,35 @@ void main() {
 
     expect(chunk.map((item) => item.id), <String>['old-1', 'old-2']);
   });
+
+  test('health upload samples keep vitals and steps separate', () {
+    final samples = UploadService.healthSamplesForTesting(
+      <DeviceVitalRecord>[
+        _vital(
+          id: 'hr-row',
+          measuredAtIso: '2026-05-02T19:55:00.000Z',
+          pulse: 75,
+        ),
+      ],
+      <DeviceMetricRecord>[
+        _metric(
+          id: 'steps-row',
+          metricKey: 'steps',
+          measuredAtIso: '2026-05-02T20:01:00.000Z',
+          valueInt: 8024,
+        ),
+      ],
+      30,
+    );
+
+    expect(samples, hasLength(2));
+    expect(samples[0]['t'], '2026-05-02T19:55:00.000Z');
+    expect(samples[0]['hr'], 75);
+    expect(samples[0].containsKey('steps'), isFalse);
+    expect(samples[1]['t'], '2026-05-02T20:01:00.000Z');
+    expect(samples[1]['steps'], 8024);
+    expect(samples[1].containsKey('hr'), isFalse);
+  });
 }
 
 DeviceVitalRecord _vital({

@@ -42,6 +42,7 @@ object HealthConnectBridge {
             HealthPermission.getReadPermission(StepsRecord::class),
         )
 
+    @Suppress("UNUSED_PARAMETER")
     fun requiredReadPermissions(context: Context): Set<String> =
         dataReadPermissions
 
@@ -474,23 +475,11 @@ object HealthConnectBridge {
                             ?: " Источник записи в Health Connect не определён."
 
                     val sampleIso = resolvedWindow.sampledAt?.let(::utcIso) ?: utcNowIso()
-                    val sample =
-                        mapOf(
-                            "sampledAtIso" to sampleIso,
-                            "source" to
-                                if (resolvedSourcePackageName.isNullOrBlank()) {
-                                    "health_connect"
-                                } else {
-                                    "health_connect:$resolvedSourcePackageName"
-                                },
-                            "heartRate" to resolvedWindow.heartRate?.value,
-                            "spo2" to resolvedWindow.spo2?.value,
-                            "batteryPct" to null,
-                            "steps" to resolvedWindow.steps,
-                            "activeCaloriesKcal" to null,
-                            "totalCaloriesKcal" to null,
-                            "sourcePackageName" to resolvedSourcePackageName,
-                            "sourceLabel" to resolvedSourceLabel,
+                    val samples =
+                        healthMetricSamples(
+                            context = context,
+                            window = resolvedWindow,
+                            fallbackIso = sampleIso,
                         )
 
                     RuntimePrefs.clearHealthConnectRateLimit(context)
@@ -500,7 +489,7 @@ object HealthConnectBridge {
                             message =
                                 "Health Connect обновил ${parts.joinToString(separator = " · ")}. Окно поиска: последние $windowHours ч.$sourceText",
                             sampledAtIso = sampleIso,
-                            samples = listOf(sample),
+                            samples = samples,
                             missingPermissions = missingPermissions,
                             heartRate = resolvedWindow.heartRate?.value,
                             spo2 = resolvedWindow.spo2?.value,
@@ -642,6 +631,80 @@ object HealthConnectBridge {
         )
     }
 
+    private fun healthMetricSamples(
+        context: Context,
+        window: WindowMetrics,
+        fallbackIso: String,
+    ): List<Map<String, Any?>> {
+        val samples = mutableListOf<Map<String, Any?>>()
+        window.heartRate?.let { metric ->
+            samples +=
+                healthSampleMap(
+                    context = context,
+                    sampledAtIso = utcIso(metric.time),
+                    sourcePackageName = metric.sourcePackageName,
+                    heartRate = metric.value,
+                    spo2 = null,
+                    steps = null,
+                )
+        }
+        window.spo2?.let { metric ->
+            samples +=
+                healthSampleMap(
+                    context = context,
+                    sampledAtIso = utcIso(metric.time),
+                    sourcePackageName = metric.sourcePackageName,
+                    heartRate = null,
+                    spo2 = metric.value,
+                    steps = null,
+                )
+        }
+        window.steps?.let { value ->
+            val sourcePackageName =
+                window.stepsOrigin?.sourcePackageName ?: window.sourcePackageName
+            samples +=
+                healthSampleMap(
+                    context = context,
+                    sampledAtIso = window.stepsOrigin?.time?.let(::utcIso) ?: fallbackIso,
+                    sourcePackageName = sourcePackageName,
+                    heartRate = null,
+                    spo2 = null,
+                    steps = value,
+                )
+        }
+        return samples
+    }
+
+    private fun healthSampleMap(
+        context: Context,
+        sampledAtIso: String,
+        sourcePackageName: String?,
+        heartRate: Int?,
+        spo2: Int?,
+        steps: Int?,
+    ): Map<String, Any?> {
+        val sourceLabel = sourcePackageName?.let { sourceLabel(context, it) }
+        return mapOf(
+            "sampledAtIso" to sampledAtIso,
+            "source" to healthSampleSource(sourcePackageName),
+            "heartRate" to heartRate,
+            "spo2" to spo2,
+            "batteryPct" to null,
+            "steps" to steps,
+            "activeCaloriesKcal" to null,
+            "totalCaloriesKcal" to null,
+            "sourcePackageName" to sourcePackageName,
+            "sourceLabel" to sourceLabel,
+        )
+    }
+
+    private fun healthSampleSource(sourcePackageName: String?): String =
+        if (sourcePackageName.isNullOrBlank()) {
+            "health_connect"
+        } else {
+            "health_connect:$sourcePackageName"
+        }
+
     private suspend fun readLatestHeartRate(
         client: HealthConnectClient,
         start: Instant,
@@ -735,7 +798,7 @@ object HealthConnectBridge {
                     dataOriginFilter = dataOriginFilter,
                 ),
             )
-        return (response[StepsRecord.COUNT_TOTAL] as? Long)?.toInt()
+        return response[StepsRecord.COUNT_TOTAL]?.toInt()
     }
 
     private fun sourceLabel(

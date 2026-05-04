@@ -24,6 +24,18 @@ object AppUpdateApkFiles {
             downloadedFile.length() > 0L
     }
 
+    fun deleteDownloadedApk(
+        context: Context,
+        fileName: String,
+    ): Boolean {
+        val downloadedFile = downloadedFileOrNull(context, fileName) ?: return false
+        if (!downloadedFile.exists()) {
+            return true
+        }
+        return runCatching { downloadedFile.delete() || !downloadedFile.exists() }
+            .getOrDefault(false)
+    }
+
     private fun safeFileNameOrNull(fileName: String): String? {
         val safeFileName = fileName.trim()
         if (safeFileName.isEmpty() ||

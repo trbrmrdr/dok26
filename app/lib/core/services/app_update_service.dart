@@ -11,6 +11,7 @@ import '../layers/notifications_layer.dart';
 import '../models/forms.dart';
 import '../runtime/runtime_log.dart';
 import 'app_environment.dart';
+import 'platform_bridge_service.dart';
 
 class PublishedAndroidApk {
   const PublishedAndroidApk({
@@ -312,6 +313,17 @@ class AppUpdateService {
     await prefs.setString(_stateKey, jsonEncode(state.toJson()));
   }
 
+  static Future<AppUpdateState> loadStateForCurrentInstall({
+    required PlatformBridgeService platformBridgeService,
+  }) async {
+    final state = await loadState();
+    return _discardDownloadedApkForInstalledBuildIfNeeded(
+      state: state,
+      platformBridgeService: platformBridgeService,
+      saveState: true,
+    );
+  }
+
   static Future<AppUpdateState> checkForUpdate({
     required AppSettings settings,
     required NotificationsLayerContext notificationsContext,
@@ -451,20 +463,15 @@ class AppUpdateService {
       );
 
       if (apk.versionCode <= currentVersionCode) {
+        await _discardDownloadedApk(
+          platformBridgeService: notificationsContext.platformBridgeService,
+          fileName: _safeApkFileName(apk.fileName, apk.versionCode),
+        );
         await _cancelProgressNotification(notificationsContext);
         return save(
-          latestState.copyWith(
-            status: 'up_to_date',
-            message:
-                'Current build $currentVersionCode is up to date against ${apk.versionCode}.',
-            updateAvailable: false,
-            installTriggered: false,
-            downloadProgress: 0,
-            lastCompletedAtIso: _nowIso(),
-            downloadFingerprint: '',
-            downloadAttemptCount: 0,
-            nextAutoDownloadAfterIso: '',
-            lastDownloadProgressAtIso: '',
+          _installedBuildState(
+            latestState,
+            completedAtIso: _nowIso(),
           ),
         );
       }
@@ -589,20 +596,14 @@ class AppUpdateService {
     final currentVersionCode = await _currentInstalledVersionCode();
     if (state.latestVersionCode > 0 &&
         currentVersionCode >= state.latestVersionCode) {
+      state = await _discardDownloadedApkForInstalledBuildIfNeeded(
+        state: state,
+        platformBridgeService: notificationsContext.platformBridgeService,
+        saveState: false,
+      );
       await _cancelProgressNotification(notificationsContext);
       return save(
-        state.copyWith(
-          status: 'up_to_date',
-          message:
-              'Current build $currentVersionCode is already installed. No APK update is pending.',
-          updateAvailable: false,
-          installTriggered: false,
-          downloadProgress: 0,
-          downloadFingerprint: '',
-          downloadAttemptCount: 0,
-          nextAutoDownloadAfterIso: '',
-          lastDownloadProgressAtIso: '',
-        ),
+        _installedBuildState(state, completedAtIso: _nowIso()),
       );
     }
 
@@ -1235,6 +1236,111 @@ class AppUpdateService {
   static Future<int> _currentInstalledVersionCode() async {
     final current = await PackageInfo.fromPlatform();
     return int.tryParse(current.buildNumber.trim()) ?? 0;
+  }
+
+  static Future<AppUpdateState> _discardDownloadedApkForInstalledBuildIfNeeded({
+    required AppUpdateState state,
+    required PlatformBridgeService platformBridgeService,
+    required bool saveState,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return state;
+    }
+    if (state.latestVersionCode <= 0) {
+      return state;
+    }
+
+    final currentVersionCode = await _currentInstalledVersionCodeOrNull();
+    if (currentVersionCode == null) {
+      return state;
+    }
+    if (currentVersionCode < state.latestVersionCode) {
+      return state;
+    }
+
+    await _discardDownloadedApk(
+      platformBridgeService: platformBridgeService,
+      fileName: _safeApkFileName(
+        state.latestFileName,
+        state.latestVersionCode,
+      ),
+    );
+    await _cancelProgressNotificationQuietly(platformBridgeService);
+
+    final next = _installedBuildState(state, completedAtIso: _nowIso());
+    if (saveState) {
+      await AppUpdateService.saveState(next);
+    }
+    return next;
+  }
+
+  static Future<void> _discardDownloadedApk({
+    required PlatformBridgeService platformBridgeService,
+    required String fileName,
+  }) async {
+    if (fileName.trim().isEmpty) {
+      return;
+    }
+    try {
+      await platformBridgeService.deleteDownloadedApk(fileName: fileName);
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'update',
+        'Failed to delete stale downloaded APK.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  static Future<void> _cancelProgressNotificationQuietly(
+    PlatformBridgeService platformBridgeService,
+  ) async {
+    try {
+      await platformBridgeService.cancelNotification(
+        notificationId: _progressNotificationId,
+      );
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'update',
+        'Failed to cancel stale APK update notification.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  static AppUpdateState _installedBuildState(
+    AppUpdateState state, {
+    required String completedAtIso,
+  }) {
+    return state.copyWith(
+      status: 'up_to_date',
+      message: '',
+      lastError: '',
+      updateAvailable: false,
+      installTriggered: false,
+      downloadProgress: 0,
+      lastCompletedAtIso: completedAtIso,
+      downloadFingerprint: '',
+      downloadAttemptCount: 0,
+      nextAutoDownloadAfterIso: '',
+      lastDownloadProgressAtIso: '',
+    );
+  }
+
+  static Future<int?> _currentInstalledVersionCodeOrNull() async {
+    try {
+      return await _currentInstalledVersionCode();
+    } catch (error, stackTrace) {
+      runtimeLog(
+        'update',
+        'Failed to read installed version while cleaning APK update state.',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
   }
 
   static bool _isCooldownActive(String lastCheckedAtIso, int intervalSeconds) {

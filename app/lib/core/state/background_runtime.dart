@@ -1068,13 +1068,21 @@ class BackgroundRuntime {
         maxLookbackHours: 3,
         expandLookback: false,
       );
-      systemRows = await _persistSystemMetrics(
-        wardId: wardId,
-        binding: activeDevice,
-        result: systemResult,
-        nowIso: nowIso,
-        latestVital: summary.lastVital,
-      );
+      if (!_isHaylouHealthConnectFallbackAllowed(systemResult)) {
+        final rejectedMessage =
+            _haylouHealthConnectFallbackRejectedMessage(systemResult);
+        runtimeLog('health', rejectedMessage);
+        systemResult = DeviceMetricsResult.error(rejectedMessage);
+      }
+      if (systemResult.isSuccess) {
+        systemRows = await _persistSystemMetrics(
+          wardId: wardId,
+          binding: activeDevice,
+          result: systemResult,
+          nowIso: nowIso,
+          latestVital: summary.lastVital,
+        );
+      }
     }
 
     final totalRows = sdkRows + genericBleRows + systemRows;
@@ -1601,6 +1609,56 @@ class BackgroundRuntime {
       return 'android_health_background';
     }
     return 'haylou_fitcloud_sdk';
+  }
+
+  static bool _isHaylouHealthConnectFallbackAllowed(
+    DeviceMetricsResult result,
+  ) {
+    if (!_resultHasAnyMetrics(result)) {
+      return true;
+    }
+    return WatchDeviceRules.isHaylouFitCloudHealthSource(
+      sourcePackageName: result.sourcePackageName,
+      sourceLabel: result.sourceLabel,
+      sampleSourcePackageNames:
+          result.samples.map((sample) => sample.sourcePackageName),
+      sampleSourceLabels: result.samples.map((sample) => sample.sourceLabel),
+    );
+  }
+
+  static String _haylouHealthConnectFallbackRejectedMessage(
+    DeviceMetricsResult result,
+  ) {
+    final source = _healthConnectSourceLabel(result);
+    return 'Health Connect fallback найден, но источник $source не относится к Haylou/FitCloud; данные не сохраняем под Haylou device.';
+  }
+
+  static String _healthConnectSourceLabel(DeviceMetricsResult result) {
+    final label = result.sourceLabel?.trim() ?? '';
+    final packageName = result.sourcePackageName?.trim() ?? '';
+    if (label.isNotEmpty && packageName.isNotEmpty) {
+      return '$label / $packageName';
+    }
+    if (label.isNotEmpty) {
+      return label;
+    }
+    if (packageName.isNotEmpty) {
+      return packageName;
+    }
+    for (final sample in result.samples) {
+      final sampleLabel = sample.sourceLabel?.trim() ?? '';
+      final samplePackage = sample.sourcePackageName?.trim() ?? '';
+      if (sampleLabel.isNotEmpty && samplePackage.isNotEmpty) {
+        return '$sampleLabel / $samplePackage';
+      }
+      if (sampleLabel.isNotEmpty) {
+        return sampleLabel;
+      }
+      if (samplePackage.isNotEmpty) {
+        return samplePackage;
+      }
+    }
+    return 'unknown';
   }
 
   static String _syncStateForHaylouBackground({

@@ -361,6 +361,11 @@ class MainActivity : FlutterActivity() {
                 result.success(AppUpdateApkFiles.hasDownloadedApk(this, fileName))
             }
 
+            "deleteDownloadedApk" -> {
+                val fileName = call.argument<String>("fileName")?.trim().orEmpty()
+                result.success(AppUpdateApkFiles.deleteDownloadedApk(this, fileName))
+            }
+
             "openLocationSettings" -> {
                 startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 result.success(true)

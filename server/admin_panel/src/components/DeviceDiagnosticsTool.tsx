@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import type { MouseEvent, ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { MouseEvent, ReactNode, UIEvent } from "react";
 import {
   Box,
   Button,
@@ -44,6 +44,11 @@ interface DiagnosticWindowResponse {
   runtimeEventsTotal?: number;
   snapshots: AdminRecord[];
   counts?: Record<string, number>;
+}
+
+interface RuntimeEventsResponse {
+  data: AdminRecord[];
+  total: number;
 }
 
 interface GeoJsonResponse {
@@ -96,6 +101,8 @@ const sourceColor: Record<SelectionSource, string> = {
   runtimeEvents: "#ea580c",
   snapshots: "#7c3aed"
 };
+
+const RUNTIME_EVENTS_PAGE_SIZE = 300;
 
 const formatDateTime = (value: unknown): string => {
   if (!value) {
@@ -344,8 +351,20 @@ const buildQuery = (
 
   params.set("locationLimit", "500");
   params.set("healthLimit", "1000");
-  params.set("runtimeLimit", "1000");
+  params.set("runtimeLimit", String(RUNTIME_EVENTS_PAGE_SIZE));
   params.set("snapshotLimit", "300");
+  return params.toString();
+};
+
+const buildRuntimeEventsQuery = (baseQuery: string, page: number): string => {
+  const params = new URLSearchParams(baseQuery);
+  params.delete("locationLimit");
+  params.delete("healthLimit");
+  params.delete("runtimeLimit");
+  params.delete("snapshotLimit");
+  params.set("page", String(page));
+  params.set("perPage", String(RUNTIME_EVENTS_PAGE_SIZE));
+  params.set("order", "ASC");
   return params.toString();
 };
 
@@ -517,7 +536,11 @@ const DiagnosticTimeline = ({
 
 const SelectableTable = ({
   activeRange,
+  canLoadMore = false,
   columns,
+  footer,
+  isLoadingMore = false,
+  onLoadMore,
   onRowClick,
   rows,
   selectedIds,
@@ -525,7 +548,11 @@ const SelectableTable = ({
   source
 }: {
   activeRange: TimeRange | null;
+  canLoadMore?: boolean;
   columns: TableColumn[];
+  footer?: ReactNode;
+  isLoadingMore?: boolean;
+  onLoadMore?: () => void;
   onRowClick: (
     source: SelectionSource,
     rows: AdminRecord[],
@@ -539,13 +566,23 @@ const SelectableTable = ({
   source: SelectionSource;
 }) => {
   const selectedSet = selectedSource === source ? new Set(selectedIds) : new Set<string>();
+  const handleScroll = (event: UIEvent<HTMLDivElement>) => {
+    if (!onLoadMore || !canLoadMore || isLoadingMore) {
+      return;
+    }
+    const target = event.currentTarget;
+    const distanceToBottom = target.scrollHeight - target.scrollTop - target.clientHeight;
+    if (distanceToBottom <= 96) {
+      onLoadMore();
+    }
+  };
 
   if (!rows.length) {
     return <Typography sx={{ color: "text.secondary", fontSize: 14 }}>No records</Typography>;
   }
 
   return (
-    <Box sx={{ maxHeight: 420, overflow: "auto" }}>
+    <Box onScroll={handleScroll} sx={{ maxHeight: 420, overflow: "auto" }}>
       <Table size="small" stickyHeader sx={{ userSelect: "none" }}>
         <TableHead>
           <TableRow>
@@ -590,6 +627,11 @@ const SelectableTable = ({
           })}
         </TableBody>
       </Table>
+      {footer ? (
+        <Box sx={{ p: 1, textAlign: "center" }}>
+          {footer}
+        </Box>
+      ) : null}
     </Box>
   );
 };
@@ -721,6 +763,8 @@ export const DeviceDiagnosticsTool = ({
   const [selectedSource, setSelectedSource] = useState<SelectionSource | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
+  const [runtimeEventsPage, setRuntimeEventsPage] = useState(1);
+  const [isRuntimeEventsLoadingMore, setIsRuntimeEventsLoadingMore] = useState(false);
 
   const query = useMemo(
     () => buildQuery(deviceDataQuery, {
@@ -753,6 +797,8 @@ export const DeviceDiagnosticsTool = ({
       .then(({ json }) => {
         if (active) {
           setData(json as DiagnosticWindowResponse);
+          setRuntimeEventsPage(1);
+          setIsRuntimeEventsLoadingMore(false);
         }
       })
       .catch((loadError) => {
@@ -778,6 +824,8 @@ export const DeviceDiagnosticsTool = ({
     setSelectedSource(null);
     setSelectedIds([]);
     setLastSelectedIndex(null);
+    setRuntimeEventsPage(1);
+    setIsRuntimeEventsLoadingMore(false);
   }, [deviceDataQuery, deviceId, logLevel, logScope, logTag, operation, result, stage, textSearch, timeFrom, timeTo]);
 
   const loadedRange = useMemo(() => rangeFromWindow(data), [data]);
@@ -812,6 +860,52 @@ export const DeviceDiagnosticsTool = ({
   }, [data, selectedIds, selectedSource]);
   const selectedRange = selectedSource ? rangeFromRows(selectedSource, selectedRows) : null;
   const activeRange = selectedRange || inputRange;
+  const runtimeEventsTotal = data.runtimeEventsTotal ?? data.runtimeEvents.length;
+  const canLoadMoreRuntimeEvents = data.runtimeEvents.length < runtimeEventsTotal;
+
+  const loadMoreRuntimeEvents = useCallback(() => {
+    if (!deviceId || !canLoadMoreRuntimeEvents || isRuntimeEventsLoadingMore) {
+      return;
+    }
+
+    const nextPage = runtimeEventsPage + 1;
+    const runtimeQuery = buildRuntimeEventsQuery(query, nextPage);
+    setIsRuntimeEventsLoadingMore(true);
+    adminHttpClient(`${adminApiUrl}/devices/${encodeURIComponent(deviceId)}/runtime-events?${runtimeQuery}`)
+      .then(({ json }) => {
+        const response = json as RuntimeEventsResponse;
+        const nextRows = Array.isArray(response.data) ? response.data : [];
+        setData((current) => {
+          const existingIds = new Set(current.runtimeEvents.map((row) => String(row.id || "")));
+          const appendedRows = nextRows.filter((row) => !existingIds.has(String(row.id || "")));
+          const runtimeEvents = [...current.runtimeEvents, ...appendedRows];
+          return {
+            ...current,
+            runtimeEvents,
+            runtimeEventsTotal: Number(response.total ?? current.runtimeEventsTotal ?? runtimeEvents.length),
+            counts: {
+              ...(current.counts || {}),
+              runtimeEvents: runtimeEvents.length
+            }
+          };
+        });
+        setRuntimeEventsPage(nextPage);
+      })
+      .catch((loadError) => {
+        const message = loadError?.message || "Failed to load more runtime events";
+        notify(message, { type: "warning" });
+      })
+      .finally(() => {
+        setIsRuntimeEventsLoadingMore(false);
+      });
+  }, [
+    canLoadMoreRuntimeEvents,
+    deviceId,
+    isRuntimeEventsLoadingMore,
+    notify,
+    query,
+    runtimeEventsPage
+  ]);
 
   const visibleLocationPoints = useMemo(() => {
     if (selectedSource === "locationPoints" && selectedRows.length) {
@@ -1010,7 +1104,17 @@ export const DeviceDiagnosticsTool = ({
 
       <SelectableTable
         activeRange={activeRange}
+        canLoadMore={activeTab === "runtimeEvents" && canLoadMoreRuntimeEvents}
         columns={tableColumns[activeTab]}
+        footer={activeTab === "runtimeEvents" ? (
+          <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+            {isRuntimeEventsLoadingMore
+              ? "Loading runtime events..."
+              : `Runtime events loaded: ${data.runtimeEvents.length}/${runtimeEventsTotal}`}
+          </Typography>
+        ) : undefined}
+        isLoadingMore={activeTab === "runtimeEvents" && isRuntimeEventsLoadingMore}
+        onLoadMore={activeTab === "runtimeEvents" ? loadMoreRuntimeEvents : undefined}
         onRowClick={handleRowClick}
         rows={rowsForActiveTab}
         selectedIds={selectedIds}

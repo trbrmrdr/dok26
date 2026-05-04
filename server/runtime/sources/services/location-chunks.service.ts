@@ -16,6 +16,9 @@ import {
 } from "../utils/json";
 import { maxIso, minIso, toIso } from "../utils/time";
 
+const DUPLICATE_POINT_RADIUS_M = 1;
+const EARTH_RADIUS_M = 6371000;
+
 const requireChunkSize = (items: unknown[], label: string): void => {
   if (items.length === 0) {
     throw new ApiError(`${label} chunk is empty`, 400);
@@ -47,17 +50,90 @@ const normalizeLocationPoint = (item: unknown): JsonObject | null => {
   };
 };
 
+const radians = (degrees: number): number => degrees * Math.PI / 180;
+
+const locationDistanceMeters = (left: JsonObject, right: JsonObject): number => {
+  const leftLat = Number(left.lat);
+  const leftLon = Number(left.lon);
+  const rightLat = Number(right.lat);
+  const rightLon = Number(right.lon);
+  const latDelta = radians(rightLat - leftLat);
+  const lonDelta = radians(rightLon - leftLon);
+  const a =
+    Math.sin(latDelta / 2) ** 2 +
+    Math.cos(radians(leftLat)) *
+      Math.cos(radians(rightLat)) *
+      Math.sin(lonDelta / 2) ** 2;
+
+  return 2 * EARTH_RADIUS_M * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+const sameMeterLocation = (left: JsonObject, right: JsonObject): boolean => {
+  return locationDistanceMeters(left, right) <= DUPLICATE_POINT_RADIUS_M;
+};
+
+const compressConsecutiveDuplicatePoints = (points: JsonObject[]) => {
+  if (points.length <= 1) {
+    return {
+      points,
+      duplicateRunCount: 0,
+      droppedPointCount: 0
+    };
+  }
+
+  const compressed: JsonObject[] = [];
+  let duplicateRunCount = 0;
+  let runStart = points[0];
+  let runEnd = points[0];
+  let runLength = 1;
+
+  const flushRun = () => {
+    if (runLength > 1) {
+      duplicateRunCount += 1;
+      compressed.push(runStart);
+      if (runEnd !== runStart) {
+        compressed.push(runEnd);
+      }
+      return;
+    }
+    compressed.push(runStart);
+  };
+
+  for (const point of points.slice(1)) {
+    if (sameMeterLocation(runStart, point)) {
+      runEnd = point;
+      runLength += 1;
+      continue;
+    }
+
+    flushRun();
+    runStart = point;
+    runEnd = point;
+    runLength = 1;
+  }
+  flushRun();
+
+  return {
+    points: compressed,
+    duplicateRunCount,
+    droppedPointCount: Math.max(0, points.length - compressed.length)
+  };
+};
+
 export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObject> => {
   const body = asObject(payload);
   const device: DeviceRow = await resolveDevice(body);
   await verifyDeviceKeyIfConfigured(device.id, body.deviceKey ?? body.device_key);
   const sourceApp = sourceAppIdentityFromPayload(body);
 
-  const points = asArray(body.points)
+  const normalizedPoints = asArray(body.points)
     .map(normalizeLocationPoint)
     .filter((item): item is JsonObject => item != null)
     .map(compactUndefined);
-  requireChunkSize(points, "location");
+  requireChunkSize(normalizedPoints, "location");
+
+  const compression = compressConsecutiveDuplicatePoints(normalizedPoints);
+  const points = compression.points;
 
   const times = points.map((point) => String(point.t));
   const latitudes = points.map((point) => Number(point.lat));
@@ -65,9 +141,20 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
   const accuracies = points
     .map((point) => numberOrNull(point.acc))
     .filter((item): item is number => item != null);
-  const chunkKey = textOr(body.chunkKey ?? body.chunk_key, chunkKeyFor(device.id, "location", points));
+  const chunkKey = textOr(body.chunkKey ?? body.chunk_key, chunkKeyFor(device.id, "location", normalizedPoints));
   const startAt = toIso(body.recordedStartAt ?? body.recorded_start_at, minIso(times));
   const endAt = toIso(body.recordedEndAt ?? body.recorded_end_at, maxIso(times));
+  const meta = {
+    ...asObject(body.meta),
+    locationCompression: {
+      algorithm: "consecutive_duplicate_first_last_v1",
+      duplicateRadiusM: DUPLICATE_POINT_RADIUS_M,
+      rawPointCount: normalizedPoints.length,
+      storedPointCount: points.length,
+      droppedPointCount: compression.droppedPointCount,
+      duplicateRunCount: compression.duplicateRunCount
+    }
+  };
   const bbox = {
     minLat: Math.min(...latitudes),
     minLon: Math.min(...longitudes),
@@ -125,7 +212,7 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
       jsonbParam(bbox),
       jsonbParam(pathGeojson),
       jsonbParam(points),
-      jsonbParam(asObject(body.meta))
+      jsonbParam(meta)
     ]
   );
 
@@ -135,5 +222,11 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
   );
   await updateCursor(device.id, "location", chunkKey);
 
-  return { chunkId: rows[0].id, chunkKey, pointCount: points.length };
+  return {
+    chunkId: rows[0].id,
+    chunkKey,
+    pointCount: points.length,
+    rawPointCount: normalizedPoints.length,
+    droppedPointCount: compression.droppedPointCount
+  };
 };

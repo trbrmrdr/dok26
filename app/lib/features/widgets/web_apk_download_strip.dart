@@ -117,6 +117,7 @@ class _WebApkDownloadStripState extends State<WebApkDownloadStrip> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     if (!kIsWeb) {
       return const SizedBox.shrink();
     }
@@ -131,9 +132,9 @@ class _WebApkDownloadStripState extends State<WebApkDownloadStrip> {
           margin: const EdgeInsets.only(top: AppTokens.space8),
           padding: const EdgeInsets.all(AppTokens.space12),
           decoration: BoxDecoration(
-            color: const Color(0xEEF8F4EE),
+            color: colors.surfaceMuted,
             borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-            border: Border.all(color: AppTokens.line),
+            border: Border.all(color: colors.line),
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -145,10 +146,10 @@ class _WebApkDownloadStripState extends State<WebApkDownloadStrip> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      const Text(
+                      Text(
                         'ANDROID APK',
                         style: TextStyle(
-                          color: AppTokens.accent,
+                          color: colors.accent,
                           fontSize: 11,
                           fontWeight: FontWeight.w900,
                           letterSpacing: 1.0,
@@ -168,8 +169,8 @@ class _WebApkDownloadStripState extends State<WebApkDownloadStrip> {
                             : apk.statusMessage.isNotEmpty
                                 ? apk.statusMessage
                                 : 'Опубликуй APK через publish-скрипт, и сайт сразу покажет свежую кнопку.',
-                        style: const TextStyle(
-                          color: AppTokens.textSoft,
+                        style: TextStyle(
+                          color: colors.textSoft,
                           height: 1.45,
                         ),
                       ),
@@ -182,8 +183,8 @@ class _WebApkDownloadStripState extends State<WebApkDownloadStrip> {
                   child: FilledButton(
                     onPressed: isReady ? () => _openDownload(apk) : null,
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppTokens.text,
-                      foregroundColor: AppTokens.surfaceStrong,
+                      backgroundColor: colors.text,
+                      foregroundColor: colors.surfaceStrong,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 18,
                         vertical: 16,

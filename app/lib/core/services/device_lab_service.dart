@@ -368,7 +368,7 @@ class DeviceLabService {
             'читать SpO2 через Health Connect',
             'читать steps через Health Connect',
             'отправлять health chunk на сервер как android_health_layer',
-            'держать BLE pairing внутри Mi Fitness',
+            'держать pairing и transport внутри Mi Fitness',
           ],
           syncNowSteps: <String>[
             'Проверить, что Health Connect установлен и Watch Guard получил read-доступы к heart rate, SpO2 и steps.',
@@ -385,10 +385,10 @@ class DeviceLabService {
           ],
           stepsToConnect: <String>[
             'Установить Mi Fitness и войти в Xiaomi Account.',
-            'В Mi Fitness добавить Redmi Watch 5 Active штатным Add device / scan flow.',
+            'В Mi Fitness добавить Redmi Watch 5 Active штатным flow внутри Mi Fitness.',
             'Выдать Mi Fitness Bluetooth, Location и Health Connect write-доступы.',
             'В Health Connect открыть App permissions и выдать Watch Guard read-доступы к heart rate, SpO2 и steps.',
-            'Использовать Health Layer как основной Android route; отдельного публичного Xiaomi watch SDK в приложении сейчас нет.',
+            'Использовать Health Layer как основной Android route; Xiaomi Wearable SDK adapter в приложении выделен отдельно, но bridge пока не подключён.',
           ],
           troubleshooting: <String>[
             'Если Mi Fitness не видит часы, проверять это внутри Mi Fitness: наш L1 path не выполняет pairing Xiaomi-часов.',
@@ -398,9 +398,9 @@ class DeviceLabService {
             'Если данные уже есть, но UI выглядит пустым, смотреть строку Pulse в карточке последнего Health Connect пакета и экран "Данные".',
           ],
           limitations: <String>[
-            'Mi Fitness pairing и BLE transport остаются внутри Mi Fitness.',
+            'Mi Fitness pairing и device transport остаются внутри Mi Fitness.',
             'Найденный com.xiaomi.wearable health provider закрыт signature/privileged permission и не является обычным SDK route для стороннего APK.',
-            'Официальный Xiaomi Health Cloud SDK открыт только партнёрам Xiaomi ecosystem и не заменяет локальный Mi Fitness -> Health Connect path.',
+            'Внешний Xiaomi account/API route не является целевым путём этой задачи: строим только watch/app SDK bridge и Health Connect fallback.',
           ],
           supportedDataTypes: <String>[
             'heart rate',

@@ -362,6 +362,11 @@ class RuntimeForegroundService : Service() {
                 result.success(AppUpdateApkFiles.hasDownloadedApk(this, fileName))
             }
 
+            "deleteDownloadedApk" -> {
+                val fileName = call.argument<String>("fileName")?.trim().orEmpty()
+                result.success(AppUpdateApkFiles.deleteDownloadedApk(this, fileName))
+            }
+
             "collectBleMetrics" -> {
                 val address = call.argument<String>("address")
                 if (address.isNullOrBlank()) {

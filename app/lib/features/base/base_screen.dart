@@ -59,18 +59,19 @@ abstract class BaseScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     final controller = AppScope.of(context);
     final accent = switch (branch) {
-      ScreenBranch.neutral => AppTokens.accent,
-      ScreenBranch.control => AppTokens.control,
-      ScreenBranch.trust => AppTokens.trust,
-      ScreenBranch.signal => AppTokens.signal,
+      ScreenBranch.neutral => colors.accent,
+      ScreenBranch.control => colors.control,
+      ScreenBranch.trust => colors.trust,
+      ScreenBranch.signal => colors.signal,
     };
     final accentSoft = switch (branch) {
-      ScreenBranch.neutral => AppTokens.accentSoft,
-      ScreenBranch.control => const Color(0x1F516B7B),
-      ScreenBranch.trust => const Color(0x1F8A6A53),
-      ScreenBranch.signal => const Color(0x24A55346),
+      ScreenBranch.neutral => colors.accentSoft,
+      ScreenBranch.control => colors.controlSoft,
+      ScreenBranch.trust => colors.trustSoft,
+      ScreenBranch.signal => colors.signalSoft,
     };
 
     return Listener(
@@ -79,11 +80,11 @@ abstract class BaseScreen extends StatelessWidget {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: DecoratedBox(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: <Color>[AppTokens.bgTop, AppTokens.bgBottom],
+              colors: <Color>[colors.bgTop, colors.bgBottom],
             ),
           ),
           child: SafeArea(
@@ -120,17 +121,17 @@ abstract class BaseScreen extends StatelessWidget {
 
                 return Stack(
                   children: <Widget>[
-                    const _Halo(
+                    _Halo(
                       alignment: Alignment.topRight,
-                      color: Color(0xB8C5D6D0),
+                      color: colors.accentSoft.withOpacity(0.72),
                       size: 280,
-                      offset: Offset(90, -120),
+                      offset: const Offset(90, -120),
                     ),
-                    const _Halo(
+                    _Halo(
                       alignment: Alignment.bottomLeft,
-                      color: Color(0xC7DECEBF),
+                      color: colors.trustSoft.withOpacity(0.78),
                       size: 320,
-                      offset: Offset(-110, 130),
+                      offset: const Offset(-110, 130),
                     ),
                     Align(
                       child: Padding(
@@ -140,18 +141,18 @@ abstract class BaseScreen extends StatelessWidget {
                           height: shellHeight,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
-                              color: AppTokens.device,
+                              color: colors.device,
                               borderRadius: BorderRadius.circular(phoneRadius),
                               border: Border.all(
-                                color: Colors.white.withOpacity(0.75),
+                                color: colors.shellBorder,
                                 width: showPreviewChrome ? 1 : 0,
                               ),
                               boxShadow: showPreviewChrome
-                                  ? const <BoxShadow>[
+                                  ? <BoxShadow>[
                                       BoxShadow(
-                                        color: Color(0x2E2F2923),
+                                        color: colors.panelShadow,
                                         blurRadius: 72,
-                                        offset: Offset(0, 28),
+                                        offset: const Offset(0, 28),
                                       ),
                                     ]
                                   : const <BoxShadow>[],
@@ -184,13 +185,13 @@ abstract class BaseScreen extends StatelessWidget {
                                                   MainAxisAlignment
                                                       .spaceBetween,
                                               children: <Widget>[
-                                                const Text(
+                                                Text(
                                                   '9:41',
                                                   style: TextStyle(
                                                     fontSize: 13,
                                                     fontWeight: FontWeight.w800,
                                                     letterSpacing: 0.5,
-                                                    color: Color(0xB8172229),
+                                                    color: colors.textSoft,
                                                   ),
                                                 ),
                                                 Row(
@@ -209,8 +210,7 @@ abstract class BaseScreen extends StatelessWidget {
                                                           const EdgeInsets.only(
                                                               left: 6),
                                                       decoration: BoxDecoration(
-                                                        color: const Color(
-                                                            0xB8172229),
+                                                        color: colors.textSoft,
                                                         borderRadius:
                                                             BorderRadius
                                                                 .circular(999),
@@ -285,12 +285,12 @@ abstract class BaseScreen extends StatelessWidget {
                                                                                 ? TextButton(
                                                                                     onPressed: onBack,
                                                                                     style: TextButton.styleFrom(
-                                                                                      backgroundColor: Colors.white.withOpacity(0.62),
-                                                                                      foregroundColor: AppTokens.textSoft,
+                                                                                      backgroundColor: colors.fieldFill,
+                                                                                      foregroundColor: colors.textSoft,
                                                                                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                                                                                       shape: RoundedRectangleBorder(
                                                                                         borderRadius: BorderRadius.circular(999),
-                                                                                        side: const BorderSide(color: AppTokens.line),
+                                                                                        side: BorderSide(color: colors.line),
                                                                                       ),
                                                                                     ),
                                                                                     child: const Text(
@@ -326,18 +326,18 @@ abstract class BaseScreen extends StatelessWidget {
                                                                           decoration:
                                                                               BoxDecoration(
                                                                             color:
-                                                                                Colors.white.withOpacity(0.62),
+                                                                                colors.fieldFill,
                                                                             borderRadius:
                                                                                 BorderRadius.circular(999),
                                                                             border:
-                                                                                Border.all(color: AppTokens.line),
+                                                                                Border.all(color: colors.line),
                                                                           ),
                                                                           child:
                                                                               Text(
                                                                             step,
                                                                             style:
-                                                                                const TextStyle(
-                                                                              color: AppTokens.textSoft,
+                                                                                TextStyle(
+                                                                              color: colors.textSoft,
                                                                               fontSize: 12,
                                                                               fontWeight: FontWeight.w800,
                                                                               letterSpacing: 1.0,
@@ -403,7 +403,7 @@ abstract class BaseScreen extends StatelessWidget {
                                                                           .bodyLarge
                                                                           ?.copyWith(
                                                                             color:
-                                                                                AppTokens.textSoft,
+                                                                                colors.textSoft,
                                                                           ),
                                                                     ),
                                                                     if (controller
@@ -510,6 +510,7 @@ class _PermissionAttentionStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     final items = controller.permissionAttentionItems;
     if (items.isEmpty) {
       return const SizedBox.shrink();
@@ -520,16 +521,16 @@ class _PermissionAttentionStrip extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(AppTokens.space12),
       decoration: BoxDecoration(
-        color: AppTokens.warning.withOpacity(0.18),
+        color: colors.warningSoft,
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: AppTokens.warning.withOpacity(0.42)),
+        border: Border.all(color: colors.warning.withOpacity(0.42)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Icon(
+          Icon(
             Icons.lock_open_outlined,
-            color: AppTokens.warning,
+            color: colors.warning,
             size: 20,
           ),
           const SizedBox(width: AppTokens.space10),
@@ -541,8 +542,8 @@ class _PermissionAttentionStrip extends StatelessWidget {
                   extra > 0
                       ? '${first.definition.title} и ещё $extra'
                       : first.definition.title,
-                  style: const TextStyle(
-                    color: AppTokens.text,
+                  style: TextStyle(
+                    color: colors.text,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -551,8 +552,8 @@ class _PermissionAttentionStrip extends StatelessWidget {
                   first.statusNote,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppTokens.textSoft,
+                  style: TextStyle(
+                    color: colors.textSoft,
                     height: 1.35,
                   ),
                 ),
@@ -596,6 +597,7 @@ class _AppVersionBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     final borderRadius = BorderRadius.circular(999);
     return Semantics(
       button: true,
@@ -605,11 +607,10 @@ class _AppVersionBadge extends StatelessWidget {
         borderRadius: borderRadius,
         child: Ink(
           decoration: BoxDecoration(
-            color: hasUpdate
-                ? AppTokens.warning.withOpacity(0.96)
-                : Colors.white.withOpacity(0.72),
+            color:
+                hasUpdate ? colors.warning.withOpacity(0.96) : colors.fieldFill,
             borderRadius: borderRadius,
-            border: Border.all(color: AppTokens.line.withOpacity(0.75)),
+            border: Border.all(color: colors.line.withOpacity(0.75)),
           ),
           child: InkWell(
             onTap: onTap,
@@ -623,7 +624,7 @@ class _AppVersionBadge extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,
                   style: TextStyle(
-                    color: hasUpdate ? AppTokens.text : AppTokens.textSoft,
+                    color: hasUpdate ? colors.text : colors.textSoft,
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0,
@@ -682,13 +683,13 @@ class _ServerSyncBadgeState extends State<_ServerSyncBadge> {
 
   @override
   Widget build(BuildContext context) {
-    final background = widget.isAvailable
-        ? Colors.white.withOpacity(0.76)
-        : AppTokens.signal.withOpacity(0.95);
-    final foreground = widget.isAvailable ? AppTokens.textSoft : Colors.white;
-    final borderColor = widget.isAvailable
-        ? AppTokens.line.withOpacity(0.72)
-        : Colors.white.withOpacity(0.28);
+    final colors = context.appColors;
+    final background =
+        widget.isAvailable ? colors.fieldFill : colors.signal.withOpacity(0.95);
+    final foreground =
+        widget.isAvailable ? colors.textSoft : colors.surfaceStrong;
+    final borderColor =
+        widget.isAvailable ? colors.line.withOpacity(0.72) : colors.shellBorder;
 
     return Material(
       color: background,
@@ -775,6 +776,7 @@ class _ServerStatusSheetState extends State<_ServerStatusSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     final controller = AppScope.of(context);
     final sync = controller.serverSyncState;
     final update = controller.appUpdateState;
@@ -805,7 +807,7 @@ class _ServerStatusSheetState extends State<_ServerStatusSheet> {
         bottom: MediaQuery.of(context).viewInsets.bottom + 12,
       ),
       child: Material(
-        color: AppTokens.surfaceStrong,
+        color: colors.surfaceStrong,
         borderRadius: BorderRadius.circular(AppTokens.radiusLg),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 620),
@@ -817,11 +819,11 @@ class _ServerStatusSheetState extends State<_ServerStatusSheet> {
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'Обновление и сервер',
                         style: TextStyle(
-                          color: AppTokens.text,
+                          color: colors.text,
                           fontSize: 18,
                           fontWeight: FontWeight.w900,
                         ),
@@ -888,10 +890,10 @@ class _ServerStatusSheetState extends State<_ServerStatusSheet> {
                 ),
                 const SizedBox(height: AppTokens.space16),
                 if (_refreshing)
-                  const LinearProgressIndicator(
+                  LinearProgressIndicator(
                     minHeight: 6,
-                    color: AppTokens.accent,
-                    backgroundColor: AppTokens.line,
+                    color: colors.accent,
+                    backgroundColor: colors.line,
                   ),
                 if (_refreshing) const SizedBox(height: AppTokens.space12),
                 if (update.status == 'downloading') ...<Widget>[
@@ -900,14 +902,14 @@ class _ServerStatusSheetState extends State<_ServerStatusSheet> {
                         ? null
                         : update.downloadProgress.clamp(0, 100) / 100,
                     minHeight: 7,
-                    color: AppTokens.accent,
-                    backgroundColor: AppTokens.line,
+                    color: colors.accent,
+                    backgroundColor: colors.line,
                   ),
                   const SizedBox(height: AppTokens.space8),
                   Text(
                     'Скачивается APK: ${update.downloadProgress.clamp(0, 100)}%',
-                    style: const TextStyle(
-                      color: AppTokens.textSoft,
+                    style: TextStyle(
+                      color: colors.textSoft,
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
@@ -957,20 +959,21 @@ class _SheetStatusGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppTokens.space14),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.62),
+        color: colors.fieldFill,
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: AppTokens.line),
+        border: Border.all(color: colors.line),
       ),
       child: Column(
         children: List<Widget>.generate(children.length * 2 - 1, (index) {
           if (index.isEven) {
             return children[index ~/ 2];
           }
-          return const Divider(color: AppTokens.line);
+          return Divider(color: colors.line);
         }),
       ),
     );
@@ -990,6 +993,7 @@ class _SheetStatusRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppTokens.space8),
       child: Row(
@@ -1001,16 +1005,16 @@ class _SheetStatusRow extends StatelessWidget {
               children: <Widget>[
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: AppTokens.text,
+                  style: TextStyle(
+                    color: colors.text,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   detail,
-                  style: const TextStyle(
-                    color: AppTokens.textSoft,
+                  style: TextStyle(
+                    color: colors.textSoft,
                     height: 1.35,
                   ),
                 ),
@@ -1022,8 +1026,8 @@ class _SheetStatusRow extends StatelessWidget {
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: const TextStyle(
-                color: AppTokens.accent,
+              style: TextStyle(
+                color: colors.accent,
                 fontWeight: FontWeight.w900,
               ),
             ),
@@ -1045,6 +1049,7 @@ class _BottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     const items = <_NavItem>[
       _NavItem(AppRoutes.profile, 'Профиль'),
       _NavItem(AppRoutes.data, 'Данные'),
@@ -1053,11 +1058,11 @@ class _BottomNav extends StatelessWidget {
     ];
 
     return Material(
-      color: Colors.white.withOpacity(0.82),
+      color: colors.navBackground,
       child: Container(
         padding: const EdgeInsets.all(10),
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: AppTokens.line)),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: colors.line)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1078,9 +1083,8 @@ class _BottomNav extends StatelessWidget {
                     return SizedBox(
                       width: itemWidth,
                       child: Material(
-                        color: isActive
-                            ? const Color(0x1F3C6660)
-                            : Colors.transparent,
+                        color:
+                            isActive ? colors.accentSoft : Colors.transparent,
                         borderRadius: BorderRadius.circular(16),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(16),
@@ -1092,8 +1096,8 @@ class _BottomNav extends StatelessWidget {
                                 item.label,
                                 style: TextStyle(
                                   color: isActive
-                                      ? AppTokens.accent
-                                      : AppTokens.textSoft,
+                                      ? colors.accent
+                                      : colors.textSoft,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.5,
@@ -1132,9 +1136,10 @@ class _FlashToast extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     final background = switch (message.tone) {
-      FlashTone.info || FlashTone.success => AppTokens.surfaceSuccess,
-      FlashTone.danger => AppTokens.surfaceDanger,
+      FlashTone.info || FlashTone.success => colors.surfaceSuccess,
+      FlashTone.danger => colors.surfaceDanger,
     };
 
     final heading = switch (message.tone) {
@@ -1148,12 +1153,12 @@ class _FlashToast extends StatelessWidget {
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        border: Border.all(color: AppTokens.line),
-        boxShadow: const <BoxShadow>[
+        border: Border.all(color: colors.line),
+        boxShadow: <BoxShadow>[
           BoxShadow(
-            color: Color(0x241B242B),
+            color: colors.panelShadow,
             blurRadius: 24,
-            offset: Offset(0, 10),
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -1183,11 +1188,12 @@ class _DataModeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     final (background, border, text, label) = switch (mode) {
       ScreenDataMode.real => (
-          const Color(0x1A46725F),
-          const Color(0x2546725F),
-          AppTokens.success,
+          colors.successSoft,
+          colors.success.withOpacity(0.28),
+          colors.success,
           'real data',
         ),
     };

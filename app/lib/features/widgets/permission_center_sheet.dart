@@ -52,6 +52,7 @@ class PermissionReminderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     final title = missingCount == 1
         ? 'Нужно проверить 1 доступ'
         : 'Нужно проверить $missingCount доступов';
@@ -61,14 +62,14 @@ class PermissionReminderCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(AppTokens.space16),
         decoration: BoxDecoration(
-          color: const Color(0xF8FFF8F3),
+          color: colors.surfaceStrong,
           borderRadius: BorderRadius.circular(AppTokens.radiusXl),
-          border: Border.all(color: AppTokens.lineStrong),
-          boxShadow: const <BoxShadow>[
+          border: Border.all(color: colors.lineStrong),
+          boxShadow: <BoxShadow>[
             BoxShadow(
-              color: Color(0x182F2923),
+              color: colors.panelShadow,
               blurRadius: 28,
-              offset: Offset(0, 12),
+              offset: const Offset(0, 12),
             ),
           ],
         ),
@@ -80,26 +81,26 @@ class PermissionReminderCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w900,
-                      color: AppTokens.text,
+                      color: colors.text,
                     ),
                   ),
                 ),
                 IconButton(
                   onPressed: onDismiss,
                   icon: const Icon(Icons.close_rounded),
-                  color: AppTokens.textSoft,
+                  color: colors.textSoft,
                   splashRadius: 18,
                 ),
               ],
             ),
             const SizedBox(height: AppTokens.space8),
-            const Text(
+            Text(
               'Приложение видит, что часть системных доступов отсутствует или выдана частично. Открой центр доступов: он покажет, зачем нужен каждый пункт, и запустит системные окна выдачи.',
               style: TextStyle(
-                color: AppTokens.textSoft,
+                color: colors.textSoft,
                 height: 1.45,
               ),
             ),
@@ -603,6 +604,7 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
+        final colors = context.appColors;
         final permissions = widget.controller.currentFlowPermissions;
         final attention = _guidedPermissions(permissions);
         final webFlow = permissions.isNotEmpty &&
@@ -611,9 +613,9 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
         return FractionallySizedBox(
           heightFactor: 0.92,
           child: DecoratedBox(
-            decoration: const BoxDecoration(
-              color: AppTokens.device,
-              borderRadius: BorderRadius.vertical(
+            decoration: BoxDecoration(
+              color: colors.device,
+              borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(AppTokens.radius2xl),
               ),
             ),
@@ -626,7 +628,7 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
                     width: 48,
                     height: 5,
                     decoration: BoxDecoration(
-                      color: AppTokens.lineStrong,
+                      color: colors.lineStrong,
                       borderRadius: BorderRadius.circular(999),
                     ),
                   ),
@@ -651,10 +653,10 @@ class _PermissionCenterSheetState extends State<_PermissionCenterSheet>
                           Text(
                             widget.firstRun
                                 ? 'Сейчас приложение объяснит, зачем нужны системные права. Автоматически будет запрошен только следующий доступ; остальные запускаются вручную.'
-                                : 'Некоторые доступы отсутствуют или выданы частично. Пока они не включены, сбор GPS, Health Connect, BLE или уведомления могут работать неполно.',
+                                : 'Некоторые доступы отсутствуют или выданы частично. Пока они не включены, сбор GPS, Health Connect, watch SDK или уведомления могут работать неполно.',
                             style:
                                 Theme.of(context).textTheme.bodyLarge?.copyWith(
-                                      color: AppTokens.textSoft,
+                                      color: colors.textSoft,
                                       height: 1.5,
                                     ),
                           ),
@@ -745,6 +747,7 @@ class _PermissionIntroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     final title = attentionCount == 0
         ? 'Все нужные доступы уже выглядят готовыми'
         : 'Нужно пройти $attentionCount системных шагов';
@@ -760,17 +763,17 @@ class _PermissionIntroCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(AppTokens.space16),
       decoration: BoxDecoration(
-        color: const Color(0xFFF3E8D7),
+        color: colors.trustSoft,
         borderRadius: BorderRadius.circular(AppTokens.radiusXl),
-        border: Border.all(color: AppTokens.lineStrong),
+        border: Border.all(color: colors.lineStrong),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
             title,
-            style: const TextStyle(
-              color: AppTokens.text,
+            style: TextStyle(
+              color: colors.text,
               fontWeight: FontWeight.w900,
               fontSize: 16,
             ),
@@ -785,7 +788,7 @@ class _PermissionIntroCard extends StatelessWidget {
             _PermissionIntroLine(
               title: 'Уведомления браузера',
               text:
-                  'Показываем только если браузер поддерживает Notification API. Health Connect, BLE и background location здесь не запрашиваются.',
+                  'Показываем только если браузер поддерживает Notification API. Health Connect, watch SDK и background location здесь не запрашиваются.',
             ),
           ] else ...const <Widget>[
             _PermissionIntroLine(
@@ -801,7 +804,7 @@ class _PermissionIntroCard extends StatelessWidget {
             _PermissionIntroLine(
               title: 'Уведомления и Bluetooth',
               text:
-                  'Уведомления нужны для тревог и статусов, Bluetooth нужен для часов и BLE-потока.',
+                  'Уведомления нужны для тревог и статусов, Bluetooth нужен только тем SDK-источникам, которые используют системное соединение с часами.',
             ),
           ],
           const SizedBox(height: AppTokens.space8),
@@ -809,8 +812,8 @@ class _PermissionIntroCard extends StatelessWidget {
             autoRequest
                 ? 'Сейчас запустится только ближайший системный запрос. После возврата следующий пункт можно запустить кнопкой.'
                 : 'Нажми кнопку ниже, чтобы выдать следующий доступ. Если Android откроет настройки, включи доступ вручную и вернись в приложение.',
-            style: const TextStyle(
-              color: AppTokens.textSoft,
+            style: TextStyle(
+              color: colors.textSoft,
               height: 1.45,
             ),
           ),
@@ -837,12 +840,13 @@ class _PermissionIntroLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppTokens.space8),
       child: RichText(
         text: TextSpan(
-          style: const TextStyle(
-            color: AppTokens.text,
+          style: TextStyle(
+            color: colors.text,
             height: 1.45,
             fontSize: 14,
           ),
@@ -868,23 +872,24 @@ class _SystemReturnCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppTokens.space14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF7E7),
+        color: colors.warningSoft,
         borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        border: Border.all(color: AppTokens.warning.withOpacity(0.42)),
+        border: Border.all(color: colors.warning.withOpacity(0.42)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Padding(
-            padding: EdgeInsets.only(top: 2),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
             child: Icon(
               Icons.settings_rounded,
               size: 20,
-              color: AppTokens.warning,
+              color: colors.warning,
             ),
           ),
           const SizedBox(width: AppTokens.space10),
@@ -894,16 +899,16 @@ class _SystemReturnCard extends StatelessWidget {
               children: <Widget>[
                 Text(
                   'Ждём возврата из настроек: $permissionTitle',
-                  style: const TextStyle(
-                    color: AppTokens.text,
+                  style: TextStyle(
+                    color: colors.text,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'Включи нужный пункт в системном окне и вернись назад. Приложение обновит список, следующий доступ запускается вручную.',
                   style: TextStyle(
-                    color: AppTokens.textSoft,
+                    color: colors.textSoft,
                     height: 1.45,
                   ),
                 ),
@@ -929,6 +934,7 @@ class _PermissionCenterRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     final badgeTone = switch (permission.status) {
       AppPermissionStatus.granted => AppBadgeTone.online,
       AppPermissionStatus.partial => AppBadgeTone.warn,
@@ -944,9 +950,9 @@ class _PermissionCenterRow extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: AppTokens.space12),
       padding: const EdgeInsets.all(AppTokens.space16),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.76),
+        color: colors.fieldFill,
         borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        border: Border.all(color: AppTokens.line),
+        border: Border.all(color: colors.line),
       ),
       child: InkWell(
         onTap: busy ? null : onPressed,
@@ -960,7 +966,7 @@ class _PermissionCenterRow extends StatelessWidget {
                 Checkbox.adaptive(
                   value: permission.granted,
                   onChanged: busy ? null : (_) => onPressed(),
-                  activeColor: AppTokens.accent,
+                  activeColor: colors.accent,
                 ),
                 const SizedBox(width: AppTokens.space8),
                 Expanded(
@@ -971,7 +977,8 @@ class _PermissionCenterRow extends StatelessWidget {
                         builder: (context, constraints) {
                           final title = Text(
                             permission.definition.title,
-                            style: const TextStyle(
+                            style: TextStyle(
+                              color: colors.text,
                               fontSize: 15,
                               fontWeight: FontWeight.w900,
                             ),
@@ -1005,16 +1012,16 @@ class _PermissionCenterRow extends StatelessWidget {
                       const SizedBox(height: AppTokens.space8),
                       Text(
                         permission.definition.summary,
-                        style: const TextStyle(
-                          color: AppTokens.textSoft,
+                        style: TextStyle(
+                          color: colors.textSoft,
                           height: 1.45,
                         ),
                       ),
                       const SizedBox(height: AppTokens.space8),
                       Text(
                         permission.statusNote,
-                        style: const TextStyle(
-                          color: AppTokens.text,
+                        style: TextStyle(
+                          color: colors.text,
                           height: 1.45,
                         ),
                       ),
@@ -1029,8 +1036,8 @@ class _PermissionCenterRow extends StatelessWidget {
               child: OutlinedButton(
                 onPressed: busy ? null : onPressed,
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppTokens.text,
-                  side: const BorderSide(color: AppTokens.lineStrong),
+                  foregroundColor: colors.text,
+                  side: BorderSide(color: colors.lineStrong),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 14,

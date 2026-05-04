@@ -13,12 +13,13 @@ Widget layerSection({
   bool isEmpty = false,
   String? emptySubtitle,
 }) {
+  final colors = context.appColors;
   final effectiveSubtitle =
       isEmpty ? (emptySubtitle ?? subtitle ?? 'Данных пока нет.') : subtitle;
   final contentOpacity = isEmpty ? 0.48 : 1.0;
-  final titleColor = isEmpty ? AppTokens.textSoft : AppTokens.text;
+  final titleColor = isEmpty ? colors.textSoft : colors.text;
   final subtitleColor =
-      isEmpty ? AppTokens.textSoft.withOpacity(0.72) : AppTokens.textSoft;
+      isEmpty ? colors.textSoft.withOpacity(0.72) : colors.textSoft;
 
   return Theme(
     data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -27,10 +28,12 @@ Widget layerSection({
       child: Container(
         width: double.infinity,
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(isEmpty ? 0.34 : 0.56),
+          color: isEmpty
+              ? colors.surfaceMuted.withOpacity(0.62)
+              : colors.fieldFill,
           borderRadius: BorderRadius.circular(AppTokens.radiusLg),
           border: Border.all(
-            color: isEmpty ? AppTokens.line.withOpacity(0.7) : AppTokens.line,
+            color: isEmpty ? colors.line.withOpacity(0.7) : colors.line,
           ),
         ),
         child: ExpansionTile(
@@ -48,9 +51,9 @@ Widget layerSection({
             AppTokens.space16,
           ),
           trailing: isEmpty
-              ? const Icon(
+              ? Icon(
                   Icons.remove_circle_outline,
-                  color: AppTokens.textSoft,
+                  color: colors.textSoft,
                   size: 20,
                 )
               : null,
@@ -88,16 +91,18 @@ Widget layerGroup(List<Widget> children) {
   if (children.isEmpty) {
     return const SizedBox.shrink();
   }
-  return Column(
-    children: List<Widget>.generate(children.length * 2 - 1, (index) {
-      if (index.isEven) {
-        return children[index ~/ 2];
-      }
-      return const Divider(
-        height: 1,
-        color: AppTokens.line,
-      );
-    }),
+  return Builder(
+    builder: (context) => Column(
+      children: List<Widget>.generate(children.length * 2 - 1, (index) {
+        if (index.isEven) {
+          return children[index ~/ 2];
+        }
+        return Divider(
+          height: 1,
+          color: context.appColors.line,
+        );
+      }),
+    ),
   );
 }
 
@@ -108,71 +113,76 @@ Widget layerTile({
   Widget? trailingWidget,
   VoidCallback? onTap,
 }) {
-  final trailingContent = trailingWidget ??
-      (trailing == null
-          ? null
-          : Text(
-              trailing,
-              textAlign: TextAlign.end,
-              style: const TextStyle(
-                color: AppTokens.textSoft,
-                fontWeight: FontWeight.w700,
-              ),
-            ));
-
-  final content = Padding(
-    padding: const EdgeInsets.symmetric(vertical: AppTokens.space12),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                title,
-                style: const TextStyle(
-                  color: AppTokens.text,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (subtitle != null) ...<Widget>[
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    color: AppTokens.textSoft,
-                    height: 1.4,
+  return Builder(
+    builder: (context) {
+      final colors = context.appColors;
+      final trailingContent = trailingWidget ??
+          (trailing == null
+              ? null
+              : Text(
+                  trailing,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    color: colors.textSoft,
+                    fontWeight: FontWeight.w700,
                   ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        if (trailingContent != null) ...<Widget>[
-          const SizedBox(width: AppTokens.space12),
-          Flexible(
-            child: Align(
-              alignment: Alignment.topRight,
-              child: trailingContent,
+                ));
+
+      final content = Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppTokens.space12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: colors.text,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (subtitle != null) ...<Widget>[
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: colors.textSoft,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
-        ],
-      ],
-    ),
-  );
+            if (trailingContent != null) ...<Widget>[
+              const SizedBox(width: AppTokens.space12),
+              Flexible(
+                child: Align(
+                  alignment: Alignment.topRight,
+                  child: trailingContent,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
 
-  if (onTap == null) {
-    return content;
-  }
+      if (onTap == null) {
+        return content;
+      }
 
-  return Material(
-    color: Colors.transparent,
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-      child: content,
-    ),
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+          child: content,
+        ),
+      );
+    },
   );
 }
 
@@ -182,27 +192,32 @@ Widget layerSwitchTile({
   required bool value,
   required ValueChanged<bool> onChanged,
 }) {
-  return SwitchListTile.adaptive(
-    contentPadding: EdgeInsets.zero,
-    title: Text(
-      title,
-      style: const TextStyle(
-        color: AppTokens.text,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
-    subtitle: subtitle == null
-        ? null
-        : Text(
-            subtitle,
-            style: const TextStyle(
-              color: AppTokens.textSoft,
-              height: 1.4,
-            ),
+  return Builder(
+    builder: (context) {
+      final colors = context.appColors;
+      return SwitchListTile.adaptive(
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          title,
+          style: TextStyle(
+            color: colors.text,
+            fontWeight: FontWeight.w700,
           ),
-    value: value,
-    onChanged: onChanged,
-    activeColor: AppTokens.accent,
+        ),
+        subtitle: subtitle == null
+            ? null
+            : Text(
+                subtitle,
+                style: TextStyle(
+                  color: colors.textSoft,
+                  height: 1.4,
+                ),
+              ),
+        value: value,
+        onChanged: onChanged,
+        activeColor: colors.accent,
+      );
+    },
   );
 }
 
@@ -212,55 +227,60 @@ Widget layerActionButton({
   LayerButtonTone tone = LayerButtonTone.filled,
   bool expand = true,
 }) {
-  final style = switch (tone) {
-    LayerButtonTone.filled => FilledButton.styleFrom(
-        backgroundColor: AppTokens.text,
-        foregroundColor: AppTokens.surfaceStrong,
-        minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        ),
-      ),
-    LayerButtonTone.outline => OutlinedButton.styleFrom(
-        foregroundColor: AppTokens.text,
-        minimumSize: const Size.fromHeight(48),
-        side: const BorderSide(color: AppTokens.lineStrong),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        ),
-      ),
-    LayerButtonTone.subtle => FilledButton.styleFrom(
-        backgroundColor: const Color(0x1F3C6660),
-        foregroundColor: AppTokens.accent,
-        minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        ),
-      ),
-    LayerButtonTone.danger => FilledButton.styleFrom(
-        backgroundColor: AppTokens.signal,
-        foregroundColor: AppTokens.surfaceStrong,
-        minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        ),
-      ),
-  };
+  return Builder(
+    builder: (context) {
+      final colors = context.appColors;
+      final style = switch (tone) {
+        LayerButtonTone.filled => FilledButton.styleFrom(
+            backgroundColor: colors.text,
+            foregroundColor: colors.surfaceStrong,
+            minimumSize: const Size.fromHeight(48),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+            ),
+          ),
+        LayerButtonTone.outline => OutlinedButton.styleFrom(
+            foregroundColor: colors.text,
+            minimumSize: const Size.fromHeight(48),
+            side: BorderSide(color: colors.lineStrong),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+            ),
+          ),
+        LayerButtonTone.subtle => FilledButton.styleFrom(
+            backgroundColor: colors.accentSoft,
+            foregroundColor: colors.accent,
+            minimumSize: const Size.fromHeight(48),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+            ),
+          ),
+        LayerButtonTone.danger => FilledButton.styleFrom(
+            backgroundColor: colors.signal,
+            foregroundColor: colors.surfaceStrong,
+            minimumSize: const Size.fromHeight(48),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+            ),
+          ),
+      };
 
-  final button = switch (tone) {
-    LayerButtonTone.outline => OutlinedButton(
-        onPressed: onPressed,
-        style: style,
-        child: Text(label),
-      ),
-    _ => FilledButton(
-        onPressed: onPressed,
-        style: style,
-        child: Text(label),
-      ),
-  };
+      final button = switch (tone) {
+        LayerButtonTone.outline => OutlinedButton(
+            onPressed: onPressed,
+            style: style,
+            child: Text(label),
+          ),
+        _ => FilledButton(
+            onPressed: onPressed,
+            style: style,
+            child: Text(label),
+          ),
+      };
 
-  return expand ? SizedBox(width: double.infinity, child: button) : button;
+      return expand ? SizedBox(width: double.infinity, child: button) : button;
+    },
+  );
 }
 
 Widget layerTextField({
@@ -269,44 +289,50 @@ Widget layerTextField({
   required ValueChanged<String> onChanged,
   int maxLines = 1,
 }) {
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: <Widget>[
-      Text(
-        label,
-        style: const TextStyle(
-          color: AppTokens.textSoft,
-          fontSize: 12,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-      const SizedBox(height: AppTokens.space8),
-      TextFormField(
-        initialValue: initialValue,
-        onChanged: onChanged,
-        maxLines: maxLines,
-        decoration: InputDecoration(
-          filled: true,
-          fillColor: Colors.white.withOpacity(0.72),
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: AppTokens.space14,
-            vertical: maxLines > 1 ? AppTokens.space14 : AppTokens.space16,
+  return Builder(
+    builder: (context) {
+      final colors = context.appColors;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            label,
+            style: TextStyle(
+              color: colors.textSoft,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.line),
+          const SizedBox(height: AppTokens.space8),
+          TextFormField(
+            initialValue: initialValue,
+            onChanged: onChanged,
+            maxLines: maxLines,
+            style: TextStyle(color: colors.text),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: colors.fieldFill,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: AppTokens.space14,
+                vertical: maxLines > 1 ? AppTokens.space14 : AppTokens.space16,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                borderSide: BorderSide(color: colors.line),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                borderSide: BorderSide(color: colors.line),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                borderSide: BorderSide(color: colors.accent),
+              ),
+            ),
           ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.line),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.accent),
-          ),
-        ),
-      ),
-    ],
+        ],
+      );
+    },
   );
 }
 
@@ -318,44 +344,51 @@ Widget layerSelectField({
 }) {
   final selectedValue = items.any((item) => item.value == value) ? value : null;
 
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: <Widget>[
-      Text(
-        label,
-        style: const TextStyle(
-          color: AppTokens.textSoft,
-          fontSize: 12,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-      const SizedBox(height: AppTokens.space8),
-      DropdownButtonFormField<String>(
-        value: value.isEmpty ? null : selectedValue,
-        items: items,
-        onChanged: onChanged,
-        decoration: InputDecoration(
-          filled: true,
-          fillColor: Colors.white.withOpacity(0.72),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: AppTokens.space14,
-            vertical: AppTokens.space16,
+  return Builder(
+    builder: (context) {
+      final colors = context.appColors;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            label,
+            style: TextStyle(
+              color: colors.textSoft,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.line),
+          const SizedBox(height: AppTokens.space8),
+          DropdownButtonFormField<String>(
+            value: value.isEmpty ? null : selectedValue,
+            items: items,
+            onChanged: onChanged,
+            dropdownColor: colors.surfaceStrong,
+            style: TextStyle(color: colors.text),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: colors.fieldFill,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppTokens.space14,
+                vertical: AppTokens.space16,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                borderSide: BorderSide(color: colors.line),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                borderSide: BorderSide(color: colors.line),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                borderSide: BorderSide(color: colors.accent),
+              ),
+            ),
           ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.line),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            borderSide: const BorderSide(color: AppTokens.accent),
-          ),
-        ),
-      ),
-    ],
+        ],
+      );
+    },
   );
 }
 
@@ -367,62 +400,72 @@ Widget layerStepperTile({
   required VoidCallback onIncrease,
   String? suffix,
 }) {
-  return ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(
-      title,
-      style: const TextStyle(
-        color: AppTokens.text,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
-    subtitle: subtitle == null
-        ? null
-        : Text(
-            subtitle,
-            style: const TextStyle(
-              color: AppTokens.textSoft,
-              height: 1.4,
+  return Builder(
+    builder: (context) {
+      final colors = context.appColors;
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          title,
+          style: TextStyle(
+            color: colors.text,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: subtitle == null
+            ? null
+            : Text(
+                subtitle,
+                style: TextStyle(
+                  color: colors.textSoft,
+                  height: 1.4,
+                ),
+              ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            IconButton(
+              onPressed: onDecrease,
+              icon: const Icon(Icons.remove_circle_outline),
             ),
-          ),
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        IconButton(
-          onPressed: onDecrease,
-          icon: const Icon(Icons.remove_circle_outline),
+            Text(
+              suffix == null ? '$value' : '$value$suffix',
+              style: TextStyle(
+                color: colors.text,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            IconButton(
+              onPressed: onIncrease,
+              icon: const Icon(Icons.add_circle_outline),
+            ),
+          ],
         ),
-        Text(
-          suffix == null ? '$value' : '$value$suffix',
-          style: const TextStyle(
-            color: AppTokens.text,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        IconButton(
-          onPressed: onIncrease,
-          icon: const Icon(Icons.add_circle_outline),
-        ),
-      ],
-    ),
+      );
+    },
   );
 }
 
 Widget layerTag(String label, {Color? background, Color? foreground}) {
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-    decoration: BoxDecoration(
-      color: background ?? const Color(0x143C6660),
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: Text(
-      label,
-      style: TextStyle(
-        color: foreground ?? AppTokens.accent,
-        fontWeight: FontWeight.w800,
-        fontSize: 12,
-      ),
-    ),
+  return Builder(
+    builder: (context) {
+      final colors = context.appColors;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: background ?? colors.accentSoft,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: foreground ?? colors.accent,
+            fontWeight: FontWeight.w800,
+            fontSize: 12,
+          ),
+        ),
+      );
+    },
   );
 }
 
@@ -433,6 +476,7 @@ Widget layerMiniChart({
   String? emptyLabel,
   bool lowerIsBetter = false,
 }) {
+  final colors = context.appColors;
   if (values.isEmpty) {
     return layerSection(
       context: context,
@@ -458,8 +502,8 @@ Widget layerMiniChart({
         children: values.map((value) {
           final ratio = maxValue <= 0 ? 0.12 : value / maxValue;
           final barColor = lowerIsBetter
-              ? (value <= maxValue / 2 ? AppTokens.success : AppTokens.warning)
-              : AppTokens.accent;
+              ? (value <= maxValue / 2 ? colors.success : colors.warning)
+              : colors.accent;
           return Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -468,8 +512,8 @@ Widget layerMiniChart({
                 children: <Widget>[
                   Text(
                     '$value',
-                    style: const TextStyle(
-                      color: AppTokens.textSoft,
+                    style: TextStyle(
+                      color: colors.textSoft,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),

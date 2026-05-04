@@ -18,6 +18,7 @@ class PermissionGatePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     final blocking = permissions.where((item) => item.isBlocking).toList();
 
     return appPanel(
@@ -37,17 +38,17 @@ class PermissionGatePanel extends StatelessWidget {
               padding: const EdgeInsets.all(AppTokens.space14),
               margin: const EdgeInsets.only(bottom: AppTokens.space14),
               decoration: BoxDecoration(
-                color: AppTokens.surfaceDanger,
+                color: colors.surfaceDanger,
                 borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-                border: Border.all(color: AppTokens.line),
+                border: Border.all(color: colors.line),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const Text(
+                  Text(
                     'Сейчас требуют внимания',
                     style: TextStyle(
-                      color: AppTokens.critical,
+                      color: colors.critical,
                       fontSize: 14,
                       fontWeight: FontWeight.w900,
                     ),
@@ -66,8 +67,8 @@ class PermissionGatePanel extends StatelessWidget {
                   if (blocking.length > 3)
                     Text(
                       'И ещё ${blocking.length - 3} пунктов лежат в полном центре доступов.',
-                      style: const TextStyle(
-                        color: AppTokens.textSoft,
+                      style: TextStyle(
+                        color: colors.textSoft,
                         height: 1.45,
                       ),
                     ),

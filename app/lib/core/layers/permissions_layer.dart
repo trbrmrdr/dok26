@@ -302,7 +302,7 @@ class _PermissionsLayerRuntime {
           status: AppPermissionStatus.needsSettings,
           statusLabel: 'нужны настройки',
           statusNote:
-              'Для автоматического обновления Android должен разрешить установку APK из Watch Guard. Это не влияет на GPS, BLE или Health Connect.',
+              'Для автоматического обновления Android должен разрешить установку APK из Watch Guard. Это не влияет на GPS, watch SDK или Health Connect.',
           actionLabel: 'Разрешить установку',
           actionIntent:
               AppPermissionActionIntent.openInstallUnknownAppsSettings,
@@ -327,7 +327,7 @@ class _PermissionsLayerRuntime {
             status: AppPermissionStatus.serviceDisabled,
             statusLabel: 'gps off',
             statusNote:
-                'Служба геолокации выключена на телефоне. Без неё нельзя собрать GPS и BLE discover будет ограничен.',
+                'Служба геолокации выключена на телефоне. Без неё нельзя собрать GPS, а часть watch SDK может быть ограничена системой.',
             actionLabel: 'Включить геолокацию',
             actionIntent: AppPermissionActionIntent.openLocationSettings,
           );

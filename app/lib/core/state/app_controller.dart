@@ -192,7 +192,9 @@ class AppController extends ChangeNotifier {
       recentDeviceStateRecords:
           storageBootstrap.localState.recentDeviceStateRecords,
       serverSyncState: storageBootstrap.uiState.serverSyncState,
-      appUpdateState: await AppUpdateService.loadState(),
+      appUpdateState: await AppUpdateService.loadStateForCurrentInstall(
+        platformBridgeService: platformBridgeService,
+      ),
       appVersionLabel: appVersionLabel,
     );
     _bootLog('controller.bootstrap: controller constructed');

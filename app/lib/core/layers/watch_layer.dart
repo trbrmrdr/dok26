@@ -737,14 +737,22 @@ class _WatchLayerRuntime {
         maxLookbackHours: 24,
         expandLookback: true,
       );
+      if (!_isHaylouHealthConnectFallbackAllowed(healthResult)) {
+        final rejectedMessage =
+            _haylouHealthConnectFallbackRejectedMessage(healthResult);
+        runtimeLog('health', rejectedMessage);
+        healthResult = DeviceMetricsResult.error(rejectedMessage);
+      }
       runtimeLog(
         'health',
         'Haylou Health Connect fallback result: ${_metricsResultDebugLine(healthResult)}',
       );
-      healthRowCount = await _persistAndroidSystemHealthMetrics(
-        currentBinding,
-        healthResult,
-      );
+      if (healthResult.isSuccess) {
+        healthRowCount = await _persistAndroidSystemHealthMetrics(
+          currentBinding,
+          healthResult,
+        );
+      }
     }
 
     final totalRowCount = sdkRowCount + genericBleRowCount + healthRowCount;
@@ -775,11 +783,14 @@ class _WatchLayerRuntime {
     context.applyConnectedDevice(nextBinding, shouldNotify: false);
     await context.persistDeviceStateRecord(
       nextBinding,
-      syncState: totalRowCount > 0
-          ? 'haylou_fitcloud_sdk_saved'
-          : sdkResult.isSuccess
-              ? 'haylou_fitcloud_sdk_empty'
-              : 'haylou_fitcloud_sdk_failed',
+      syncState: _syncStateForHaylouSync(
+        sdkRowCount: sdkRowCount,
+        genericBleRowCount: genericBleRowCount,
+        healthRowCount: healthRowCount,
+        sdkResult: sdkResult,
+        genericBleResult: genericBleResult,
+        healthResult: healthResult,
+      ),
       sourceAdapterId: _sourceAdapterIdForHaylouSync(
         sdkRowCount: sdkRowCount,
         genericBleRowCount: genericBleRowCount,
@@ -828,7 +839,12 @@ class _WatchLayerRuntime {
 
     context.commit(
       totalRowCount > 0
-          ? 'Haylou/FitCloud SDK обновил данные. Сохранено $totalRowCount новых измерений.'
+          ? _haylouSavedMessage(
+              sdkRowCount: sdkRowCount,
+              genericBleRowCount: genericBleRowCount,
+              healthRowCount: healthRowCount,
+              totalRowCount: totalRowCount,
+            )
           : combinedMessage,
       tone: totalRowCount > 0 ? FlashTone.success : FlashTone.info,
     );
@@ -1296,6 +1312,98 @@ class _WatchLayerRuntime {
       return 'android_health_layer';
     }
     return 'haylou_fitcloud_sdk';
+  }
+
+  String _syncStateForHaylouSync({
+    required int sdkRowCount,
+    required int genericBleRowCount,
+    required int healthRowCount,
+    required DeviceMetricsResult sdkResult,
+    required DeviceMetricsResult genericBleResult,
+    required DeviceMetricsResult healthResult,
+  }) {
+    if (sdkRowCount > 0) {
+      return 'haylou_fitcloud_sdk_saved';
+    }
+    if (genericBleRowCount > 0) {
+      return 'haylou_generic_ble_saved';
+    }
+    if (healthRowCount > 0) {
+      return 'haylou_health_fallback_saved';
+    }
+    if (sdkResult.isSuccess) {
+      return 'haylou_fitcloud_sdk_empty';
+    }
+    if (genericBleResult.isSuccess || healthResult.isSuccess) {
+      return 'haylou_fallback_empty';
+    }
+    return 'haylou_fitcloud_sdk_failed';
+  }
+
+  String _haylouSavedMessage({
+    required int sdkRowCount,
+    required int genericBleRowCount,
+    required int healthRowCount,
+    required int totalRowCount,
+  }) {
+    if (sdkRowCount > 0) {
+      return 'Haylou/FitCloud SDK обновил данные. Сохранено $totalRowCount новых измерений.';
+    }
+    if (genericBleRowCount > 0) {
+      return 'Haylou generic BLE fallback обновил данные. Сохранено $totalRowCount новых измерений.';
+    }
+    if (healthRowCount > 0) {
+      return 'Health Connect fallback Haylou обновил данные. Сохранено $totalRowCount новых измерений.';
+    }
+    return 'Haylou/FitCloud sync завершился без новых данных.';
+  }
+
+  bool _isHaylouHealthConnectFallbackAllowed(DeviceMetricsResult result) {
+    if (!_resultHasAnyMetrics(result)) {
+      return true;
+    }
+    return WatchDeviceRules.isHaylouFitCloudHealthSource(
+      sourcePackageName: result.sourcePackageName,
+      sourceLabel: result.sourceLabel,
+      sampleSourcePackageNames:
+          result.samples.map((sample) => sample.sourcePackageName),
+      sampleSourceLabels: result.samples.map((sample) => sample.sourceLabel),
+    );
+  }
+
+  String _haylouHealthConnectFallbackRejectedMessage(
+    DeviceMetricsResult result,
+  ) {
+    final source = _healthConnectSourceLabel(result);
+    return 'Health Connect fallback найден, но источник $source не относится к Haylou/FitCloud; данные не сохраняем под Haylou device.';
+  }
+
+  String _healthConnectSourceLabel(DeviceMetricsResult result) {
+    final label = result.sourceLabel?.trim() ?? '';
+    final packageName = result.sourcePackageName?.trim() ?? '';
+    if (label.isNotEmpty && packageName.isNotEmpty) {
+      return '$label / $packageName';
+    }
+    if (label.isNotEmpty) {
+      return label;
+    }
+    if (packageName.isNotEmpty) {
+      return packageName;
+    }
+    for (final sample in result.samples) {
+      final sampleLabel = sample.sourceLabel?.trim() ?? '';
+      final samplePackage = sample.sourcePackageName?.trim() ?? '';
+      if (sampleLabel.isNotEmpty && samplePackage.isNotEmpty) {
+        return '$sampleLabel / $samplePackage';
+      }
+      if (sampleLabel.isNotEmpty) {
+        return sampleLabel;
+      }
+      if (samplePackage.isNotEmpty) {
+        return samplePackage;
+      }
+    }
+    return 'unknown';
   }
 
   String _haylouFitCloudSyncMessage({

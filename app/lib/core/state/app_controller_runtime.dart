@@ -424,14 +424,17 @@ extension AppControllerRuntime on AppController {
           _notify();
         },
       );
-      setFlash(
-        FlashMessage(
-          tone: _appUpdateState.status == 'failed'
-              ? FlashTone.danger
-              : FlashTone.info,
-          text: _appUpdateState.message,
-        ),
-      );
+      final message = _appUpdateState.message.trim();
+      if (message.isNotEmpty) {
+        setFlash(
+          FlashMessage(
+            tone: _appUpdateState.status == 'failed'
+                ? FlashTone.danger
+                : FlashTone.info,
+            text: message,
+          ),
+        );
+      }
       _notify();
     } finally {
       _appUpdateInFlight = false;

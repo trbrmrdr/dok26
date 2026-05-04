@@ -78,15 +78,16 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
   @override
   Widget build(BuildContext context) {
     final config = widget.config;
+    final colors = context.appColors;
     final points = _buildPoints(config.points, config.step);
     final hasPoints = points.isNotEmpty;
 
     return FractionallySizedBox(
       heightFactor: 0.92,
       child: Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFFF7F3EE),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        decoration: BoxDecoration(
+          color: colors.device,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         ),
         child: Column(
           children: <Widget>[
@@ -95,7 +96,7 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
               height: 5,
               margin: const EdgeInsets.only(top: 10, bottom: 14),
               decoration: BoxDecoration(
-                color: AppTokens.lineStrong,
+                color: colors.lineStrong,
                 borderRadius: BorderRadius.circular(999),
               ),
             ),
@@ -123,7 +124,7 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
                                   style: Theme.of(context)
                                       .textTheme
                                       .bodyMedium
-                                      ?.copyWith(color: AppTokens.textSoft),
+                                      ?.copyWith(color: colors.textSoft),
                                 ),
                               ],
                             ],
@@ -155,8 +156,8 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
                           const Spacer(),
                           Text(
                             '${points.length} точек',
-                            style: const TextStyle(
-                              color: AppTokens.textSoft,
+                            style: TextStyle(
+                              color: colors.textSoft,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -209,7 +210,7 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
                                     ),
                                     child: DecoratedBox(
                                       decoration: BoxDecoration(
-                                        color: Colors.white.withOpacity(0.7),
+                                        color: colors.fieldFill,
                                         borderRadius: BorderRadius.circular(
                                           AppTokens.radiusLg,
                                         ),
@@ -305,6 +306,7 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
         lineBarsData: const <LineChartBarData>[],
       );
     }
+    final colors = context.appColors;
     final minY = points.map((item) => item.y).reduce(math.min);
     final maxY = points.map((item) => item.y).reduce(math.max);
     final safeRange = (maxY - minY).abs() < 2 ? 2.0 : maxY - minY;
@@ -324,18 +326,18 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
       gridData: FlGridData(
         show: true,
         horizontalInterval: math.max(1, safeRange / 4),
-        getDrawingHorizontalLine: (_) => const FlLine(
-          color: AppTokens.line,
+        getDrawingHorizontalLine: (_) => FlLine(
+          color: colors.line,
           strokeWidth: 1,
         ),
-        getDrawingVerticalLine: (_) => const FlLine(
-          color: Color(0x0F172229),
+        getDrawingVerticalLine: (_) => FlLine(
+          color: colors.line.withOpacity(0.62),
           strokeWidth: 1,
         ),
       ),
       borderData: FlBorderData(
         show: true,
-        border: Border.all(color: AppTokens.line),
+        border: Border.all(color: colors.line),
       ),
       titlesData: FlTitlesData(
         topTitles: const AxisTitles(
@@ -350,9 +352,9 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
             reservedSize: 42,
             getTitlesWidget: (value, _) => Text(
               value.toStringAsFixed(0),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
-                color: AppTokens.textSoft,
+                color: colors.textSoft,
               ),
             ),
           ),
@@ -373,9 +375,9 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   _formatTime(points[index].time),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    color: AppTokens.textSoft,
+                    color: colors.textSoft,
                   ),
                 ),
               );
@@ -387,15 +389,15 @@ class _TimeSeriesChartSheetState extends State<_TimeSeriesChartSheet> {
         handleBuiltInTouches: true,
         touchTooltipData: LineTouchTooltipData(
           tooltipRoundedRadius: 16,
-          getTooltipColor: (_) => const Color(0xF0172229),
+          getTooltipColor: (_) => colors.text.withOpacity(0.92),
           getTooltipItems: (spots) {
             return spots.map((spot) {
               final index = spot.x.toInt();
               final point = points[index];
               return LineTooltipItem(
                 '${spot.y.toStringAsFixed(0)} $unit\n${_formatTime(point.time, withSeconds: true)}',
-                const TextStyle(
-                  color: Colors.white,
+                TextStyle(
+                  color: colors.surfaceStrong,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   height: 1.35,
@@ -464,11 +466,12 @@ class _ModeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     final (background, border, text, label) = switch (mode) {
       ChartDataMode.real => (
-          const Color(0x1A46725F),
-          const Color(0x2546725F),
-          AppTokens.success,
+          colors.successSoft,
+          colors.success.withOpacity(0.28),
+          colors.success,
           'real data',
         ),
     };
