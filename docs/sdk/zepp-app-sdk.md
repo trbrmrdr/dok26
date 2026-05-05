@@ -20,6 +20,12 @@ zepp_app_sdk
 
 Health Connect не должен быть обязательным для этого route.
 
+Runtime-сессия Watch Guard всё равно должна спрашивать Health Connect для Zepp/Amazfit часов всегда, если Health Connect включён и доступен. Это отдельный системный слой:
+
+- Health Connect rows сохраняются как `android_health_layer` / `android_health_background`;
+- реальные Zepp SDK rows сохраняются как `zepp_app_sdk`;
+- Health Connect success не отменяет попытку Zepp SDK/API, и Zepp SDK success не отменяет Health Connect read.
+
 ## Local device split
 
 - `HAYLOU RT / LS05s` -> Haylou/FitCloud route, не Zepp App SDK.
@@ -29,7 +35,7 @@ Health Connect не должен быть обязательным для это
 ## Adapter map
 
 - `zepp_app_sdk` - phone-side Zepp SDK bridge.
-- `android_health_layer` - Android Health Connect fallback.
+- `android_health_layer` - Android Health Connect system layer, always queried when available.
 - `health_layer` - cross-platform system health fallback.
 - `vendor_sdk` - generic vendor research path.
 - `internal_app` - local research only.

@@ -78,6 +78,8 @@ class GpsLayer {
 class _GpsLayerRuntime {
   const _GpsLayerRuntime(this.context);
 
+  static const String _gpsSourceAdapterId = 'phone_gps';
+
   final GpsLayerContext context;
 
   AppPrefsState get _prefsState => context.readPrefsState();
@@ -238,7 +240,7 @@ class _GpsLayerRuntime {
     final active = _activeDevice;
     runtimeLog(
       'gps',
-      'Capture started: requestPermissionIfNeeded=$requestPermissionIfNeeded, fromPolicyLoop=$fromPolicyLoop, activeDevice=${active?.deviceId ?? 'phone-only'}, source=${active?.adapterId ?? 'gps_only'}.',
+      'Capture started: requestPermissionIfNeeded=$requestPermissionIfNeeded, fromPolicyLoop=$fromPolicyLoop, activeDevice=${active?.deviceId ?? 'phone-only'}, source=$_gpsSourceAdapterId.',
     );
     final result = await context.locationCaptureService.captureCurrentPosition(
       _prefsState.settings,
@@ -291,7 +293,7 @@ class _GpsLayerRuntime {
         id: 'loc-${DateTime.now().microsecondsSinceEpoch}',
         wardId: _currentWardStorageId,
         deviceId: active?.deviceId ?? 'phone-only',
-        sourceAdapterId: active?.adapterId ?? 'gps_only',
+        sourceAdapterId: _gpsSourceAdapterId,
         measuredAtIso: point.measuredAtIso,
         receivedAtIso: DateTime.now().toUtc().toIso8601String(),
         latitude: point.latitude,
@@ -306,7 +308,7 @@ class _GpsLayerRuntime {
         await context.refreshLocalDatabaseState();
         runtimeLog(
           'gps',
-          'Location persisted: ${point.coordinateLabel}, accuracy=${point.accuracyM.toStringAsFixed(0)} m, source=${active?.adapterId ?? 'gps_only'}, fromPolicyLoop=$fromPolicyLoop.',
+          'Location persisted: ${point.coordinateLabel}, accuracy=${point.accuracyM.toStringAsFixed(0)} m, source=$_gpsSourceAdapterId, activeDevice=${active?.deviceId ?? 'phone-only'}, fromPolicyLoop=$fromPolicyLoop.',
         );
       } else {
         runtimeLog(

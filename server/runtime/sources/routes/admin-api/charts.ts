@@ -110,6 +110,8 @@ router.get("/devices/:deviceId/health", async (req, res, next) => {
       source_package_name: string | null;
       source_device_label: string | null;
       source_device_status: string | null;
+      source_adapter_id: string | null;
+      chunk_source_adapter_id: string | null;
       chunk_id: string;
       chunk_key: string;
       recorded_start_at: Date;
@@ -124,6 +126,8 @@ router.get("/devices/:deviceId/health", async (req, res, next) => {
       `SELECT
          hc.id AS chunk_id,
          hc.device_id AS source_device_id,
+         COALESCE(sample.value ->> 'sourceAdapterId', sample.value ->> 'source_adapter_id', hc.source_adapter_id) AS source_adapter_id,
+         hc.source_adapter_id AS chunk_source_adapter_id,
          COALESCE(NULLIF(hc.source_app_version, ''), d.app_version) AS source_app_version,
          COALESCE(NULLIF(hc.source_package_name, ''), d.package_name) AS source_package_name,
          d.label AS source_device_label,
@@ -153,6 +157,8 @@ router.get("/devices/:deviceId/health", async (req, res, next) => {
         id: `${row.chunk_id}:${row.sample_time || row.recorded_end_at.toISOString()}`,
         chunk_id: row.chunk_id,
         source_device_id: row.source_device_id,
+        source_adapter_id: row.source_adapter_id,
+        chunk_source_adapter_id: row.chunk_source_adapter_id,
         source_app_version: row.source_app_version,
         source_package_name: row.source_package_name,
         source_device_label: row.source_device_label,
@@ -195,6 +201,7 @@ router.get("/devices/:deviceId/location-volume", async (req, res, next) => {
       source_package_name: string | null;
       source_device_label: string | null;
       source_device_status: string | null;
+      source_adapter_id: string | null;
       chunk_id: string;
       chunk_key: string;
       recorded_start_at: Date;
@@ -206,6 +213,7 @@ router.get("/devices/:deviceId/location-volume", async (req, res, next) => {
       `SELECT
          lc.id AS chunk_id,
          lc.device_id AS source_device_id,
+         lc.source_adapter_id,
          COALESCE(NULLIF(lc.source_app_version, ''), d.app_version) AS source_app_version,
          COALESCE(NULLIF(lc.source_package_name, ''), d.package_name) AS source_package_name,
          d.label AS source_device_label,
@@ -229,6 +237,7 @@ router.get("/devices/:deviceId/location-volume", async (req, res, next) => {
         id: row.chunk_id,
         chunk_id: row.chunk_id,
         source_device_id: row.source_device_id,
+        source_adapter_id: row.source_adapter_id,
         source_app_version: row.source_app_version,
         source_package_name: row.source_package_name,
         source_device_label: row.source_device_label,

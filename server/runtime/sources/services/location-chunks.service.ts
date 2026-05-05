@@ -44,6 +44,15 @@ const normalizeLocationPoint = (item: unknown): JsonObject | null => {
     lon,
     acc: numberOrNull(raw.acc ?? raw.accuracyM ?? raw.accuracy_m),
     p: cleanText(raw.p ?? raw.provider) ?? undefined,
+    sourceAdapterId: cleanText(raw.sourceAdapterId ?? raw.source_adapter_id ?? raw.adapterId ?? raw.adapter_id) ?? undefined,
+    legacySourceAdapterId: cleanText(raw.legacySourceAdapterId ?? raw.legacy_source_adapter_id) ?? undefined,
+    localDeviceId: cleanText(raw.localDeviceId ?? raw.local_device_id) ?? undefined,
+    linkedDeviceId: cleanText(
+      raw.linkedDeviceId ??
+      raw.linked_device_id ??
+      raw.watchDeviceId ??
+      raw.watch_device_id
+    ) ?? undefined,
     sp: numberOrNull(raw.speedMps ?? raw.speed_mps),
     alt: numberOrNull(raw.altitudeM ?? raw.altitude_m),
     bearing: numberOrNull(raw.bearingDeg ?? raw.bearing_deg)
@@ -142,10 +151,18 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
     .map((point) => numberOrNull(point.acc))
     .filter((item): item is number => item != null);
   const chunkKey = textOr(body.chunkKey ?? body.chunk_key, chunkKeyFor(device.id, "location", normalizedPoints));
+  const sourceAdapterId = textOr(body.sourceAdapterId ?? body.source_adapter_id, "phone_gps");
+  const pointSourceAdapterIds = [...new Set(
+    points
+      .map((point) => cleanText(point.sourceAdapterId))
+      .filter((item): item is string => Boolean(item))
+  )].sort();
   const startAt = toIso(body.recordedStartAt ?? body.recorded_start_at, minIso(times));
   const endAt = toIso(body.recordedEndAt ?? body.recorded_end_at, maxIso(times));
   const meta = {
     ...asObject(body.meta),
+    sourceAdapterId,
+    pointSourceAdapterIds,
     locationCompression: {
       algorithm: "consecutive_duplicate_first_last_v1",
       duplicateRadiusM: DUPLICATE_POINT_RADIUS_M,
@@ -197,7 +214,7 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
       device.owner_user_id,
       device.id,
       chunkKey,
-      textOr(body.sourceAdapterId ?? body.source_adapter_id, "gps"),
+      sourceAdapterId,
       sourceApp.sourceAppVersion,
       sourceApp.sourcePackageName,
       startAt,

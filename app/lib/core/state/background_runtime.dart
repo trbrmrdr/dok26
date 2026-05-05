@@ -27,6 +27,7 @@ import '../services/upload_service.dart';
 
 class BackgroundRuntime {
   static const Duration _healthConnectRateLimitBackoff = Duration(minutes: 5);
+  static const String _phoneGpsSourceAdapterId = 'phone_gps';
   static const DeviceScanService _deviceScanService = DeviceScanService();
   static const PlatformBridgeService _platformBridgeService =
       PlatformBridgeService();
@@ -806,7 +807,7 @@ class BackgroundRuntime {
       id: 'bg-loc-${DateTime.now().microsecondsSinceEpoch}',
       wardId: wardId,
       deviceId: locationDeviceId,
-      sourceAdapterId: activeDevice?.adapterId ?? 'gps_only',
+      sourceAdapterId: _phoneGpsSourceAdapterId,
       measuredAtIso: point.measuredAtIso,
       receivedAtIso: DateTime.now().toUtc().toIso8601String(),
       latitude: point.latitude,

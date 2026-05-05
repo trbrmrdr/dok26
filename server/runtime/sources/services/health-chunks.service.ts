@@ -46,6 +46,7 @@ const normalizeHealthSample = (item: unknown): JsonObject | null => {
     battery: numberOrNull(raw.battery ?? raw.batteryPct ?? raw.battery_pct ?? raw.batteryPercent ?? raw.battery_percent),
     source: cleanText(raw.source ?? raw.sourceLabel ?? raw.source_label),
     pkg: cleanText(raw.packageName ?? raw.sourcePackageName ?? raw.source_package_name),
+    sourceAdapterId: cleanText(raw.sourceAdapterId ?? raw.source_adapter_id ?? raw.adapterId ?? raw.adapter_id),
     sampleMode: cleanText(raw.sampleMode ?? raw.sample_mode ?? raw.mode),
     zeppDeviceSource: cleanText(raw.zeppDeviceSource ?? raw.zepp_device_source ?? raw.deviceSource ?? raw.device_source),
     zeppAccountId: cleanText(raw.zeppAccountId ?? raw.zepp_account_id),
@@ -75,6 +76,12 @@ export const storeHealthChunk = async (payload: JsonObject): Promise<JsonObject>
 
   const times = samples.map((sample) => String(sample.t));
   const chunkKey = textOr(body.chunkKey ?? body.chunk_key, chunkKeyFor(device.id, "health", samples));
+  const sourceAdapterId = textOr(body.sourceAdapterId ?? body.source_adapter_id, "health_connect");
+  const sampleSourceAdapterIds = [...new Set(
+    samples
+      .map((sample) => cleanText(sample.sourceAdapterId))
+      .filter((item): item is string => Boolean(item))
+  )].sort();
   const startAt = toIso(body.recordedStartAt ?? body.recorded_start_at, minIso(times));
   const endAt = toIso(body.recordedEndAt ?? body.recorded_end_at, maxIso(times));
   const summary = {
@@ -84,7 +91,13 @@ export const storeHealthChunk = async (payload: JsonObject): Promise<JsonObject>
     latestBatteryPct: latestValue(samples, "battery"),
     heartRateCount: samples.filter((sample) => sample.hr != null).length,
     spo2Count: samples.filter((sample) => sample.spo2 != null).length,
-    stepsCount: samples.filter((sample) => sample.steps != null).length
+    stepsCount: samples.filter((sample) => sample.steps != null).length,
+    sourceAdapterIds: sampleSourceAdapterIds.length ? sampleSourceAdapterIds : [sourceAdapterId]
+  };
+  const meta = {
+    ...asObject(body.meta),
+    sourceAdapterId,
+    sampleSourceAdapterIds
   };
 
   const rows = await db.query<{ id: string }>(
@@ -110,7 +123,7 @@ export const storeHealthChunk = async (payload: JsonObject): Promise<JsonObject>
       device.owner_user_id,
       device.id,
       chunkKey,
-      textOr(body.sourceAdapterId ?? body.source_adapter_id, "health_connect"),
+      sourceAdapterId,
       sourceApp.sourceAppVersion,
       sourceApp.sourcePackageName,
       startAt,
@@ -118,7 +131,7 @@ export const storeHealthChunk = async (payload: JsonObject): Promise<JsonObject>
       samples.length,
       jsonbParam(samples),
       jsonbParam(summary),
-      jsonbParam(asObject(body.meta))
+      jsonbParam(meta)
     ]
   );
 

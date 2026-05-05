@@ -306,17 +306,13 @@ class UploadService {
         metrics,
         effectiveMaxChunkSize,
       );
-      final locationChunk = _sameSourceAppChunk<DeviceLocationRecord>(
+      final locationChunk = _sameLocationSourceChunk(
         locations,
         effectiveMaxChunkSize,
-        sourceAppVersion: (item) => item.sourceAppVersion,
-        sourceAppPackageName: (item) => item.sourceAppPackageName,
       );
-      final healthChunk = _sameSourceAppChunk<_HealthPendingItem>(
+      final healthChunk = _sameHealthSourceChunk(
         healthItems,
         effectiveMaxChunkSize,
-        sourceAppVersion: (item) => item.sourceAppVersion,
-        sourceAppPackageName: (item) => item.sourceAppPackageName,
       );
       final deviceStateChunk = _sameSourceAppChunk<DeviceStateRecord>(
         deviceStates,
@@ -379,6 +375,7 @@ class UploadService {
               if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
               ..._sourceAppPayload(sourceAppIdentity),
               'sourceAdapterId': _sourceAdapterId(locationChunk),
+              'meta': _locationChunkMeta(locationChunk),
               'points':
                   locationChunk.map(_locationPoint).toList(growable: false),
             },
@@ -1335,6 +1332,60 @@ class UploadService {
     return result;
   }
 
+  static List<T> _sameSourceAdapterChunk<T>(
+    List<T> records,
+    int limit, {
+    required String Function(T item) sourceAppVersion,
+    required String Function(T item) sourceAppPackageName,
+    required String Function(T item) sourceAdapterId,
+  }) {
+    if (records.isEmpty) {
+      return <T>[];
+    }
+    final firstVersion = sourceAppVersion(records.first).trim();
+    final firstPackageName = sourceAppPackageName(records.first).trim();
+    final firstAdapterId = sourceAdapterId(records.first).trim();
+    final result = <T>[];
+    for (final record in records) {
+      if (result.length >= limit) {
+        break;
+      }
+      if (sourceAppVersion(record).trim() != firstVersion ||
+          sourceAppPackageName(record).trim() != firstPackageName ||
+          sourceAdapterId(record).trim() != firstAdapterId) {
+        break;
+      }
+      result.add(record);
+    }
+    return result;
+  }
+
+  static List<DeviceLocationRecord> _sameLocationSourceChunk(
+    List<DeviceLocationRecord> records,
+    int limit,
+  ) {
+    return _sameSourceAdapterChunk(
+      records,
+      limit,
+      sourceAppVersion: (item) => item.sourceAppVersion,
+      sourceAppPackageName: (item) => item.sourceAppPackageName,
+      sourceAdapterId: _locationRecordSourceAdapterId,
+    );
+  }
+
+  static List<_HealthPendingItem> _sameHealthSourceChunk(
+    List<_HealthPendingItem> records,
+    int limit,
+  ) {
+    return _sameSourceAdapterChunk(
+      records,
+      limit,
+      sourceAppVersion: (item) => item.sourceAppVersion,
+      sourceAppPackageName: (item) => item.sourceAppPackageName,
+      sourceAdapterId: (item) => item.sourceAdapterId,
+    );
+  }
+
   static List<T> sameSourceAppChunkForTesting<T>(
     List<T> records,
     int limit, {
@@ -1357,6 +1408,17 @@ class UploadService {
     return _buildHealthItems(vitals, metrics, limit)
         .map((item) => item.sample)
         .toList(growable: false);
+  }
+
+  static List<Map<String, Object?>> healthChunkSamplesForTesting(
+    List<DeviceVitalRecord> vitals,
+    List<DeviceMetricRecord> metrics,
+    int limit,
+  ) {
+    return _sameHealthSourceChunk(
+      _buildHealthItems(vitals, metrics, limit),
+      limit,
+    ).map((item) => item.sample).toList(growable: false);
   }
 
   static _ChunkSourceAppIdentity _sourceAppIdentity(Object item) {
@@ -1468,24 +1530,68 @@ class UploadService {
 
   static String _sourceAdapterId(List<DeviceLocationRecord> records) {
     if (records.isEmpty) {
-      return 'gps';
+      return 'phone_gps';
     }
-    final first = records.first.sourceAdapterId.trim();
+    final first = _locationRecordSourceAdapterId(records.first);
     if (first.isEmpty) {
-      return 'gps';
+      return 'phone_gps';
     }
-    final allSame = records.every((item) => item.sourceAdapterId == first);
+    final allSame =
+        records.every((item) => _locationRecordSourceAdapterId(item) == first);
     return allSame ? first : 'mixed_location';
   }
 
+  static Map<String, Object?> _locationChunkMeta(
+    List<DeviceLocationRecord> records,
+  ) {
+    final sourceAdapterIds = _distinctSorted(
+      records.map(_locationRecordSourceAdapterId),
+    );
+    final localDeviceIds = _distinctSorted(
+      records.map((item) => item.deviceId),
+    );
+    final linkedDeviceIds = _distinctSorted(
+      records
+          .map((item) => item.deviceId)
+          .where((item) => item.trim().isNotEmpty && item != 'phone-only'),
+    );
+    return <String, Object?>{
+      if (sourceAdapterIds.isNotEmpty) 'sourceAdapterIds': sourceAdapterIds,
+      if (localDeviceIds.isNotEmpty) 'localDeviceIds': localDeviceIds,
+      if (linkedDeviceIds.isNotEmpty) 'linkedDeviceIds': linkedDeviceIds,
+    };
+  }
+
+  static List<String> _distinctSorted(Iterable<String> values) {
+    final result = <String>{
+      for (final value in values)
+        if (value.trim().isNotEmpty) value.trim(),
+    }.toList(growable: false);
+    result.sort();
+    return result;
+  }
+
   static Map<String, Object?> _locationPoint(DeviceLocationRecord record) {
+    final sourceAdapterId = _locationRecordSourceAdapterId(record);
+    final legacySourceAdapterId = record.sourceAdapterId.trim();
     return <String, Object?>{
       't': record.measuredAtIso,
       'lat': record.latitude,
       'lon': record.longitude,
       'acc': record.accuracyM,
       'p': record.provider,
+      'sourceAdapterId': sourceAdapterId,
+      if (legacySourceAdapterId.isNotEmpty &&
+          legacySourceAdapterId != sourceAdapterId)
+        'legacySourceAdapterId': legacySourceAdapterId,
+      'localDeviceId': record.deviceId,
+      if (record.deviceId.trim().isNotEmpty && record.deviceId != 'phone-only')
+        'linkedDeviceId': record.deviceId,
     };
+  }
+
+  static String _locationRecordSourceAdapterId(DeviceLocationRecord record) {
+    return 'phone_gps';
   }
 
   static Map<String, Object?> _deviceSnapshotBody({
@@ -1564,6 +1670,7 @@ class UploadService {
             if (item.pulse > 0) 'hr': item.pulse,
             if (item.spo2 > 0) 'spo2': item.spo2,
             if (item.batteryPct > 0) 'battery': item.batteryPct,
+            'sourceAdapterId': item.sourceAdapterId,
             if (item.sourceLabel.isNotEmpty) 'source': item.sourceLabel,
             if (item.sourcePackageName.isNotEmpty)
               'pkg': item.sourcePackageName,
@@ -1582,6 +1689,7 @@ class UploadService {
               sample: <String, Object?>{
                 't': item.measuredAtIso,
                 'steps': item.valueInt ?? item.valueDouble?.round(),
+                'sourceAdapterId': item.sourceAdapterId,
                 if (item.sourceLabel.isNotEmpty) 'source': item.sourceLabel,
                 if (item.sourcePackageName.isNotEmpty)
                   'pkg': item.sourcePackageName,

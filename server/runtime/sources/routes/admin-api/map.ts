@@ -20,6 +20,12 @@ interface LocationPoint {
   accuracy?: number | string;
   p?: string;
   provider?: string;
+  sourceAdapterId?: string;
+  source_adapter_id?: string;
+  localDeviceId?: string;
+  local_device_id?: string;
+  linkedDeviceId?: string;
+  linked_device_id?: string;
   sp?: number | string;
   speed?: number | string;
   alt?: number | string;
@@ -30,6 +36,7 @@ interface LocationPoint {
 interface LocationChunkRow {
   id: string;
   device_id: string;
+  source_adapter_id: string | null;
   source_app_version: string | null;
   source_package_name: string | null;
   source_device_label: string | null;
@@ -186,6 +193,10 @@ const pointFeatureFromLocationPoint = (
       kind: "point",
       chunk_id: row.id,
       source_device_id: row.device_id,
+      source_adapter_id: point.sourceAdapterId ?? point.source_adapter_id ?? row.source_adapter_id,
+      chunk_source_adapter_id: row.source_adapter_id,
+      local_device_id: point.localDeviceId ?? point.local_device_id ?? null,
+      linked_device_id: point.linkedDeviceId ?? point.linked_device_id ?? null,
       source_app_version: row.source_app_version,
       source_package_name: row.source_package_name,
       source_device_label: row.source_device_label,
@@ -310,6 +321,7 @@ router.get("/devices/:deviceId/location-geojson", async (req, res, next) => {
       `SELECT
          lc.id,
          lc.device_id,
+         lc.source_adapter_id,
          COALESCE(NULLIF(lc.source_app_version, ''), d.app_version) AS source_app_version,
          COALESCE(NULLIF(lc.source_package_name, ''), d.package_name) AS source_package_name,
          d.label AS source_device_label,
@@ -345,6 +357,7 @@ router.get("/devices/:deviceId/location-geojson", async (req, res, next) => {
           kind: "track",
           chunk_id: row.id,
           source_device_id: row.device_id,
+          source_adapter_id: row.source_adapter_id,
           source_app_version: row.source_app_version,
           source_package_name: row.source_package_name,
           source_device_label: row.source_device_label,

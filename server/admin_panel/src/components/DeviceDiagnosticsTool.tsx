@@ -693,6 +693,7 @@ const tableColumns: Record<SelectionSource, TableColumn[]> = {
     { key: "steps", label: "steps", render: (row) => formatValue(row.steps) },
     { key: "battery", label: "battery", render: (row) => row.battery == null ? "-" : `${row.battery}%` },
     { key: "source", label: "source", render: (row) => formatValue(row.source) },
+    { key: "adapter", label: "adapter", render: (row) => formatValue(row.source_adapter_id) },
     { key: "device", label: "device", render: (row) => formatValue(row.source_device_label || row.source_device_id) },
     { key: "chunk", label: "chunk", render: (row) => formatValue(row.chunk_id) }
   ],
@@ -701,6 +702,7 @@ const tableColumns: Record<SelectionSource, TableColumn[]> = {
     { key: "recorded_end_at", label: "end", render: (row) => formatDateTime(row.recorded_end_at) },
     { key: "point_count", label: "points", render: (row) => formatValue(row.point_count) },
     { key: "max_accuracy_m", label: "max accuracy", render: (row) => row.max_accuracy_m == null ? "-" : `${row.max_accuracy_m} m` },
+    { key: "adapter", label: "adapter", render: (row) => formatValue(row.source_adapter_id) },
     { key: "device", label: "device", render: (row) => formatValue(row.source_device_label || row.device_id) },
     { key: "app", label: "app", render: (row) => formatValue(row.source_app_version) },
     { key: "chunk", label: "chunk", render: (row) => formatValue(row.id) }
@@ -711,6 +713,8 @@ const tableColumns: Record<SelectionSource, TableColumn[]> = {
     { key: "lon", label: "lon", render: (row) => toNumber(row.lon) == null ? "-" : toNumber(row.lon)!.toFixed(6) },
     { key: "accuracy", label: "accuracy", render: (row) => row.accuracy_m == null ? "-" : `${row.accuracy_m} m` },
     { key: "provider", label: "provider", render: (row) => formatValue(row.provider) },
+    { key: "adapter", label: "adapter", render: (row) => formatValue(row.source_adapter_id) },
+    { key: "linked_device", label: "linked", render: (row) => formatValue(row.linked_device_id || row.local_device_id) },
     { key: "device", label: "device", render: (row) => formatValue(row.source_device_label || row.source_device_id) },
     { key: "chunk", label: "chunk", render: (row) => formatValue(row.chunk_id) }
   ],

@@ -263,6 +263,8 @@ const buildMapCollections = (
           `SpO2: ${point.spo2 == null ? "-" : `${point.spo2}%`}`,
           `Steps: ${point.steps == null ? "-" : point.steps}`,
           `Battery: ${point.battery == null ? "-" : `${point.battery}%`}`,
+          `GPS adapter: ${point.properties.source_adapter_id || "-"}`,
+          `Linked device: ${point.properties.linked_device_id || point.properties.local_device_id || "-"}`,
           `Device: ${point.properties.source_device_label || point.properties.source_device_id || "-"}`,
           `App: ${point.properties.source_app_version || "-"}`
         ].join("<br />")
@@ -308,6 +310,7 @@ const buildMapCollections = (
           steps,
           battery,
           source: healthPoint.source || null,
+          source_adapter_id: healthPoint.source_adapter_id || null,
           source_device_id: healthPoint.source_device_id || null,
           source_app_version: healthPoint.source_app_version || null,
           source_package_name: healthPoint.source_package_name || null,
@@ -322,6 +325,7 @@ const buildMapCollections = (
             `Steps: ${steps == null ? "-" : steps}`,
             `Battery: ${battery == null ? "-" : `${battery}%`}`,
             `Source: ${healthPoint.source || "-"}`,
+            `Adapter: ${healthPoint.source_adapter_id || "-"}`,
             `Device: ${healthPoint.source_device_label || healthPoint.source_device_id || "-"}`,
             `App: ${healthPoint.source_app_version || "-"}`
           ].join("<br />")
