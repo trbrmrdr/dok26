@@ -12,6 +12,14 @@
 
 Bluetooth / generic BLE не является продуктовым health-слоем. Он может быть полезен для discovery, pairing diagnostics или battery/service research, но не должен быть планом добычи HR/SpO2/steps/history: у текущих Xiaomi, Zepp/Amazfit и Haylou/FitCloud часов реальные health данные идут через companion app -> Health Connect или через официальный vendor/app SDK/API.
 
+## Главное правило Health layer
+
+- Пульс/HR - главный целевой сигнал Health layer всего приложения.
+- Если слой вернул только steps/battery/source metadata, но не вернул реальный HR sample, это partial metrics/diagnostics, а не успешное получение health-данных от часов.
+- Steps-only данные всё равно нужно сохранять и отправлять с правильными `sourceAdapterId`, `sourcePackageName` и timestamp, но они не закрывают HR-задачу.
+- Runtime/UI/admin должны явно писать причину отсутствия HR: permission missing, source has no HR rows, SDK unsupported, rate limited, empty window или другой конкретный статус.
+- Для каждой vendor-задачи acceptance должен проверять именно реальный HR: Health Connect HR row или официальный vendor/app SDK/API HR row.
+
 ## Где хранить контекст
 
 - Активная работа и live-выводы: `docs/logs/YYYY-MM-DD-*-health-layer.md`.

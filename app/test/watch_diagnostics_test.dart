@@ -90,4 +90,67 @@ void main() {
       isFalse,
     );
   });
+
+  test('Haylou Health Connect fallback accepts only Haylou sources', () {
+    expect(
+      WatchDeviceRules.isHaylouFitCloudHealthSource(
+        sourcePackageName: 'com.yingsheng.hayloufun',
+        sourceLabel: 'Haylou Fun',
+      ),
+      isTrue,
+    );
+    expect(
+      WatchDeviceRules.isHaylouFitCloudHealthSource(
+        sourcePackageName: 'com.xiaomi.wearable',
+        sourceLabel: 'Mi Fitness',
+      ),
+      isFalse,
+    );
+    expect(
+      WatchDeviceRules.isHaylouFitCloudHealthSource(
+        sourcePackageName: null,
+        sourceLabel: null,
+        sampleSourcePackageNames: const <String?>[
+          'com.yingsheng.hayloufun',
+        ],
+        sampleSourceLabels: const <String?>['Haylou Fun'],
+      ),
+      isTrue,
+    );
+  });
+
+  test('Zepp Health Connect route accepts only Zepp and Amazfit sources', () {
+    expect(
+      WatchDeviceRules.isZeppHealthSource(
+        sourcePackageName: 'com.huami.watch.hmwatchmanager',
+        sourceLabel: 'Zepp',
+      ),
+      isTrue,
+    );
+    expect(
+      WatchDeviceRules.isZeppHealthSource(
+        sourcePackageName: null,
+        sourceLabel: null,
+        sampleSourcePackageNames: const <String?>[
+          'com.huami.watch.hmwatchmanager',
+        ],
+        sampleSourceLabels: const <String?>['Amazfit'],
+      ),
+      isTrue,
+    );
+    expect(
+      WatchDeviceRules.isZeppHealthSource(
+        sourcePackageName: 'com.xiaomi.wearable',
+        sourceLabel: 'Mi Fitness',
+      ),
+      isFalse,
+    );
+    expect(
+      WatchDeviceRules.isZeppHealthSource(
+        sourcePackageName: 'com.yingsheng.hayloufun',
+        sourceLabel: 'Haylou Fun',
+      ),
+      isFalse,
+    );
+  });
 }

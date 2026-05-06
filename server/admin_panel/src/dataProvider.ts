@@ -55,12 +55,12 @@ const buildListQuery = (params: any): URLSearchParams => {
 
 export const dataProvider = {
   getList: async (resource: string, params: any) => {
-    const resourcePath = getResourcePath(resource);
     const query = buildListQuery(params);
+    const url = resource === "only_devices"
+      ? `${adminApiUrl}/devices/only-devices?${query.toString()}`
+      : `${adminApiUrl}/resources/${getResourcePath(resource)}?${query.toString()}`;
 
-    const { json, headers } = await adminHttpClient(
-      `${adminApiUrl}/resources/${resourcePath}?${query.toString()}`
-    );
+    const { json, headers } = await adminHttpClient(url);
 
     return {
       data: (json as Record<string, unknown>[]).map(mapRecord),

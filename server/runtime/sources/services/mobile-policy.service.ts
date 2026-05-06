@@ -88,8 +88,11 @@ export const normalizeMobileRuntimePolicy = (
   const notice = asObject(direct.notice);
   const fallbackModules = asObject(fallback.modules);
 
-  const normalizedNotice = cleanText(notice.id) || cleanText(notice.title) || cleanText(notice.body)
+  const noticeHasContent =
+    Boolean(cleanText(notice.id) || cleanText(notice.title) || cleanText(notice.body));
+  const normalizedNotice = noticeHasContent
     ? {
+        enabled: boolOr(notice.enabled, false),
         id: cleanText(notice.id) ?? cleanText(direct.revision) ?? `notice-${Date.now()}`,
         title: cleanText(notice.title) ?? "Watch Guard",
         body: cleanText(notice.body) ?? "Сервер обновил настройки приложения."

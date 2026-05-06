@@ -14,6 +14,7 @@ import { Loading, useNotify } from "react-admin";
 import { adminApiUrl, adminHttpClient } from "../../utils/adminApi";
 import {
   phoneConfigFormFromPolicy,
+  phoneConfigNoticeIdFromForm,
   phoneConfigPayloadFromForm,
   phoneConfigPreset,
   phoneConfigSignature,
@@ -32,21 +33,10 @@ const numericFields: Array<[keyof PhoneConfigFormState, string, string]> = [
   ["appUpdateCheckIntervalSeconds", "Update check", "sec"]
 ];
 
-const moduleToggles: Array<[keyof PhoneConfigFormState, string]> = [
-  ["gps", "GPS"],
-  ["healthConnect", "Health Connect"],
-  ["ble", "BLE/watch"],
-  ["upload", "Upload"],
-  ["appUpdate", "App update"],
-  ["appUpdateAutoDownload", "Auto download"],
-  ["appUpdateAutoInstall", "Auto install"]
-];
-
 const presetLabels: Array<[PolicyPresetMode, string, "contained" | "outlined", "primary" | "warning"]> = [
   ["fast", "Fast collect", "contained", "primary"],
   ["normal", "Normal", "outlined", "primary"],
-  ["battery", "Battery saver", "outlined", "primary"],
-  ["paused", "Pause sensors", "outlined", "warning"]
+  ["battery", "Battery saver", "outlined", "primary"]
 ];
 
 const SummaryGrid = ({
@@ -80,7 +70,74 @@ const SummaryGrid = ({
   </Stack>
 );
 
-export const PhoneConfigPanel = ({ deviceId }: { deviceId: string }) => {
+const boolLabel = (value: unknown): string => {
+  if (typeof value === "boolean") {
+    return value ? "on" : "off";
+  }
+  return "not reported";
+};
+
+const nestedValue = (record: Record<string, any> | null | undefined, path: string[]): unknown => {
+  return path.reduce<unknown>((current, key) => {
+    if (!current || typeof current !== "object") {
+      return undefined;
+    }
+    return (current as Record<string, any>)[key];
+  }, record);
+};
+
+const PhoneReportedModules = ({ latestSnapshot }: { latestSnapshot?: Record<string, any> | null }) => {
+  const rows: Array<[string, unknown]> = [
+    ["GPS", nestedValue(latestSnapshot, ["location_state", "gpsEnabled"])],
+    ["Health Connect", nestedValue(latestSnapshot, ["app_state", "healthConnectEnabled"])],
+    ["BLE/watch", nestedValue(latestSnapshot, ["app_state", "bleEnabled"])],
+    ["Upload", nestedValue(latestSnapshot, ["app_state", "uploadEnabled"])],
+    ["App update", nestedValue(latestSnapshot, ["app_state", "appUpdateEnabled"])],
+    ["Auto download", nestedValue(latestSnapshot, ["app_state", "appUpdateAutoDownload"])],
+    ["Auto install", nestedValue(latestSnapshot, ["app_state", "appUpdateAutoInstall"])]
+  ];
+
+  return (
+    <Stack spacing={1}>
+      <Stack direction="row" flexWrap="wrap" gap={1}>
+        <Typography sx={{ fontSize: 14, fontWeight: 700 }}>Phone-reported switches</Typography>
+        <Chip
+          label={`Snapshot: ${latestSnapshot?.recorded_at ? new Date(String(latestSnapshot.recorded_at)).toLocaleString() : "not loaded"}`}
+          size="small"
+          variant="outlined"
+        />
+      </Stack>
+      <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
+        {rows.map(([label, value]) => (
+          <Box
+            key={label}
+            sx={{
+              border: "1px solid",
+              borderColor: "divider",
+              borderRadius: 1,
+              minWidth: 0,
+              p: 1.25
+            }}
+          >
+            <Typography sx={{ color: "text.secondary", fontSize: 12 }}>{label}</Typography>
+            <Typography sx={{ fontSize: 14, fontWeight: 700 }}>{boolLabel(value)}</Typography>
+          </Box>
+        ))}
+      </Box>
+      <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+        These values are read from the latest phone snapshot. They are not sent as server-side commands.
+      </Typography>
+    </Stack>
+  );
+};
+
+export const PhoneConfigPanel = ({
+  deviceId,
+  latestSnapshot
+}: {
+  deviceId: string;
+  latestSnapshot?: Record<string, any> | null;
+}) => {
   const notify = useNotify();
   const [savedForm, setSavedForm] = useState<PhoneConfigFormState | null>(null);
   const [draftForm, setDraftForm] = useState<PhoneConfigFormState>(() =>
@@ -112,6 +169,7 @@ export const PhoneConfigPanel = ({ deviceId }: { deviceId: string }) => {
   const hasUnsavedChanges = useMemo(() => {
     return savedForm != null && phoneConfigSignature(savedForm) !== phoneConfigSignature(draftForm);
   }, [draftForm, savedForm]);
+  const generatedNoticeId = useMemo(() => phoneConfigNoticeIdFromForm(draftForm), [draftForm]);
 
   const updateField = (key: keyof PhoneConfigFormState, value: string | boolean) => {
     setDraftForm((current) => ({ ...current, [key]: value }));
@@ -171,6 +229,7 @@ export const PhoneConfigPanel = ({ deviceId }: { deviceId: string }) => {
 
       <SummaryGrid form={savedForm} title="Current server config" />
       {hasUnsavedChanges ? <SummaryGrid form={draftForm} title="Draft to save" /> : null}
+      <PhoneReportedModules latestSnapshot={latestSnapshot} />
 
       <Stack direction="row" flexWrap="wrap" gap={1}>
         {presetLabels.map(([mode, label, variant, color]) => (
@@ -212,27 +271,22 @@ export const PhoneConfigPanel = ({ deviceId }: { deviceId: string }) => {
         />
       </Box>
 
-      <Stack direction="row" flexWrap="wrap" gap={1}>
-        {moduleToggles.map(([key, label]) => (
-          <FormControlLabel
-            control={
-              <Switch
-                checked={Boolean(draftForm[key])}
-                onChange={(event) => updateField(key, event.target.checked)}
-              />
-            }
-            key={key}
-            label={label}
-          />
-        ))}
-      </Stack>
-
       <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+        <FormControlLabel
+          control={
+            <Switch
+              checked={draftForm.noticeEnabled}
+              onChange={(event) => updateField("noticeEnabled", event.target.checked)}
+            />
+          }
+          label="Send custom notice"
+        />
         <TextField
+          disabled
+          helperText="Generated from notice title and body"
           label="Notice ID"
-          onChange={(event) => updateField("noticeId", event.target.value)}
           size="small"
-          value={draftForm.noticeId}
+          value={generatedNoticeId || "-"}
         />
         <TextField
           label="Notice title"

@@ -184,6 +184,7 @@ CREATE TABLE IF NOT EXISTS dok26.location_chunks (
   source_package_name TEXT, -- package/bundle приложения, которое записало этот GPS chunk
   recorded_start_at TIMESTAMPTZ NOT NULL, -- время первой точки в пакете
   recorded_end_at TIMESTAMPTZ NOT NULL, -- время последней точки в пакете
+  client_sent_at TIMESTAMPTZ, -- когда клиент начал отправку пакета на сервер
   received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- когда сервер получил пакет
   point_count SMALLINT NOT NULL CHECK (point_count BETWEEN 1 AND 30), -- размер чанка, максимум 30 точек
   first_latitude DECIMAL(10,7) NOT NULL, -- первая latitude для быстрого просмотра
@@ -203,6 +204,7 @@ CREATE TABLE IF NOT EXISTS dok26.location_chunks (
 
 ALTER TABLE dok26.location_chunks ADD COLUMN IF NOT EXISTS source_app_version TEXT;
 ALTER TABLE dok26.location_chunks ADD COLUMN IF NOT EXISTS source_package_name TEXT;
+ALTER TABLE dok26.location_chunks ADD COLUMN IF NOT EXISTS client_sent_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_location_chunks_device_time
   ON dok26.location_chunks(device_id, recorded_end_at DESC);
@@ -229,6 +231,7 @@ CREATE TABLE IF NOT EXISTS dok26.health_chunks (
   source_package_name TEXT, -- package/bundle приложения, которое записало этот health chunk
   recorded_start_at TIMESTAMPTZ NOT NULL, -- время первого sample
   recorded_end_at TIMESTAMPTZ NOT NULL, -- время последнего sample
+  client_sent_at TIMESTAMPTZ, -- когда клиент начал отправку пакета на сервер
   received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- когда сервер получил пакет
   sample_count SMALLINT NOT NULL CHECK (sample_count BETWEEN 1 AND 30), -- размер чанка, максимум 30 samples
   samples JSONB NOT NULL, -- compact samples: t, hr, spo2, steps, battery, source
@@ -241,6 +244,7 @@ CREATE TABLE IF NOT EXISTS dok26.health_chunks (
 
 ALTER TABLE dok26.health_chunks ADD COLUMN IF NOT EXISTS source_app_version TEXT;
 ALTER TABLE dok26.health_chunks ADD COLUMN IF NOT EXISTS source_package_name TEXT;
+ALTER TABLE dok26.health_chunks ADD COLUMN IF NOT EXISTS client_sent_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_health_chunks_device_time
   ON dok26.health_chunks(device_id, recorded_end_at DESC);
@@ -265,6 +269,8 @@ CREATE TABLE IF NOT EXISTS dok26.device_snapshots (
   source_app_version TEXT, -- версия приложения, которая записала snapshot
   source_package_name TEXT, -- package/bundle приложения, которое записало snapshot
   recorded_at TIMESTAMPTZ NOT NULL, -- когда телефон снял snapshot
+  client_sent_at TIMESTAMPTZ, -- когда клиент начал отправку snapshot на сервер
+  received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- когда сервер получил snapshot
   runtime_state JSONB NOT NULL DEFAULT '{}'::jsonb, -- headless/service/watch-loop состояние
   permission_state JSONB NOT NULL DEFAULT '{}'::jsonb, -- location/bluetooth/notifications/health permissions
   health_connect_state JSONB NOT NULL DEFAULT '{}'::jsonb, -- granted/missing/sdk/provider состояния Health Connect
@@ -278,6 +284,8 @@ CREATE TABLE IF NOT EXISTS dok26.device_snapshots (
 
 ALTER TABLE dok26.device_snapshots ADD COLUMN IF NOT EXISTS source_app_version TEXT;
 ALTER TABLE dok26.device_snapshots ADD COLUMN IF NOT EXISTS source_package_name TEXT;
+ALTER TABLE dok26.device_snapshots ADD COLUMN IF NOT EXISTS client_sent_at TIMESTAMPTZ;
+ALTER TABLE dok26.device_snapshots ADD COLUMN IF NOT EXISTS received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
 CREATE INDEX IF NOT EXISTS idx_device_snapshots_device_time
   ON dok26.device_snapshots(device_id, recorded_at DESC);
@@ -301,6 +309,7 @@ CREATE TABLE IF NOT EXISTS dok26.runtime_log_chunks (
   source_package_name TEXT, -- package/bundle приложения, которое записало log chunk
   recorded_start_at TIMESTAMPTZ NOT NULL, -- время первого события
   recorded_end_at TIMESTAMPTZ NOT NULL, -- время последнего события
+  client_sent_at TIMESTAMPTZ, -- когда клиент начал отправку log chunk на сервер
   received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- когда сервер получил logs
   event_count SMALLINT NOT NULL CHECK (event_count BETWEEN 1 AND 30), -- размер чанка, максимум 30 событий
   max_level VARCHAR(12) NOT NULL DEFAULT 'info' CHECK (max_level IN ('debug','info','warn','error','fatal')), -- максимальная серьёзность в пакете
@@ -314,6 +323,7 @@ CREATE TABLE IF NOT EXISTS dok26.runtime_log_chunks (
 
 ALTER TABLE dok26.runtime_log_chunks ADD COLUMN IF NOT EXISTS source_app_version TEXT;
 ALTER TABLE dok26.runtime_log_chunks ADD COLUMN IF NOT EXISTS source_package_name TEXT;
+ALTER TABLE dok26.runtime_log_chunks ADD COLUMN IF NOT EXISTS client_sent_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_runtime_log_chunks_device_time
   ON dok26.runtime_log_chunks(device_id, recorded_end_at DESC);

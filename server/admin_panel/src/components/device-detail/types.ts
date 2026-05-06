@@ -11,6 +11,12 @@ export interface DeviceDetailResponse {
     appVersions?: string[];
     packageNames?: string[];
   };
+  recent?: {
+    locationChunks?: AdminRecord[];
+    healthChunks?: AdminRecord[];
+    runtimeLogChunks?: AdminRecord[];
+    snapshots?: AdminRecord[];
+  };
   scope?: {
     mode: DeviceScopeMode;
     deviceIds: string[];

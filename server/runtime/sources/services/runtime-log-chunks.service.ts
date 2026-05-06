@@ -5,7 +5,7 @@ import { updateCursor } from "./sync-cursors.service";
 import { sourceAppIdentityFromPayload } from "./source-app-identity";
 import { chunkKeyFor } from "../utils/ids";
 import { asArray, asObject, cleanText, compactUndefined, jsonbParam, JsonObject, numberOrNull, textOr } from "../utils/json";
-import { maxIso, minIso, toIso } from "../utils/time";
+import { maxIso, minIso, toIso, toOptionalIso } from "../utils/time";
 
 const LEVEL_WEIGHT: Record<string, number> = {
   debug: 0,
@@ -181,6 +181,7 @@ const normalizeLogEvent = (item: unknown): JsonObject | null => {
       "packageName",
       "package_name"
     ),
+    sentAtIso: isoField(raw, context, "sentAtIso", "sent_at_iso", "sentAt", "sent_at"),
     measuredAtIso: isoField(raw, context, "measuredAtIso", "measured_at_iso", "measuredAt", "measured_at"),
     receivedAtIso: isoField(raw, context, "receivedAtIso", "received_at_iso", "receivedAt", "received_at"),
     localRecordId: textField(raw, context, "localRecordId", "local_record_id", "recordId", "record_id"),
@@ -224,6 +225,14 @@ export const storeRuntimeLogChunk = async (payload: JsonObject): Promise<JsonObj
   const chunkKey = textOr(body.chunkKey ?? body.chunk_key, chunkKeyFor(device.id, "runtime_logs", events));
   const startAt = toIso(body.recordedStartAt ?? body.recorded_start_at, minIso(times));
   const endAt = toIso(body.recordedEndAt ?? body.recorded_end_at, maxIso(times));
+  const clientSentAt = toOptionalIso(
+    body.clientSentAtIso ??
+    body.client_sent_at_iso ??
+    body.clientSentAt ??
+    body.client_sent_at ??
+    body.sentAtIso ??
+    body.sent_at_iso
+  );
   const levels = events.map((event) => String(event.level));
   const maxLevel = levels.reduce((current, nextLevel) => {
     return (LEVEL_WEIGHT[nextLevel] ?? 1) > (LEVEL_WEIGHT[current] ?? 1) ? nextLevel : current;
@@ -244,15 +253,16 @@ export const storeRuntimeLogChunk = async (payload: JsonObject): Promise<JsonObj
 
   const rows = await db.query<{ id: string }>(
     `INSERT INTO runtime_log_chunks (
-       owner_user_id, device_id, chunk_key, source_app_version, source_package_name, recorded_start_at, recorded_end_at,
+       owner_user_id, device_id, chunk_key, source_app_version, source_package_name, recorded_start_at, recorded_end_at, client_sent_at,
        event_count, max_level, scopes, events, summary
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11::jsonb, $12::jsonb)
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text[], $12::jsonb, $13::jsonb)
      ON CONFLICT (device_id, chunk_key)
      DO UPDATE SET
        source_app_version = EXCLUDED.source_app_version,
        source_package_name = EXCLUDED.source_package_name,
        recorded_start_at = EXCLUDED.recorded_start_at,
        recorded_end_at = EXCLUDED.recorded_end_at,
+       client_sent_at = EXCLUDED.client_sent_at,
        received_at = CURRENT_TIMESTAMP,
        event_count = EXCLUDED.event_count,
        max_level = EXCLUDED.max_level,
@@ -269,6 +279,7 @@ export const storeRuntimeLogChunk = async (payload: JsonObject): Promise<JsonObj
       sourceApp.sourcePackageName,
       startAt,
       endAt,
+      clientSentAt,
       events.length,
       maxLevel,
       scopes,

@@ -1,7 +1,16 @@
 import { AutoCreate, AutoEdit, AutoList, AutoShow } from "./components/AutoResource";
 import { DeviceShow } from "./components/DeviceDetail";
+import { DeviceOnlyList } from "./components/DeviceOnlyList";
 
 export const managementResources = [
+  {
+    name: "only_devices",
+    label: "Only device",
+    list: DeviceOnlyList,
+    edit: undefined,
+    create: undefined,
+    show: DeviceShow
+  },
   {
     name: "devices",
     label: "Devices",

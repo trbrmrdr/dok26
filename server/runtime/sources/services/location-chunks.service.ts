@@ -14,7 +14,7 @@ import {
   numberOrNull,
   textOr
 } from "../utils/json";
-import { maxIso, minIso, toIso } from "../utils/time";
+import { maxIso, minIso, toIso, toOptionalIso } from "../utils/time";
 
 const DUPLICATE_POINT_RADIUS_M = 1;
 const EARTH_RADIUS_M = 6371000;
@@ -40,6 +40,7 @@ const normalizeLocationPoint = (item: unknown): JsonObject | null => {
   }
   return {
     t: toIso(raw.t ?? raw.time ?? raw.measuredAtIso ?? raw.measured_at_iso ?? raw.measuredAt),
+    receivedAtIso: toOptionalIso(raw.receivedAtIso ?? raw.received_at_iso ?? raw.receivedAt ?? raw.received_at) ?? undefined,
     lat,
     lon,
     acc: numberOrNull(raw.acc ?? raw.accuracyM ?? raw.accuracy_m),
@@ -159,6 +160,14 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
   )].sort();
   const startAt = toIso(body.recordedStartAt ?? body.recorded_start_at, minIso(times));
   const endAt = toIso(body.recordedEndAt ?? body.recorded_end_at, maxIso(times));
+  const clientSentAt = toOptionalIso(
+    body.clientSentAtIso ??
+    body.client_sent_at_iso ??
+    body.clientSentAt ??
+    body.client_sent_at ??
+    body.sentAtIso ??
+    body.sent_at_iso
+  );
   const meta = {
     ...asObject(body.meta),
     sourceAdapterId,
@@ -185,10 +194,10 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
 
   const rows = await db.query<{ id: string }>(
     `INSERT INTO location_chunks (
-       owner_user_id, device_id, chunk_key, source_adapter_id, source_app_version, source_package_name, recorded_start_at, recorded_end_at,
+       owner_user_id, device_id, chunk_key, source_adapter_id, source_app_version, source_package_name, recorded_start_at, recorded_end_at, client_sent_at,
        point_count, first_latitude, first_longitude, last_latitude, last_longitude,
        min_accuracy_m, max_accuracy_m, bbox, path_geojson, points, meta
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb)
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb)
      ON CONFLICT (device_id, chunk_key)
      DO UPDATE SET
        source_adapter_id = EXCLUDED.source_adapter_id,
@@ -196,6 +205,7 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
        source_package_name = EXCLUDED.source_package_name,
        recorded_start_at = EXCLUDED.recorded_start_at,
        recorded_end_at = EXCLUDED.recorded_end_at,
+       client_sent_at = EXCLUDED.client_sent_at,
        received_at = CURRENT_TIMESTAMP,
        point_count = EXCLUDED.point_count,
        first_latitude = EXCLUDED.first_latitude,
@@ -219,6 +229,7 @@ export const storeLocationChunk = async (payload: JsonObject): Promise<JsonObjec
       sourceApp.sourcePackageName,
       startAt,
       endAt,
+      clientSentAt,
       points.length,
       latitudes[0],
       longitudes[0],

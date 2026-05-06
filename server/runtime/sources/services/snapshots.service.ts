@@ -4,7 +4,7 @@ import { sourceAppIdentityFromPayload } from "./source-app-identity";
 import { updateCursor } from "./sync-cursors.service";
 import { snapshotKeyFor } from "../utils/ids";
 import { asObject, cleanText, jsonbParam, JsonObject, textOr } from "../utils/json";
-import { toIso } from "../utils/time";
+import { toIso, toOptionalIso } from "../utils/time";
 
 export const storeSnapshot = async (payload: JsonObject): Promise<JsonObject> => {
   const body = asObject(payload);
@@ -13,6 +13,14 @@ export const storeSnapshot = async (payload: JsonObject): Promise<JsonObject> =>
   const sourceApp = sourceAppIdentityFromPayload(body);
 
   const recordedAt = toIso(body.recordedAt ?? body.recorded_at ?? body.recordedAtIso ?? body.recorded_at_iso);
+  const clientSentAt = toOptionalIso(
+    body.clientSentAtIso ??
+    body.client_sent_at_iso ??
+    body.clientSentAt ??
+    body.client_sent_at ??
+    body.sentAtIso ??
+    body.sent_at_iso
+  );
   const snapshotKey = textOr(body.snapshotKey ?? body.snapshot_key, snapshotKeyFor(device.id, recordedAt));
   const permissionState = asObject(body.permissionState ?? body.permission_state);
   const healthConnectState = asObject(body.healthConnectState ?? body.health_connect_state);
@@ -20,14 +28,16 @@ export const storeSnapshot = async (payload: JsonObject): Promise<JsonObject> =>
 
   const rows = await db.query<{ id: string }>(
     `INSERT INTO device_snapshots (
-       owner_user_id, device_id, snapshot_key, source_app_version, source_package_name, recorded_at, runtime_state, permission_state,
+       owner_user_id, device_id, snapshot_key, source_app_version, source_package_name, recorded_at, client_sent_at, runtime_state, permission_state,
        health_connect_state, location_state, app_state, raw
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11::jsonb, $12::jsonb)
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb, $11::jsonb, $12::jsonb, $13::jsonb)
      ON CONFLICT (device_id, snapshot_key)
      DO UPDATE SET
        source_app_version = EXCLUDED.source_app_version,
        source_package_name = EXCLUDED.source_package_name,
        recorded_at = EXCLUDED.recorded_at,
+       client_sent_at = EXCLUDED.client_sent_at,
+       received_at = CURRENT_TIMESTAMP,
        runtime_state = EXCLUDED.runtime_state,
        permission_state = EXCLUDED.permission_state,
        health_connect_state = EXCLUDED.health_connect_state,
@@ -43,6 +53,7 @@ export const storeSnapshot = async (payload: JsonObject): Promise<JsonObject> =>
       sourceApp.sourceAppVersion,
       sourceApp.sourcePackageName,
       recordedAt,
+      clientSentAt,
       jsonbParam(asObject(body.runtimeState ?? body.runtime_state)),
       jsonbParam(permissionState),
       jsonbParam(healthConnectState),

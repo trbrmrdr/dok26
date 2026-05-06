@@ -28,6 +28,14 @@
 
 Старые chunks без этих полей не backfill-ятся. Admin read paths показывают их через fallback к текущим `devices.app_version` / `devices.package_name`.
 
+Для диагностики задержек ingest новые chunks/snapshots хранят независимые отметки времени:
+
+- `recorded_*` / `t` - когда источник измерил GPS/health/log/snapshot;
+- `receivedAtIso` внутри GPS points и health samples - когда мобильное приложение получило локальную запись от OS/health layer;
+- `client_sent_at` - когда мобильный клиент начал HTTP upload chunk/snapshot;
+- `received_at` - когда сервер принял chunk/snapshot;
+- `listed_at` не хранится в БД, а добавляется admin API в diagnostic window как время выдачи строки в админку.
+
 ## Почему chunks
 
 Телефон отправляет компактные пачки, а сервер делает UPSERT по `(device_id, chunk_key)`.
@@ -68,9 +76,10 @@ Location chunk:
   "chunkKey": "loc:first:last:count",
   "sourceAppVersion": "1.0.1+34",
   "sourcePackageName": "online.dok26.watchguard",
+  "clientSentAtIso": "2026-04-30T10:00:05.000Z",
   "sourceAdapterId": "gps_only",
   "points": [
-    { "t": "2026-04-30T10:00:00.000Z", "lat": 59.9, "lon": 30.3, "acc": 42, "p": "gps" }
+    { "t": "2026-04-30T10:00:00.000Z", "receivedAtIso": "2026-04-30T10:00:01.000Z", "lat": 59.9, "lon": 30.3, "acc": 42, "p": "gps" }
   ]
 }
 ```
@@ -83,9 +92,10 @@ Health chunk:
   "chunkKey": "health:first:last:count",
   "sourceAppVersion": "1.0.1+34",
   "sourcePackageName": "online.dok26.watchguard",
+  "clientSentAtIso": "2026-04-30T10:00:05.000Z",
   "sourceAdapterId": "haylou_fitcloud_sdk",
   "samples": [
-    { "t": "2026-04-30T10:00:00.000Z", "hr": 82, "spo2": 97, "steps": 1400, "battery": 76 }
+    { "t": "2026-04-30T10:00:00.000Z", "receivedAtIso": "2026-04-30T10:00:01.000Z", "hr": 82, "spo2": 97, "steps": 1400, "battery": 76 }
   ]
 }
 ```
@@ -98,6 +108,7 @@ Runtime log chunk:
   "chunkKey": "runtime:first:last:count",
   "sourceAppVersion": "1.0.1+34",
   "sourcePackageName": "online.dok26.watchguard",
+  "clientSentAtIso": "2026-04-30T10:00:05.000Z",
   "events": [
     {
       "t": "2026-04-30T10:00:00.000Z",
@@ -109,13 +120,14 @@ Runtime log chunk:
       "stage": "response",
       "result": "success",
       "durationMs": 420,
+      "sentAtIso": "2026-04-30T10:00:05.000Z",
       "context": {}
     }
   ]
 }
 ```
 
-Runtime events keep canonical diagnostic fields when they arrive at the top level or inside `context`: `tags`, `operation`, `stage`, `result`, `durationMs`, `adapterId`, `sourcePackageName`, `measuredAtIso`, `receivedAtIso`, `localRecordId`, `chunkKey`, `snapshotKey`, `error`, `stackTrace`.
+Runtime events keep canonical diagnostic fields when they arrive at the top level or inside `context`: `tags`, `operation`, `stage`, `result`, `durationMs`, `adapterId`, `sourcePackageName`, `sentAtIso`, `measuredAtIso`, `receivedAtIso`, `localRecordId`, `chunkKey`, `snapshotKey`, `error`, `stackTrace`.
 
 Device snapshot:
 
@@ -125,6 +137,7 @@ Device snapshot:
   "snapshotKey": "local-device-state-row-id",
   "sourceAppVersion": "1.0.1+34",
   "sourcePackageName": "online.dok26.watchguard",
+  "clientSentAtIso": "2026-04-30T10:00:05.000Z",
   "recordedAt": "2026-04-30T10:00:00.000Z",
   "runtimeState": {},
   "permissionState": {},

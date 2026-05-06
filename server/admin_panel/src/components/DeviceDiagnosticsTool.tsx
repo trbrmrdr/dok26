@@ -4,12 +4,10 @@ import {
   Box,
   Button,
   Chip,
-  FormControl,
-  InputLabel,
-  MenuItem,
+  FormControlLabel,
   Paper,
-  Select,
   Stack,
+  Switch,
   Tab,
   Table,
   TableBody,
@@ -29,9 +27,11 @@ type AdminRecord = Record<string, any>;
 type DeviceScopeMode = "single" | "linked" | "owner";
 type SelectionSource = "locationPoints" | "locationChunks" | "healthSamples" | "runtimeEvents" | "snapshots";
 type TimeRange = { startMs: number; endMs: number };
+type TimelineMode = "recorded" | "transfer";
 
 interface DiagnosticWindowResponse {
   device_id: string;
+  listed_at?: string;
   scope?: {
     mode: DeviceScopeMode;
     deviceIds: string[];
@@ -48,6 +48,19 @@ interface DiagnosticWindowResponse {
 
 interface RuntimeEventsResponse {
   data: AdminRecord[];
+  listed_at?: string;
+  total: number;
+}
+
+interface DiagnosticCountsResponse {
+  counts: Record<SelectionSource, number>;
+  totalRows: number;
+}
+
+interface DiagnosticSourcePageResponse {
+  data: AdminRecord[];
+  listed_at?: string;
+  source: SelectionSource;
   total: number;
 }
 
@@ -79,11 +92,11 @@ const emptyWindow: DiagnosticWindowResponse = {
 };
 
 const sourceLabels: Record<SelectionSource, string> = {
-  healthSamples: "Health samples",
-  locationChunks: "GPS chunks",
-  locationPoints: "GPS coordinates",
-  runtimeEvents: "Runtime events",
-  snapshots: "Snapshots"
+  healthSamples: "Health измерения",
+  locationChunks: "GPS чанки",
+  locationPoints: "GPS координаты",
+  runtimeEvents: "Runtime события",
+  snapshots: "Снимки состояния"
 };
 
 const sourceOrder: SelectionSource[] = [
@@ -103,6 +116,13 @@ const sourceColor: Record<SelectionSource, string> = {
 };
 
 const RUNTIME_EVENTS_PAGE_SIZE = 300;
+const PREVIEW_LIMITS = {
+  healthLimit: 1000,
+  locationLimit: 500,
+  runtimeLimit: RUNTIME_EVENTS_PAGE_SIZE,
+  snapshotLimit: 300
+};
+const DIAGNOSTIC_SOURCE_PAGE_SIZE = 1000;
 
 const formatDateTime = (value: unknown): string => {
   if (!value) {
@@ -113,6 +133,14 @@ const formatDateTime = (value: unknown): string => {
     return String(value);
   }
   return parsed.toLocaleString();
+};
+
+const firstPresentValue = (...values: unknown[]): unknown => {
+  return values.find((value) => value != null && value !== "");
+};
+
+const formatFirstDateTime = (...values: unknown[]): string => {
+  return formatDateTime(firstPresentValue(...values));
 };
 
 const formatShortDateTime = (value: unknown): string => {
@@ -217,6 +245,78 @@ const rowRange = (source: SelectionSource, row: AdminRecord): TimeRange | null =
   };
 };
 
+const rowTransferTimes = (source: SelectionSource, row: AdminRecord): number[] => {
+  const values: unknown[] = [];
+  if (source === "healthSamples") {
+    values.push(
+      row.local_received_at,
+      row.sample?.receivedAtIso,
+      row.sample?.received_at_iso,
+      row.client_sent_at,
+      row.server_received_at,
+      row.received_at,
+      row.listed_at
+    );
+  } else if (source === "locationPoints") {
+    values.push(
+      row.local_received_at,
+      row.point?.receivedAtIso,
+      row.point?.received_at_iso,
+      row.client_sent_at,
+      row.server_received_at,
+      row.received_at,
+      row.listed_at
+    );
+  } else if (source === "locationChunks") {
+    values.push(row.client_sent_at, row.received_at, row.server_received_at, row.listed_at);
+  } else if (source === "runtimeEvents") {
+    values.push(
+      row.receivedAtIso,
+      row.context?.receivedAtIso,
+      row.sentAtIso,
+      row.client_sent_at,
+      row.server_received_at,
+      row.received_at,
+      row.listed_at
+    );
+  } else {
+    values.push(
+      row.local_received_at,
+      row.raw?.received_at_iso,
+      row.raw?.receivedAtIso,
+      row.client_sent_at,
+      row.server_received_at,
+      row.received_at,
+      row.created_at,
+      row.listed_at
+    );
+  }
+
+  return [...new Set(
+    values
+      .map(parseMs)
+      .filter((timeMs): timeMs is number => timeMs != null)
+      .sort((left, right) => left - right)
+  )];
+};
+
+const rowTimelineRange = (
+  source: SelectionSource,
+  row: AdminRecord,
+  mode: TimelineMode
+): TimeRange | null => {
+  if (mode === "transfer") {
+    const times = rowTransferTimes(source, row);
+    if (times.length > 0) {
+      return {
+        startMs: times[0],
+        endMs: times[times.length - 1]
+      };
+    }
+  }
+  return rowRange(source, row);
+};
+
 const overlapsRange = (source: SelectionSource, row: AdminRecord, range: TimeRange | null): boolean => {
   if (!range) {
     return true;
@@ -306,14 +406,7 @@ const nearestRow = (
 const buildQuery = (
   baseQuery: string,
   filters: {
-    eventScope: string;
     from: string;
-    level: string;
-    operation: string;
-    result: string;
-    stage: string;
-    tag: string;
-    text: string;
     to: string;
   }
 ): string => {
@@ -332,33 +425,25 @@ const buildQuery = (
     params.delete("to");
   }
 
-  [
-    ["level", filters.level],
-    ["eventScope", filters.eventScope],
-    ["tag", filters.tag],
-    ["text", filters.text],
-    ["operation", filters.operation],
-    ["stage", filters.stage],
-    ["result", filters.result]
-  ].forEach(([key, value]) => {
-    const trimmed = value.trim();
-    if (trimmed) {
-      params.set(key, trimmed);
-    } else {
-      params.delete(key);
-    }
-  });
+  params.set("locationLimit", String(PREVIEW_LIMITS.locationLimit));
+  params.set("locationPointLimit", String(PREVIEW_LIMITS.locationLimit));
+  params.set("healthLimit", String(PREVIEW_LIMITS.healthLimit));
+  params.set("runtimeLimit", String(PREVIEW_LIMITS.runtimeLimit));
+  params.set("snapshotLimit", String(PREVIEW_LIMITS.snapshotLimit));
+  return params.toString();
+};
 
-  params.set("locationLimit", "500");
-  params.set("healthLimit", "1000");
-  params.set("runtimeLimit", String(RUNTIME_EVENTS_PAGE_SIZE));
-  params.set("snapshotLimit", "300");
+const buildRangeQuery = (baseQuery: string, range: TimeRange): string => {
+  const params = new URLSearchParams(baseQuery);
+  params.set("from", new Date(range.startMs).toISOString());
+  params.set("to", new Date(range.endMs).toISOString());
   return params.toString();
 };
 
 const buildRuntimeEventsQuery = (baseQuery: string, page: number): string => {
   const params = new URLSearchParams(baseQuery);
   params.delete("locationLimit");
+  params.delete("locationPointLimit");
   params.delete("healthLimit");
   params.delete("runtimeLimit");
   params.delete("snapshotLimit");
@@ -426,40 +511,75 @@ const geojsonFromPoints = (
   };
 };
 
-const timelineMarkers = (window: DiagnosticWindowResponse) => {
+const rangeFromWindowForTimeline = (
+  window: DiagnosticWindowResponse,
+  mode: TimelineMode
+): TimeRange | null => {
+  const ranges = sourceOrder.flatMap((source) =>
+    getRows(window, source)
+      .map((row) => rowTimelineRange(source, row, mode))
+      .filter((range): range is TimeRange => range != null)
+  );
+  if (!ranges.length) {
+    return null;
+  }
+  return {
+    startMs: Math.min(...ranges.map((range) => range.startMs)),
+    endMs: Math.max(...ranges.map((range) => range.endMs))
+  };
+};
+
+const timelineMarkers = (window: DiagnosticWindowResponse, mode: TimelineMode) => {
   return sourceOrder.flatMap((source) =>
     getRows(window, source).map((row, index) => {
-      const range = rowRange(source, row);
+      const range = rowTimelineRange(source, row, mode);
+      const transferTimes = mode === "transfer" ? rowTransferTimes(source, row) : [];
       return range
         ? {
+            endMs: range.endMs,
             id: getRowId(row, `${source}:${index}`),
             row,
             source,
+            startMs: range.startMs,
+            steps: transferTimes.length ? transferTimes : [range.startMs],
             timeMs: range.startMs + (range.endMs - range.startMs) / 2
           }
         : null;
     })
   ).filter((item): item is {
+    endMs: number;
     id: string;
     row: AdminRecord;
     source: SelectionSource;
+    startMs: number;
+    steps: number[];
     timeMs: number;
   } => item != null);
 };
 
 const DiagnosticTimeline = ({
   activeRange,
-  data
+  data,
+  mode,
+  onModeChange,
+  onTimelineRangeChange,
+  timelineRange
 }: {
   activeRange: TimeRange | null;
   data: DiagnosticWindowResponse;
+  mode: TimelineMode;
+  onModeChange: (mode: TimelineMode) => void;
+  onTimelineRangeChange: (range: TimeRange | null) => void;
+  timelineRange: TimeRange | null;
 }) => {
-  const markers = timelineMarkers(data);
-  const dataRange = rangeFromWindow(data);
+  const [dragStartMs, setDragStartMs] = useState<number | null>(null);
+  const [draftRange, setDraftRange] = useState<TimeRange | null>(null);
+  const markers = timelineMarkers(data, mode);
+  const dataRange = rangeFromWindowForTimeline(data, mode);
   if (!markers.length || !dataRange) {
     return (
       <Paper variant="outlined" sx={{ borderRadius: 1, p: 1.5 }}>
-        <Typography sx={{ color: "text.secondary", fontSize: 14 }}>No timeline data in the selected window</Typography>
+        <Typography sx={{ color: "text.secondary", fontSize: 14 }}>Нет данных для таймлайна в выбранном окне</Typography>
       </Paper>
     );
   }
@@ -480,21 +600,110 @@ const DiagnosticTimeline = ({
   const endMs = dataRange.endMs;
   const spanMs = endMs - startMs || 1;
   const xForTime = (timeMs: number) => paddingX + ((timeMs - startMs) / spanMs) * (width - paddingX * 2);
+  const timeForMouse = (event: MouseEvent<SVGSVGElement>): number => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
+    const viewX = Math.min(width - paddingX, Math.max(paddingX, ratio * width));
+    return startMs + ((viewX - paddingX) / Math.max(1, width - paddingX * 2)) * spanMs;
+  };
+  const normalizeDraftRange = (leftMs: number, rightMs: number): TimeRange => {
+    if (Math.abs(rightMs - leftMs) < 60000) {
+      const center = leftMs;
+      return { startMs: center - 30000, endMs: center + 30000 };
+    }
+    return {
+      startMs: Math.min(leftMs, rightMs),
+      endMs: Math.max(leftMs, rightMs)
+    };
+  };
+  const selectionRange = draftRange || timelineRange;
   const overlayStart = activeRange ? Math.max(activeRange.startMs, startMs) : startMs;
   const overlayEnd = activeRange ? Math.min(activeRange.endMs, endMs) : endMs;
   const overlayX = xForTime(overlayStart);
   const overlayWidth = Math.max(2, xForTime(overlayEnd) - overlayX);
+  const selectionX = selectionRange
+    ? xForTime(Math.max(selectionRange.startMs, startMs))
+    : null;
+  const selectionWidth = selectionRange && selectionX != null
+    ? Math.max(2, xForTime(Math.min(selectionRange.endMs, endMs)) - selectionX)
+    : 0;
 
   return (
     <Paper variant="outlined" sx={{ borderRadius: 1, p: 1.5 }}>
-      <Stack direction="row" justifyContent="space-between" gap={1} sx={{ mb: 1 }}>
-        <Typography sx={{ fontWeight: 700 }}>Unified timeline</Typography>
-        <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
-          Highlight: {selectedRangeLabel(activeRange)}
-        </Typography>
+      <Stack alignItems="center" direction="row" flexWrap="wrap" justifyContent="space-between" gap={1} sx={{ mb: 1 }}>
+        <Stack spacing={0.25}>
+          <Typography sx={{ fontWeight: 700 }}>Таймлайн данных</Typography>
+          <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+            Ось X: {mode === "recorded" ? "когда телефон записал данные" : "когда данные пришли/передались"}
+          </Typography>
+        </Stack>
+        <Stack alignItems="center" direction="row" flexWrap="wrap" gap={1}>
+          <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+            Выделено: {timelineRange ? selectedRangeLabel(timelineRange) : "выделите сектор мышкой"}
+          </Typography>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={mode === "recorded"}
+                onChange={(event) => onModeChange(event.target.checked ? "recorded" : "transfer")}
+                size="small"
+              />
+            }
+            label={mode === "recorded" ? "Время записи" : "Время прихода"}
+            sx={{
+              m: 0,
+              "& .MuiFormControlLabel-label": {
+                fontSize: 13,
+                fontWeight: 700
+              }
+            }}
+          />
+        </Stack>
       </Stack>
-      <Box component="svg" viewBox={`0 0 ${width} ${height}`} sx={{ display: "block", width: "100%" }}>
+      <Box
+        component="svg"
+        onMouseDown={(event: MouseEvent<SVGSVGElement>) => {
+          const timeMs = timeForMouse(event);
+          setDragStartMs(timeMs);
+          setDraftRange({ startMs: timeMs - 30000, endMs: timeMs + 30000 });
+        }}
+        onMouseLeave={() => {
+          if (draftRange) {
+            onTimelineRangeChange(draftRange);
+          }
+          setDragStartMs(null);
+          setDraftRange(null);
+        }}
+        onMouseMove={(event: MouseEvent<SVGSVGElement>) => {
+          if (dragStartMs == null) {
+            return;
+          }
+          setDraftRange(normalizeDraftRange(dragStartMs, timeForMouse(event)));
+        }}
+        onMouseUp={(event: MouseEvent<SVGSVGElement>) => {
+          const range = dragStartMs == null
+            ? null
+            : normalizeDraftRange(dragStartMs, timeForMouse(event));
+          if (range) {
+            onTimelineRangeChange(range);
+          }
+          setDragStartMs(null);
+          setDraftRange(null);
+        }}
+        sx={{ cursor: "crosshair", display: "block", width: "100%" }}
+        viewBox={`0 0 ${width} ${height}`}
+      >
         <rect fill="#fef3c7" height={height - 58} opacity="0.75" width={overlayWidth} x={overlayX} y={12} />
+        {selectionX != null ? (
+          <rect
+            fill="#bfdbfe"
+            height={height - 58}
+            opacity="0.75"
+            width={selectionWidth}
+            x={selectionX}
+            y={12}
+          />
+        ) : null}
         {sourceOrder.map((source) => (
           <g key={source}>
             <text x={12} y={trackY[source] + 4} fontSize="12" fill="#334155">
@@ -511,6 +720,34 @@ const DiagnosticTimeline = ({
             marker.source === "runtimeEvents" &&
             String(marker.row.level || "").toLowerCase() === "warn";
           const color = isRuntimeError ? "#b91c1c" : isRuntimeWarn ? "#ea580c" : sourceColor[marker.source];
+          if (mode === "transfer") {
+            return (
+              <g key={`${marker.source}:${marker.id}`}>
+                <line
+                  x1={xForTime(marker.startMs)}
+                  x2={xForTime(marker.endMs)}
+                  y1={trackY[marker.source]}
+                  y2={trackY[marker.source]}
+                  stroke={color}
+                  strokeLinecap="round"
+                  strokeWidth={marker.source === "locationChunks" ? 5 : 4}
+                  opacity="0.32"
+                />
+                {marker.steps.map((stepMs, stepIndex) => (
+                  <circle
+                    cx={xForTime(stepMs)}
+                    cy={trackY[marker.source]}
+                    fill={color}
+                    key={`${marker.source}:${marker.id}:${stepIndex}`}
+                    opacity={Math.min(1, 0.32 + stepIndex * 0.22)}
+                    r={marker.source === "locationChunks" ? 5 : 4}
+                    stroke="#ffffff"
+                    strokeWidth="1.5"
+                  />
+                ))}
+              </g>
+            );
+          }
           return (
             <circle
               cx={xForTime(marker.timeMs)}
@@ -687,7 +924,11 @@ const Inspector = ({
 
 const tableColumns: Record<SelectionSource, TableColumn[]> = {
   healthSamples: [
-    { key: "timestamp", label: "time", render: (row) => formatDateTime(row.timestamp) },
+    { key: "timestamp", label: "measured", render: (row) => formatDateTime(row.timestamp) },
+    { key: "local_received_at", label: "local recv", render: (row) => formatFirstDateTime(row.local_received_at, row.sample?.receivedAtIso, row.sample?.received_at_iso) },
+    { key: "client_sent_at", label: "sent", render: (row) => formatDateTime(row.client_sent_at) },
+    { key: "server_received_at", label: "server recv", render: (row) => formatFirstDateTime(row.server_received_at, row.received_at) },
+    { key: "listed_at", label: "listed", render: (row) => formatDateTime(row.listed_at) },
     { key: "heart_rate", label: "HR", render: (row) => formatValue(row.heart_rate) },
     { key: "spo2", label: "SpO2", render: (row) => formatValue(row.spo2) },
     { key: "steps", label: "steps", render: (row) => formatValue(row.steps) },
@@ -700,6 +941,9 @@ const tableColumns: Record<SelectionSource, TableColumn[]> = {
   locationChunks: [
     { key: "recorded_start_at", label: "start", render: (row) => formatDateTime(row.recorded_start_at) },
     { key: "recorded_end_at", label: "end", render: (row) => formatDateTime(row.recorded_end_at) },
+    { key: "client_sent_at", label: "sent", render: (row) => formatDateTime(row.client_sent_at) },
+    { key: "received_at", label: "server recv", render: (row) => formatDateTime(row.received_at) },
+    { key: "listed_at", label: "listed", render: (row) => formatDateTime(row.listed_at) },
     { key: "point_count", label: "points", render: (row) => formatValue(row.point_count) },
     { key: "max_accuracy_m", label: "max accuracy", render: (row) => row.max_accuracy_m == null ? "-" : `${row.max_accuracy_m} m` },
     { key: "adapter", label: "adapter", render: (row) => formatValue(row.source_adapter_id) },
@@ -708,7 +952,11 @@ const tableColumns: Record<SelectionSource, TableColumn[]> = {
     { key: "chunk", label: "chunk", render: (row) => formatValue(row.id) }
   ],
   locationPoints: [
-    { key: "timestamp", label: "time", render: (row) => formatDateTime(row.timestamp) },
+    { key: "timestamp", label: "measured", render: (row) => formatDateTime(row.timestamp) },
+    { key: "local_received_at", label: "local recv", render: (row) => formatFirstDateTime(row.local_received_at, row.point?.receivedAtIso, row.point?.received_at_iso) },
+    { key: "client_sent_at", label: "sent", render: (row) => formatDateTime(row.client_sent_at) },
+    { key: "server_received_at", label: "server recv", render: (row) => formatFirstDateTime(row.server_received_at, row.received_at) },
+    { key: "listed_at", label: "listed", render: (row) => formatDateTime(row.listed_at) },
     { key: "lat", label: "lat", render: (row) => toNumber(row.lat) == null ? "-" : toNumber(row.lat)!.toFixed(6) },
     { key: "lon", label: "lon", render: (row) => toNumber(row.lon) == null ? "-" : toNumber(row.lon)!.toFixed(6) },
     { key: "accuracy", label: "accuracy", render: (row) => row.accuracy_m == null ? "-" : `${row.accuracy_m} m` },
@@ -720,6 +968,9 @@ const tableColumns: Record<SelectionSource, TableColumn[]> = {
   ],
   runtimeEvents: [
     { key: "t", label: "time", render: (row) => formatDateTime(row.t) },
+    { key: "sent_at", label: "sent", render: (row) => formatFirstDateTime(row.sentAtIso, row.client_sent_at) },
+    { key: "received_at", label: "server recv", render: (row) => formatFirstDateTime(row.server_received_at, row.received_at) },
+    { key: "listed_at", label: "listed", render: (row) => formatDateTime(row.listed_at) },
     { key: "level", label: "level", render: (row) => formatValue(row.level) },
     { key: "scope", label: "scope", render: (row) => formatValue(row.scope) },
     { key: "app", label: "app", render: (row) => formatValue(row.source_app_version) },
@@ -731,12 +982,33 @@ const tableColumns: Record<SelectionSource, TableColumn[]> = {
   ],
   snapshots: [
     { key: "recorded_at", label: "time", render: (row) => formatDateTime(row.recorded_at) },
+    { key: "local_received_at", label: "local recv", render: (row) => formatFirstDateTime(row.local_received_at, row.raw?.received_at_iso, row.raw?.receivedAtIso) },
+    { key: "client_sent_at", label: "sent", render: (row) => formatDateTime(row.client_sent_at) },
+    { key: "received_at", label: "server recv", render: (row) => formatFirstDateTime(row.server_received_at, row.received_at, row.created_at) },
+    { key: "listed_at", label: "listed", render: (row) => formatDateTime(row.listed_at) },
     { key: "device", label: "device", render: (row) => formatValue(row.source_device_label || row.device_id) },
     { key: "app_state", label: "app", render: (row) => formatValue(row.app_state) },
     { key: "permission_state", label: "permissions", render: (row) => formatValue(row.permission_state) },
     { key: "health_connect_state", label: "health", render: (row) => formatValue(row.health_connect_state) },
     { key: "snapshot", label: "snapshot", render: (row) => formatValue(row.id) }
   ]
+};
+
+const countForSource = (
+  counts: Partial<Record<SelectionSource, number>> | null | undefined,
+  source: SelectionSource
+): number => {
+  return Number(counts?.[source] || 0);
+};
+
+const totalCount = (counts: Partial<Record<SelectionSource, number>> | null | undefined): number => {
+  return sourceOrder.reduce((total, source) => total + countForSource(counts, source), 0);
+};
+
+const formatCountSummary = (counts: Partial<Record<SelectionSource, number>>): string => {
+  return sourceOrder
+    .map((source) => `${sourceLabels[source]}: ${countForSource(counts, source)}`)
+    .join("\n");
 };
 
 export const DeviceDiagnosticsTool = ({
@@ -755,34 +1027,28 @@ export const DeviceDiagnosticsTool = ({
   const [timeInitialized, setTimeInitialized] = useState(false);
   const [timeFrom, setTimeFrom] = useState("");
   const [timeTo, setTimeTo] = useState("");
-  const [logLevel, setLogLevel] = useState("");
-  const [logScope, setLogScope] = useState("");
-  const [logTag, setLogTag] = useState("");
-  const [textSearch, setTextSearch] = useState("");
-  const [operation, setOperation] = useState("");
-  const [stage, setStage] = useState("");
-  const [result, setResult] = useState("");
   const [viewMode, setViewMode] = useState<"map" | "timeline">("map");
+  const [timelineMode, setTimelineMode] = useState<TimelineMode>("recorded");
+  const [timelineSelection, setTimelineSelection] = useState<TimeRange | null>(null);
   const [activeTab, setActiveTab] = useState<SelectionSource>("locationPoints");
   const [selectedSource, setSelectedSource] = useState<SelectionSource | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
   const [runtimeEventsPage, setRuntimeEventsPage] = useState(1);
   const [isRuntimeEventsLoadingMore, setIsRuntimeEventsLoadingMore] = useState(false);
+  const [isBulkLoading, setIsBulkLoading] = useState(false);
+  const [bulkLoadProgress, setBulkLoadProgress] = useState("");
+  const [bulkLoadSummary, setBulkLoadSummary] = useState("");
 
   const query = useMemo(
-    () => buildQuery(deviceDataQuery, {
-      eventScope: logScope,
-      from: timeFrom,
-      level: logLevel,
-      operation,
-      result,
-      stage,
-      tag: logTag,
-      text: textSearch,
-      to: timeTo
-    }),
-    [deviceDataQuery, logLevel, logScope, logTag, operation, result, stage, textSearch, timeFrom, timeTo]
+    () => buildQuery(
+      deviceDataQuery,
+      {
+        from: timeFrom,
+        to: timeTo
+      }
+    ),
+    [deviceDataQuery, timeFrom, timeTo]
   );
   const url = deviceId
     ? `${adminApiUrl}/devices/${encodeURIComponent(deviceId)}/diagnostic-window?${query}`
@@ -809,7 +1075,7 @@ export const DeviceDiagnosticsTool = ({
         if (!active) {
           return;
         }
-        const message = loadError?.message || "Failed to load diagnostic window";
+        const message = loadError?.message || "Не удалось загрузить окно диагностики";
         setError(message);
         notify(message, { type: "warning" });
       })
@@ -830,7 +1096,9 @@ export const DeviceDiagnosticsTool = ({
     setLastSelectedIndex(null);
     setRuntimeEventsPage(1);
     setIsRuntimeEventsLoadingMore(false);
-  }, [deviceDataQuery, deviceId, logLevel, logScope, logTag, operation, result, stage, textSearch, timeFrom, timeTo]);
+    setBulkLoadSummary("");
+    setBulkLoadProgress("");
+  }, [deviceDataQuery, deviceId, timeFrom, timeTo]);
 
   const loadedRange = useMemo(() => rangeFromWindow(data), [data]);
   useEffect(() => {
@@ -863,7 +1131,7 @@ export const DeviceDiagnosticsTool = ({
     );
   }, [data, selectedIds, selectedSource]);
   const selectedRange = selectedSource ? rangeFromRows(selectedSource, selectedRows) : null;
-  const activeRange = selectedRange || inputRange;
+  const activeRange = selectedRange || timelineSelection || inputRange;
   const runtimeEventsTotal = data.runtimeEventsTotal ?? data.runtimeEvents.length;
   const canLoadMoreRuntimeEvents = data.runtimeEvents.length < runtimeEventsTotal;
 
@@ -878,7 +1146,12 @@ export const DeviceDiagnosticsTool = ({
     adminHttpClient(`${adminApiUrl}/devices/${encodeURIComponent(deviceId)}/runtime-events?${runtimeQuery}`)
       .then(({ json }) => {
         const response = json as RuntimeEventsResponse;
-        const nextRows = Array.isArray(response.data) ? response.data : [];
+        const nextRows: AdminRecord[] = Array.isArray(response.data)
+          ? response.data.map((row: AdminRecord): AdminRecord => ({
+              ...row,
+              listed_at: row.listed_at || response.listed_at
+            }))
+          : [];
         setData((current) => {
           const existingIds = new Set(current.runtimeEvents.map((row) => String(row.id || "")));
           const appendedRows = nextRows.filter((row) => !existingIds.has(String(row.id || "")));
@@ -896,7 +1169,7 @@ export const DeviceDiagnosticsTool = ({
         setRuntimeEventsPage(nextPage);
       })
       .catch((loadError) => {
-        const message = loadError?.message || "Failed to load more runtime events";
+        const message = loadError?.message || "Не удалось догрузить runtime события";
         notify(message, { type: "warning" });
       })
       .finally(() => {
@@ -931,13 +1204,14 @@ export const DeviceDiagnosticsTool = ({
   );
   const rowsForActiveTab = getRows(data, activeTab);
 
-  const counts = {
+  const loadedCounts: Record<SelectionSource, number> = {
     healthSamples: data.healthSamples.length,
     locationChunks: data.locationChunks.length,
     locationPoints: data.locationPoints.length,
     runtimeEvents: data.runtimeEvents.length,
     snapshots: data.snapshots.length
   };
+  const expectedCounts = data.counts || loadedCounts;
 
   const handleRowClick = (
     source: SelectionSource,
@@ -985,6 +1259,7 @@ export const DeviceDiagnosticsTool = ({
     setSelectedSource(null);
     setSelectedIds([]);
     setLastSelectedIndex(null);
+    setTimelineSelection(null);
   };
 
   const applyLoadedRange = () => {
@@ -993,16 +1268,161 @@ export const DeviceDiagnosticsTool = ({
     }
     setTimeFrom(toDateTimeInputValue(loadedRange.startMs));
     setTimeTo(toDateTimeInputValue(loadedRange.endMs));
+    setTimelineSelection(null);
+  };
+
+  const handleTimeFromChange = (value: string) => {
+    setTimeFrom(value);
+    setTimeInitialized(true);
+    setTimelineSelection(null);
+  };
+
+  const handleTimeToChange = (value: string) => {
+    setTimeTo(value);
+    setTimeInitialized(true);
+    setTimelineSelection(null);
+  };
+
+  const handleTimelineRangeChange = (range: TimeRange | null) => {
+    setSelectedSource(null);
+    setSelectedIds([]);
+    setLastSelectedIndex(null);
+    setTimelineSelection(range);
+  };
+
+  const loadSourcePages = async (
+    source: SelectionSource,
+    rangeQuery: string,
+    expectedTotal: number
+  ): Promise<AdminRecord[]> => {
+    const loadedRows: AdminRecord[] = [];
+    const pages = Math.max(1, Math.ceil(expectedTotal / DIAGNOSTIC_SOURCE_PAGE_SIZE));
+
+    for (let page = 1; page <= pages; page += 1) {
+      const pageQuery = new URLSearchParams(rangeQuery);
+      pageQuery.set("source", source);
+      pageQuery.set("page", String(page));
+      pageQuery.set("perPage", String(DIAGNOSTIC_SOURCE_PAGE_SIZE));
+      pageQuery.set("total", String(expectedTotal));
+      setBulkLoadProgress(
+        `${sourceLabels[source]}: страница ${page}/${pages}, загружено ${loadedRows.length}/${expectedTotal}`
+      );
+      const { json } = await adminHttpClient(
+        `${adminApiUrl}/devices/${encodeURIComponent(deviceId)}/diagnostic-window-source?${pageQuery.toString()}`
+      );
+      const response = json as DiagnosticSourcePageResponse;
+      const nextRows = Array.isArray(response.data) ? response.data : [];
+      loadedRows.push(...nextRows);
+      setData((current) => ({
+        ...current,
+        [source]: [...loadedRows],
+        listed_at: response.listed_at || current.listed_at,
+        runtimeEventsTotal: source === "runtimeEvents" ? response.total : current.runtimeEventsTotal,
+        counts: {
+          ...(current.counts || {}),
+          [source]: loadedRows.length
+        }
+      }));
+      if (nextRows.length === 0) {
+        break;
+      }
+    }
+
+    return loadedRows;
+  };
+
+  const loadDiagnosticRange = async (range: TimeRange | null, label: string) => {
+    if (!range || !deviceId) {
+      notify("Сначала выберите период", { type: "warning" });
+      return;
+    }
+    const rangeQuery = buildRangeQuery(deviceDataQuery, range);
+
+    try {
+      setBulkLoadProgress("Считаю строки перед загрузкой...");
+      const { json } = await adminHttpClient(
+        `${adminApiUrl}/devices/${encodeURIComponent(deviceId)}/diagnostic-window-counts?${rangeQuery}`
+      );
+      const countResponse = json as DiagnosticCountsResponse;
+      const expectedCounts = countResponse.counts || {};
+      const expectedTotal = Number(countResponse.totalRows ?? totalCount(expectedCounts));
+
+      if (expectedTotal <= 0) {
+        notify("В этом периоде строк нет", { type: "info" });
+        setBulkLoadProgress("");
+        return;
+      }
+
+      const confirmed = window.confirm(
+        `Загрузить ${label}?\n\n${formatCountSummary(expectedCounts)}\n\nВсего строк: ${expectedTotal}\n\nЭто может быть тяжело для браузера. Продолжить?`
+      );
+      if (!confirmed) {
+        setBulkLoadProgress("");
+        return;
+      }
+
+      setIsBulkLoading(true);
+      setBulkLoadSummary(`Загрузка: ${label}, ${expectedTotal} строк`);
+      setData((current) => ({
+        ...current,
+        counts: expectedCounts,
+        runtimeEventsTotal: countForSource(expectedCounts, "runtimeEvents")
+      }));
+
+      for (const source of sourceOrder) {
+        const expectedSourceTotal = countForSource(expectedCounts, source);
+        if (expectedSourceTotal <= 0) {
+          setData((current) => ({
+            ...current,
+            [source]: [],
+            counts: {
+              ...(current.counts || {}),
+              [source]: 0
+            }
+          }));
+          continue;
+        }
+        await loadSourcePages(source, rangeQuery, expectedSourceTotal);
+      }
+
+      setBulkLoadProgress(`Загружено ${expectedTotal} строк: ${label}`);
+      notify(`Загружено строк: ${expectedTotal}`, { type: "success" });
+    } catch (loadError: any) {
+      const message = loadError?.message || "Не удалось загрузить диагностические строки";
+      setBulkLoadProgress(message);
+      notify(message, { type: "warning" });
+    } finally {
+      setIsBulkLoading(false);
+    }
+  };
+
+  const loadFullDateRange = () => {
+    setTimelineSelection(null);
+    loadDiagnosticRange(inputRange, "весь выбранный период");
+  };
+
+  const loadSelectedTimelineRange = () => {
+    loadDiagnosticRange(timelineSelection, "выделенный сектор таймлайна");
   };
 
   return (
     <Stack spacing={1.5}>
       <Stack direction="row" flexWrap="wrap" gap={1}>
         <Chip label={`Scope: ${deviceScope}`} size="small" />
+        <Chip
+          color={bulkLoadSummary ? "warning" : "default"}
+          label={bulkLoadSummary || "Предпросмотр с лимитами"}
+          size="small"
+        />
+        <Chip label={`Listed: ${formatDateTime(data.listed_at)}`} size="small" />
         {sourceOrder.map((source) => (
           <Chip
             key={source}
-            label={`${sourceLabels[source]}: ${counts[source]}`}
+            label={
+              countForSource(expectedCounts, source) > loadedCounts[source]
+                ? `${sourceLabels[source]}: ${loadedCounts[source]}/${countForSource(expectedCounts, source)}`
+                : `${sourceLabels[source]}: ${loadedCounts[source]}`
+            }
             size="small"
             sx={{ borderColor: sourceColor[source], color: sourceColor[source] }}
             variant="outlined"
@@ -1017,10 +1437,7 @@ export const DeviceDiagnosticsTool = ({
         <TextField
           InputLabelProps={{ shrink: true }}
           label="From"
-          onChange={(event) => {
-            setTimeFrom(event.target.value);
-            setTimeInitialized(true);
-          }}
+          onChange={(event) => handleTimeFromChange(event.target.value)}
           size="small"
           type="datetime-local"
           value={timeFrom}
@@ -1028,53 +1445,49 @@ export const DeviceDiagnosticsTool = ({
         <TextField
           InputLabelProps={{ shrink: true }}
           label="To"
-          onChange={(event) => {
-            setTimeTo(event.target.value);
-            setTimeInitialized(true);
-          }}
+          onChange={(event) => handleTimeToChange(event.target.value)}
           size="small"
           type="datetime-local"
           value={timeTo}
         />
-        <FormControl size="small">
-          <InputLabel id="diag-level-label">Log level</InputLabel>
-          <Select
-            label="Log level"
-            labelId="diag-level-label"
-            onChange={(event) => setLogLevel(String(event.target.value))}
-            value={logLevel}
-          >
-            <MenuItem value="">All levels</MenuItem>
-            {["debug", "info", "warn", "error", "fatal"].map((level) => (
-              <MenuItem key={level} value={level}>{level}</MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        <TextField label="Log scope" onChange={(event) => setLogScope(event.target.value)} size="small" value={logScope} />
-        <TextField label="Log tags" onChange={(event) => setLogTag(event.target.value)} size="small" value={logTag} />
-        <TextField label="Text search" onChange={(event) => setTextSearch(event.target.value)} size="small" value={textSearch} />
-        <TextField label="Operation" onChange={(event) => setOperation(event.target.value)} size="small" value={operation} />
-        <TextField label="Stage" onChange={(event) => setStage(event.target.value)} size="small" value={stage} />
-        <TextField label="Result" onChange={(event) => setResult(event.target.value)} size="small" value={result} />
       </Box>
 
       <Stack direction="row" flexWrap="wrap" gap={1}>
         <Button onClick={() => setViewMode("map")} size="small" variant={viewMode === "map" ? "contained" : "outlined"}>
-          Map
+          Карта
         </Button>
         <Button onClick={() => setViewMode("timeline")} size="small" variant={viewMode === "timeline" ? "contained" : "outlined"}>
-          Timeline
+          Таймлайн
         </Button>
         <Button disabled={!loadedRange} onClick={applyLoadedRange} size="small" variant="outlined">
-          Loaded span
+          Показать загруженный период
         </Button>
-        <Button disabled={!selectedSource} onClick={clearSelection} size="small" variant="outlined">
-          Clear selection
+        <Button disabled={isBulkLoading || !inputRange} onClick={loadFullDateRange} size="small" variant="outlined">
+          Загрузить весь период
+        </Button>
+        <Button
+          disabled={isBulkLoading || !timelineSelection}
+          onClick={loadSelectedTimelineRange}
+          size="small"
+          variant={timelineSelection ? "contained" : "outlined"}
+        >
+          Загрузить выделенный сектор
+        </Button>
+        <Button disabled={!selectedSource && !timelineSelection} onClick={clearSelection} size="small" variant="outlined">
+          Сбросить выделение
         </Button>
         <Typography sx={{ alignSelf: "center", color: "text.secondary", fontSize: 13 }}>
-          Highlight range: {selectedRangeLabel(activeRange)}
+          Активный период: {selectedRangeLabel(activeRange)}
         </Typography>
       </Stack>
+      <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+        Загруженный период - это min/max время среди уже показанных строк. Полная загрузка сначала считает строки, спрашивает подтверждение и затем грузит данные страницами.
+      </Typography>
+      {bulkLoadProgress ? (
+        <Typography sx={{ color: isBulkLoading ? "warning.main" : "text.secondary", fontSize: 12 }}>
+          {bulkLoadProgress}
+        </Typography>
+      ) : null}
 
       {error ? (
         <Typography sx={{ color: "error.main", fontSize: 14 }}>{error}</Typography>
@@ -1089,7 +1502,14 @@ export const DeviceDiagnosticsTool = ({
           hrWindowMinutes={2}
         />
       ) : (
-        <DiagnosticTimeline activeRange={activeRange} data={data} />
+        <DiagnosticTimeline
+          activeRange={activeRange}
+          data={data}
+          mode={timelineMode}
+          onModeChange={setTimelineMode}
+          onTimelineRangeChange={handleTimelineRangeChange}
+          timelineRange={timelineSelection}
+        />
       )}
 
       <Tabs
@@ -1100,7 +1520,7 @@ export const DeviceDiagnosticsTool = ({
         {sourceOrder.map((source) => (
           <Tab
             key={source}
-            label={`${sourceLabels[source]} (${counts[source]})`}
+            label={`${sourceLabels[source]} (${loadedCounts[source]})`}
             value={source}
           />
         ))}
@@ -1113,8 +1533,8 @@ export const DeviceDiagnosticsTool = ({
         footer={activeTab === "runtimeEvents" ? (
           <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
             {isRuntimeEventsLoadingMore
-              ? "Loading runtime events..."
-              : `Runtime events loaded: ${data.runtimeEvents.length}/${runtimeEventsTotal}`}
+              ? "Догружаю runtime события..."
+              : `Runtime события загружены: ${data.runtimeEvents.length}/${runtimeEventsTotal}`}
           </Typography>
         ) : undefined}
         isLoadingMore={activeTab === "runtimeEvents" && isRuntimeEventsLoadingMore}

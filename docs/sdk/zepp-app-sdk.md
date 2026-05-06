@@ -25,6 +25,9 @@ Runtime-сессия Watch Guard всё равно должна спрашива
 - Health Connect rows сохраняются как `android_health_layer` / `android_health_background`;
 - реальные Zepp SDK rows сохраняются как `zepp_app_sdk`;
 - Health Connect success не отменяет попытку Zepp SDK/API, и Zepp SDK success не отменяет Health Connect read.
+- Если native Zepp SDK bridge unsupported, это не должно создавать строки `zepp_app_sdk`; foreground route должен честно писать статус SDK и сохранять найденные Health Connect rows только как `android_health_layer`.
+- Steps-only Health Connect result остаётся partial metrics. Для Zepp health-задача считается закрытой только когда пришёл реальный HR sample из Health Connect Zepp/Amazfit source или из реального Zepp SDK/API.
+- Background Zepp sync по серверному таймеру использует Health Connect как `android_health_background` и не использует generic BLE для health collection.
 
 ## Local device split
 
@@ -98,6 +101,7 @@ and Zepp-style keys:
 - Source attribution stays `sourceAdapterId=zepp_app_sdk`.
 - Original measurement timestamp must be preserved.
 - If SDK exposes only synced history, store watch measurement time, Zepp App sync time and SDK read time separately where possible.
+- Missing native bridge must return `unsupported`/clear error and must not be masked as successful SDK data.
 
 ## Unknowns
 
@@ -106,6 +110,7 @@ and Zepp-style keys:
 - Which entities are available: latest HR, HR history, SpO2, steps, sleep, workouts, battery?
 - Does SDK expose account/device identifiers and source timestamps?
 - What background mode is supported on Android/iOS?
+- Does Zepp write HR to Android Health Connect on the current POCO/Android 16 device, or only steps?
 
 ## Acceptance criteria
 
@@ -113,3 +118,5 @@ and Zepp-style keys:
 - Health Connect can be disabled and Zepp SDK sample still arrives.
 - Sample contains original Zepp measurement time.
 - App debug UI distinguishes Zepp SDK data from Health Connect data.
+- If Zepp SDK is unsupported, Health Connect rows are visible as `android_health_layer`, not `zepp_app_sdk`.
+- Steps-only sync is visible as partial and does not update HR freshness.

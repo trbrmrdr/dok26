@@ -41,6 +41,9 @@ export const parseResource = (resource: string): [string, string] => {
 
 export const getResourcePath = (resource: string): string => {
   const [, table] = parseResource(resource);
+  if (table === "only_devices") {
+    return "devices";
+  }
   return encodeURIComponent(table);
 };
 

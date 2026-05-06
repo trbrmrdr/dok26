@@ -86,7 +86,10 @@ export const DeviceShow = () => {
       </Section>
 
       <Section title="Phone configuration">
-        <PhoneConfigPanel deviceId={deviceId} />
+        <PhoneConfigPanel
+          deviceId={deviceId}
+          latestSnapshot={detail.data.recent?.snapshots?.[0] || null}
+        />
       </Section>
 
       <Section title="Diagnostic window">

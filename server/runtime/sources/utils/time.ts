@@ -12,6 +12,12 @@ export const toIso = (value: unknown, fallback?: string): string => {
   return new Date().toISOString();
 };
 
+export const toOptionalIso = (value: unknown): string | null => {
+  const raw = cleanText(value);
+  const parsed = raw ? new Date(raw) : null;
+  return parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : null;
+};
+
 export const minIso = (values: string[]): string => {
   return values.slice().sort()[0] ?? new Date().toISOString();
 };

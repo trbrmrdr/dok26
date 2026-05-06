@@ -1,6 +1,6 @@
 import type { AdminRecord } from "../device-detail/types";
 
-export type PolicyPresetMode = "fast" | "normal" | "battery" | "paused";
+export type PolicyPresetMode = "fast" | "normal" | "battery";
 
 export interface PhoneConfigFormState {
   revision: string;
@@ -20,7 +20,7 @@ export interface PhoneConfigFormState {
   appUpdate: boolean;
   appUpdateAutoDownload: boolean;
   appUpdateAutoInstall: boolean;
-  noticeId: string;
+  noticeEnabled: boolean;
   noticeTitle: string;
   noticeBody: string;
 }

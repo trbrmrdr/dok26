@@ -18,9 +18,10 @@ DO_RELEASE_DEVICE=false
 
 help() {
   cat <<EOF
-Usage: bash ./synch_to_server.sh -beta|-android|-rd|-server|-admin|-all
+Usage: bash ./synch_to_server.sh -web|-beta|-android|-rd|-server|-admin|-all
 
-  -beta     build and sync flutter web + refresh Android APK download -> https://dok26.z4m.online
+  -web      sync static web install landing with existing APK metadata -> https://dok26.z4m.online
+  -beta     refresh Android APK download + sync static web install landing -> https://dok26.z4m.online
   -app      alias for -beta
   -android  build, publish and upload Android APK -> https://dok26.z4m.online/downloads
   -rd       install existing Android release APK to a connected device; runs -beta first only when no APK exists
@@ -35,6 +36,7 @@ EOF
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    -web) DO_BETA=true ;;
     -beta|-app) DO_BETA=true; DO_ANDROID=true ;;
     -android) DO_ANDROID=true ;;
     -rd) DO_RELEASE_DEVICE=true ;;

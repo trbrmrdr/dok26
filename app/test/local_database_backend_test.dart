@@ -334,10 +334,37 @@ void main() {
     expect(samples, hasLength(2));
     expect(samples[0]['t'], '2026-05-02T19:55:00.000Z');
     expect(samples[0]['hr'], 75);
+    expect(samples[0]['sourceAdapterId'], 'android_health_background');
     expect(samples[0].containsKey('steps'), isFalse);
     expect(samples[1]['t'], '2026-05-02T20:01:00.000Z');
     expect(samples[1]['steps'], 8024);
+    expect(samples[1]['sourceAdapterId'], 'android_health_background');
     expect(samples[1].containsKey('hr'), isFalse);
+  });
+
+  test('health upload chunk grouping stops at source adapter boundary', () {
+    final samples = UploadService.healthChunkSamplesForTesting(
+      <DeviceVitalRecord>[
+        _vital(
+          id: 'health-connect-row',
+          measuredAtIso: '2026-05-02T19:55:00.000Z',
+          pulse: 75,
+          sourceAdapterId: 'android_health_background',
+        ),
+        _vital(
+          id: 'zepp-row',
+          measuredAtIso: '2026-05-02T19:56:00.000Z',
+          pulse: 77,
+          sourceAdapterId: 'zepp_app_sdk',
+        ),
+      ],
+      const <DeviceMetricRecord>[],
+      30,
+    );
+
+    expect(samples, hasLength(1));
+    expect(samples.single['hr'], 75);
+    expect(samples.single['sourceAdapterId'], 'android_health_background');
   });
 }
 
@@ -345,6 +372,7 @@ DeviceVitalRecord _vital({
   required String id,
   required String measuredAtIso,
   required int pulse,
+  String sourceAdapterId = 'android_health_background',
   String sourceAppVersion = '',
   String sourceAppPackageName = '',
 }) {
@@ -352,7 +380,7 @@ DeviceVitalRecord _vital({
     id: id,
     wardId: 'ward-1',
     deviceId: 'device-1',
-    sourceAdapterId: 'android_health_background',
+    sourceAdapterId: sourceAdapterId,
     measuredAtIso: measuredAtIso,
     receivedAtIso: '2026-04-30T00:03:00.000Z',
     pulse: pulse,

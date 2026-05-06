@@ -4,6 +4,7 @@ import type { PhoneConfigFormState, PolicyPresetMode } from "./types";
 export const phoneConfigFormFromPolicy = (policy: AdminRecord | null): PhoneConfigFormState => {
   const modules = policy?.modules || {};
   const notice = policy?.notice || {};
+  const noticeBody = String(notice.body || "").trim();
   return {
     revision: String(policy?.revision || ""),
     latestSyncSeconds: String(policy?.latestSyncSeconds ?? 60),
@@ -22,9 +23,9 @@ export const phoneConfigFormFromPolicy = (policy: AdminRecord | null): PhoneConf
     appUpdate: modules.appUpdate !== false,
     appUpdateAutoDownload: policy?.appUpdateAutoDownload !== false,
     appUpdateAutoInstall: policy?.appUpdateAutoInstall !== false,
-    noticeId: String(notice.id || ""),
+    noticeEnabled: noticeBody.length > 0 && notice.enabled !== false,
     noticeTitle: String(notice.title || ""),
-    noticeBody: String(notice.body || "")
+    noticeBody
   };
 };
 
@@ -33,9 +34,28 @@ const numberField = (value: string, fallback: number): number => {
   return Number.isFinite(parsed) ? Math.round(parsed) : fallback;
 };
 
+const hashText = (value: string): string => {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36).padStart(7, "0");
+};
+
+export const phoneConfigNoticeIdFromForm = (form: PhoneConfigFormState): string => {
+  const body = form.noticeBody.trim();
+  if (!body) {
+    return "";
+  }
+  const title = form.noticeTitle.trim() || "Watch Guard";
+  return `notice-${hashText(`${title}\n${body}`)}`;
+};
+
 export const phoneConfigPayloadFromForm = (form: PhoneConfigFormState): AdminRecord => {
   const revision = form.revision.trim() || `admin-policy-${new Date().toISOString()}`;
   const noticeBody = form.noticeBody.trim();
+  const noticeTitle = form.noticeTitle.trim() || "Watch Guard";
   return {
     revision,
     latestSyncSeconds: numberField(form.latestSyncSeconds, 60),
@@ -47,19 +67,11 @@ export const phoneConfigPayloadFromForm = (form: PhoneConfigFormState): AdminRec
     uploadMaxChunkSize: numberField(form.uploadMaxChunkSize, 30),
     appUpdateCheckIntervalSeconds: numberField(form.appUpdateCheckIntervalSeconds, 60),
     appUpdateMetadataUrl: form.appUpdateMetadataUrl.trim(),
-    appUpdateAutoDownload: form.appUpdateAutoDownload,
-    appUpdateAutoInstall: form.appUpdateAutoInstall,
-    modules: {
-      gps: form.gps,
-      healthConnect: form.healthConnect,
-      ble: form.ble,
-      upload: form.upload,
-      appUpdate: form.appUpdate
-    },
     notice: noticeBody
       ? {
-          id: form.noticeId.trim() || revision,
-          title: form.noticeTitle.trim() || "Watch Guard",
+          enabled: form.noticeEnabled,
+          id: phoneConfigNoticeIdFromForm(form),
+          title: noticeTitle,
           body: noticeBody
         }
       : null
@@ -87,12 +99,7 @@ export const phoneConfigPreset = (
       uploadIntervalSeconds: "5",
       uploadMaxChunkSize: "30",
       appUpdateCheckIntervalSeconds: "60",
-      gps: true,
-      healthConnect: true,
-      ble: true,
-      upload: true,
-      appUpdate: true,
-      noticeId: `fast-${stamp}`,
+      noticeEnabled: false,
       noticeTitle: "Watch Guard",
       noticeBody: "Сервер активировал быстрый сбор данных."
     };
@@ -109,28 +116,9 @@ export const phoneConfigPreset = (
       uploadIntervalSeconds: "120",
       uploadMaxChunkSize: "30",
       appUpdateCheckIntervalSeconds: "600",
-      gps: true,
-      healthConnect: true,
-      ble: true,
-      upload: true,
-      appUpdate: true,
-      noticeId: `battery-${stamp}`,
+      noticeEnabled: false,
       noticeTitle: "Watch Guard",
       noticeBody: "Сервер перевёл приложение в экономный режим сбора."
-    };
-  }
-  if (mode === "paused") {
-    return {
-      ...current,
-      revision: `paused-${stamp}`,
-      gps: false,
-      healthConnect: false,
-      ble: false,
-      upload: true,
-      appUpdate: true,
-      noticeId: `paused-${stamp}`,
-      noticeTitle: "Watch Guard",
-      noticeBody: "Сервер временно остановил сбор GPS и health/watch данных."
     };
   }
   return {
@@ -144,12 +132,7 @@ export const phoneConfigPreset = (
     uploadIntervalSeconds: "30",
     uploadMaxChunkSize: "30",
     appUpdateCheckIntervalSeconds: "60",
-    gps: true,
-    healthConnect: true,
-    ble: true,
-    upload: true,
-    appUpdate: true,
-    noticeId: `normal-${stamp}`,
+    noticeEnabled: false,
     noticeTitle: "Watch Guard",
     noticeBody: "Сервер вернул приложение в обычный режим сбора."
   };
@@ -158,12 +141,14 @@ export const phoneConfigPreset = (
 export const phoneConfigSummaryRows = (form: PhoneConfigFormState): Array<[string, string]> => {
   return [
     ["Revision", form.revision || "-"],
-    ["Watch refresh", form.ble || form.healthConnect ? `${form.latestSyncSeconds} sec` : "off"],
-    ["GPS capture", form.gps ? `${form.gpsIntervalSeconds} sec` : "off"],
-    ["Local queue upload", form.upload ? `${form.uploadIntervalSeconds} sec` : "off"],
+    ["Watch refresh", `${form.latestSyncSeconds} sec`],
+    ["GPS capture", `${form.gpsIntervalSeconds} sec`],
+    ["GPS accuracy", `${form.gpsAccuracyTargetM} m`],
+    ["Poor accuracy retry", `${form.gpsRetryPoorAccuracySeconds} sec`],
+    ["GPS min distance", `${form.gpsMinDistanceM} m`],
+    ["Local queue upload", `${form.uploadIntervalSeconds} sec`],
     ["Max chunk", form.uploadMaxChunkSize],
-    ["Health Connect", form.healthConnect ? "on" : "off"],
-    ["BLE/watch", form.ble ? "on" : "off"],
-    ["App update", form.appUpdate ? "on" : "off"]
+    ["Update check", `${form.appUpdateCheckIntervalSeconds} sec`],
+    ["Custom notice", form.noticeEnabled && form.noticeBody.trim() ? "on" : "off"]
   ];
 };

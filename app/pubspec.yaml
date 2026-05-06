@@ -1,7 +1,7 @@
 name: watch_guard_flutter
 description: Watch Guard mobile shell for Android, iOS and web preview.
 publish_to: 'none'
-version: 1.0.1+47
+version: 1.0.1+51
 
 environment:
   sdk: ^3.5.0
