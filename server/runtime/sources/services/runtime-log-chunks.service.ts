@@ -162,7 +162,9 @@ const normalizeLogEvent = (item: unknown): JsonObject | null => {
   const level = (textField(raw, context, "level") ?? "info").toLowerCase();
   const scope = (textField(raw, context, "scope") ?? "runtime").toLowerCase();
   const tags = normalizeTags(raw.tags, raw.tag, context.tags, context.tag);
+  const eventId = textField(raw, context, "eventId", "event_id");
   return {
+    eventId,
     t: toIso(raw.t ?? raw.time ?? raw.recordedAtIso ?? raw.recorded_at_iso ?? raw.recordedAt),
     level: LEVEL_WEIGHT[level] == null ? "info" : level,
     scope,
@@ -184,7 +186,7 @@ const normalizeLogEvent = (item: unknown): JsonObject | null => {
     sentAtIso: isoField(raw, context, "sentAtIso", "sent_at_iso", "sentAt", "sent_at"),
     measuredAtIso: isoField(raw, context, "measuredAtIso", "measured_at_iso", "measuredAt", "measured_at"),
     receivedAtIso: isoField(raw, context, "receivedAtIso", "received_at_iso", "receivedAt", "received_at"),
-    localRecordId: textField(raw, context, "localRecordId", "local_record_id", "recordId", "record_id"),
+    localRecordId: textField(raw, context, "localRecordId", "local_record_id", "recordId", "record_id") ?? eventId,
     chunkKey: textField(raw, context, "chunkKey", "chunk_key"),
     snapshotKey: textField(raw, context, "snapshotKey", "snapshot_key"),
     error: optionalRawField(raw, context, "error"),

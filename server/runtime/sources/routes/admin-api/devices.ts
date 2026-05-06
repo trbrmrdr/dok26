@@ -443,6 +443,7 @@ const runtimeEventResponse = (row: AdminRecord): AdminRecord => {
       ...textArray(context.tags)
     ])
   ];
+  const eventId = eventField(event, context, "eventId", "event_id");
 
   return {
     id: `${row.chunk_id}:${index}`,
@@ -455,6 +456,7 @@ const runtimeEventResponse = (row: AdminRecord): AdminRecord => {
     source_package_name: row.source_package_name,
     source_device_label: row.source_device_label,
     source_device_status: row.source_device_status,
+    eventId,
     t: event.t || row.event_time,
     level: event.level || row.max_level || "info",
     scope: event.scope || "runtime",
@@ -469,7 +471,7 @@ const runtimeEventResponse = (row: AdminRecord): AdminRecord => {
     sentAtIso: eventField(event, context, "sentAtIso", "sent_at_iso", "sentAt", "sent_at"),
     measuredAtIso: eventField(event, context, "measuredAtIso", "measured_at_iso"),
     receivedAtIso: eventField(event, context, "receivedAtIso", "received_at_iso"),
-    localRecordId: eventField(event, context, "localRecordId", "local_record_id"),
+    localRecordId: eventField(event, context, "localRecordId", "local_record_id") ?? eventId,
     chunkKey: eventField(event, context, "chunkKey", "chunk_key"),
     snapshotKey: eventField(event, context, "snapshotKey", "snapshot_key"),
     error: eventField(event, context, "error"),

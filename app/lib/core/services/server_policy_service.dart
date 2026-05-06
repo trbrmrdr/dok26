@@ -3,16 +3,19 @@ import '../models/server_sync_state.dart';
 
 class ServerPolicyNotice {
   const ServerPolicyNotice({
+    required this.enabled,
     required this.id,
     required this.title,
     required this.body,
   });
 
+  final bool enabled;
   final String id;
   final String title;
   final String body;
 
-  bool get isValid => id.isNotEmpty && title.isNotEmpty && body.isNotEmpty;
+  bool get isValid =>
+      enabled && id.isNotEmpty && title.isNotEmpty && body.isNotEmpty;
 }
 
 class ServerRuntimePolicy {
@@ -123,6 +126,7 @@ class ServerRuntimePolicy {
     final appUpdate = _objectValue(json['appUpdate'] ?? json['app_update']);
     final noticeJson = _objectValue(json['notice']);
     final notice = ServerPolicyNotice(
+      enabled: _boolValue(noticeJson['enabled']) ?? false,
       id: _textValue(noticeJson['id']),
       title: _textValue(noticeJson['title']),
       body: _textValue(noticeJson['body']),
@@ -274,8 +278,7 @@ class ServerPolicyService {
         lastPolicyFetchAtIso: nowIso,
         lastPolicyAppliedAtIso:
             settingsChanged || revisionChanged ? nowIso : null,
-        lastServerNoticeId:
-            noticeChanged ? notice.id : serverSyncState.lastServerNoticeId,
+        lastServerNoticeId: serverSyncState.lastServerNoticeId,
       ),
       settingsChanged: settingsChanged,
       revisionChanged: revisionChanged,

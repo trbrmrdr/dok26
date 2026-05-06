@@ -724,23 +724,8 @@ class BackgroundRuntime {
     await StorageLayer.savePrefsState(applied.prefsState);
     await StorageLayer.saveServerSyncState(applied.serverSyncState);
 
-    if (applied.revisionChanged) {
-      await NotificationsLayer.notifyEventIfAllowed(
-        NotificationsLayerContext(
-          platformBridgeService: _platformBridgeService,
-          browserNotificationService: createBrowserNotificationService(),
-        ),
-        key: 'server_policy_changed',
-        marker: applied.serverSyncState.lastPolicyRevision,
-        title: 'Watch Guard',
-        body:
-            'Серверный конфиг активирован: GPS ${applied.prefsState.settings.gpsIntervalSeconds} сек, upload ${applied.prefsState.settings.uploadIntervalSeconds} сек.',
-        notificationId: 8812,
-      );
-    }
-
     if (applied.notice != null) {
-      await NotificationsLayer.notifyEventIfAllowed(
+      final noticeResult = await NotificationsLayer.notifyEventIfAllowed(
         NotificationsLayerContext(
           platformBridgeService: _platformBridgeService,
           browserNotificationService: createBrowserNotificationService(),
@@ -751,6 +736,13 @@ class BackgroundRuntime {
         body: applied.notice!.body,
         notificationId: 8813,
       );
+      if (noticeResult.shown || noticeResult.skipped) {
+        await StorageLayer.saveServerSyncState(
+          applied.serverSyncState.copyWith(
+            lastServerNoticeId: applied.notice!.id,
+          ),
+        );
+      }
     }
 
     if (applied.settingsChanged || applied.revisionChanged) {
@@ -893,6 +885,17 @@ class BackgroundRuntime {
         activeDevice: activeDevice,
         summary: summary,
         sdkDue: bleDue,
+        healthDue: healthDue,
+      );
+      return;
+    }
+    if (activeDevice.adapterId == 'zepp_app_sdk') {
+      await _refreshZeppHealthConnectIfDue(
+        settings: settings,
+        wardId: wardId,
+        deviceRuntime: deviceRuntime,
+        activeDevice: activeDevice,
+        summary: summary,
         healthDue: healthDue,
       );
       return;
@@ -1170,6 +1173,94 @@ class BackgroundRuntime {
             'Новых данных Haylou/FitCloud нет. Открой Haylou Fun, дождись connected рядом с часами и повтори sync.',
         notificationId: 8803,
         minMinutes: 20,
+      );
+    }
+  }
+
+  static Future<void> _refreshZeppHealthConnectIfDue({
+    required AppSettings settings,
+    required String wardId,
+    required DeviceRuntimeState deviceRuntime,
+    required DeviceBinding activeDevice,
+    required LocalDatabaseSummary summary,
+    required bool healthDue,
+  }) async {
+    if (!healthDue) {
+      return;
+    }
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    var systemResult = await _deviceScanService.collectSystemHealthMetrics(
+      maxLookbackHours: 3,
+      expandLookback: false,
+    );
+    systemResult = _zeppHealthConnectMetricsOnly(systemResult);
+    runtimeLog(
+      'bg',
+      'Zepp Health Connect background sync finished with status=${systemResult.status.name}, sampledAt=${systemResult.sampledAtIso}, message=${systemResult.message}',
+    );
+    final systemRows = systemResult.isSuccess
+        ? await _persistSystemMetrics(
+            wardId: wardId,
+            binding: activeDevice,
+            result: systemResult,
+            nowIso: nowIso,
+            latestVital: summary.lastVital,
+          )
+        : 0;
+    final hasHr = _resultHasHeartRate(systemResult);
+    final latestSyncIso = _latestSyncIsoFromResults(
+      <DeviceMetricsResult>[systemResult],
+    );
+    final nextBinding = activeDevice.copyWith(
+      isConnected: systemResult.isSuccess || activeDevice.isConnected,
+      statusText: systemResult.message,
+      lastSyncAtIso: latestSyncIso.isEmpty ? nowIso : latestSyncIso,
+    );
+
+    final nextRuntime = _replaceActiveDevice(deviceRuntime, nextBinding);
+    await StorageLayer.saveDeviceRuntime(nextRuntime);
+    await StorageLayer.insertDeviceState(
+      _storageContext!,
+      DeviceStateRecord(
+        id: 'bg-zepp-device-${DateTime.now().microsecondsSinceEpoch}',
+        wardId: wardId,
+        deviceId: nextBinding.deviceId,
+        sourceAdapterId: 'android_health_background',
+        recordedAtIso: nextBinding.lastSyncAtIso ?? nowIso,
+        receivedAtIso: nowIso,
+        isConnected: nextBinding.isConnected,
+        batteryPct: nextBinding.batteryPct,
+        syncState: systemRows > 0
+            ? hasHr
+                ? 'background_zepp_health_hr_saved'
+                : 'background_zepp_health_partial_saved'
+            : systemResult.isSuccess
+                ? 'background_zepp_health_empty'
+                : 'background_zepp_health_failed',
+        statusText: systemRows > 0 && !hasHr
+            ? '${systemResult.message} HR не получен: сохранены только частичные Zepp/Amazfit метрики.'
+            : systemResult.message,
+        gattServiceCount: nextBinding.gattServiceCount,
+        gattCharacteristicCount: nextBinding.gattCharacteristicCount,
+        uploadState: 'queued',
+      ),
+    );
+
+    if (settings.notifyNewData && systemRows > 0) {
+      await NotificationsLayer.notifyEventIfAllowed(
+        NotificationsLayerContext(
+          platformBridgeService: _platformBridgeService,
+          browserNotificationService: createBrowserNotificationService(),
+        ),
+        key: 'watch_new_data',
+        marker: nextBinding.lastSyncAtIso,
+        title: 'Watch Guard',
+        body: hasHr
+            ? 'Zepp/Amazfit Health Connect background sync получил HR: $systemRows измерений. ${systemResult.message}'
+            : 'Zepp/Amazfit Health Connect background sync получил только частичные метрики без HR: $systemRows строк. ${systemResult.message}',
+        notificationId: 8804,
+        minMinutes: 2,
       );
     }
   }
@@ -1550,6 +1641,119 @@ class BackgroundRuntime {
         result.samples.any((sample) => sample.hasAnyMetric);
   }
 
+  static bool _resultHasHeartRate(DeviceMetricsResult result) {
+    return (result.heartRate ?? 0) > 0 ||
+        result.samples.any((sample) => (sample.heartRate ?? 0) > 0);
+  }
+
+  static DeviceMetricsResult _zeppHealthConnectMetricsOnly(
+    DeviceMetricsResult result,
+  ) {
+    if (!_resultHasAnyMetrics(result)) {
+      return result;
+    }
+    if (result.samples.isEmpty) {
+      if (WatchDeviceRules.isZeppHealthSource(
+        sourcePackageName: result.sourcePackageName,
+        sourceLabel: result.sourceLabel,
+      )) {
+        return result;
+      }
+      return DeviceMetricsResult.error(
+        _zeppHealthConnectRejectedMessage(result),
+      );
+    }
+
+    final filteredSamples = result.samples
+        .where(_sampleMatchesZeppHealthSource)
+        .toList(growable: false);
+    if (filteredSamples.isEmpty) {
+      return DeviceMetricsResult.error(
+        _zeppHealthConnectRejectedMessage(result),
+      );
+    }
+
+    final heartRateSample = _latestSampleWith(
+      filteredSamples,
+      (sample) => (sample.heartRate ?? 0) > 0,
+    );
+    final spo2Sample = _latestSampleWith(
+      filteredSamples,
+      (sample) => (sample.spo2 ?? 0) > 0,
+    );
+    final stepsSample = _latestSampleWith(
+      filteredSamples,
+      (sample) => (sample.steps ?? 0) > 0,
+    );
+    final sourceSample =
+        heartRateSample ?? spo2Sample ?? stepsSample ?? filteredSamples.first;
+    final messageSuffix = filteredSamples.length == result.samples.length
+        ? ''
+        : ' Для Zepp background сохранены только samples источника Zepp/Amazfit.';
+    return DeviceMetricsResult(
+      status: result.status,
+      message: '${result.message}$messageSuffix',
+      device: result.device,
+      services: result.services,
+      samples: filteredSamples,
+      missingPermissions: result.missingPermissions,
+      sampledAtIso: _latestSampleIso(filteredSamples, result.sampledAtIso),
+      batteryPct: null,
+      heartRate: heartRateSample?.heartRate,
+      spo2: spo2Sample?.spo2,
+      steps: stepsSample?.steps,
+      activeCaloriesKcal: null,
+      totalCaloriesKcal: null,
+      sourcePackageName: sourceSample.sourcePackageName,
+      sourceLabel: sourceSample.sourceLabel,
+      hasBatteryService: false,
+      hasHeartRateService: heartRateSample != null,
+      hasPulseOxService: spo2Sample != null,
+    );
+  }
+
+  static bool _sampleMatchesZeppHealthSource(BleMetricSample sample) {
+    return WatchDeviceRules.isZeppHealthSource(
+      sourcePackageName: sample.sourcePackageName,
+      sourceLabel: sample.sourceLabel,
+      sampleSourceLabels: <String?>[sample.source],
+    );
+  }
+
+  static String _zeppHealthConnectRejectedMessage(DeviceMetricsResult result) {
+    final source = _healthConnectSourceLabel(result);
+    return 'Health Connect background найден, но источник $source не относится к Zepp/Amazfit; данные не сохраняем под Zepp device.';
+  }
+
+  static BleMetricSample? _latestSampleWith(
+    List<BleMetricSample> samples,
+    bool Function(BleMetricSample sample) predicate,
+  ) {
+    final candidates = samples.where(predicate).toList(growable: false);
+    if (candidates.isEmpty) {
+      return null;
+    }
+    candidates.sort((left, right) {
+      return left.sampledAtIso.compareTo(right.sampledAtIso);
+    });
+    return candidates.last;
+  }
+
+  static String _latestSampleIso(
+    List<BleMetricSample> samples,
+    String fallbackIso,
+  ) {
+    final timestamps = samples
+        .map((sample) => sample.sampledAtIso)
+        .where((item) => item.trim().isNotEmpty)
+        .toList(growable: false);
+    if (timestamps.isEmpty) {
+      return fallbackIso;
+    }
+    timestamps.sort();
+    return timestamps.last;
+  }
+
   static String _latestSyncIsoFromResults(List<DeviceMetricsResult> results) {
     String latestRaw = '';
     DateTime? latestDate;
@@ -1705,27 +1909,23 @@ class BackgroundRuntime {
     required DeviceStateRecord? lastState,
     required AppSettings settings,
   }) {
-    final latestSampleIso = _latestHealthSampleIso(
-      lastVital: lastVital,
-      lastMetric: lastMetric,
-    );
-    if (latestSampleIso != null &&
-        !_isStale(latestSampleIso, seconds: settings.latestSyncSeconds)) {
+    final latestHrIso = _latestHrSampleIso(lastVital: lastVital);
+    if (latestHrIso != null &&
+        !_isStale(latestHrIso, seconds: settings.latestSyncSeconds)) {
       return false;
     }
-    if (lastState == null) {
+    if (!_isHealthConnectAttemptState(lastState)) {
       return true;
     }
-    final recordedAt = DateTime.tryParse(lastState.recordedAtIso)?.toUtc();
+    final recordedAt = DateTime.tryParse(lastState!.recordedAtIso)?.toUtc();
     if (recordedAt == null) {
       return true;
     }
-    final latestSampleAt = latestSampleIso == null
-        ? null
-        : DateTime.tryParse(latestSampleIso)?.toUtc();
-    final lastAttemptIsAfterSample =
-        latestSampleAt == null || recordedAt.isAfter(latestSampleAt);
-    if (lastAttemptIsAfterSample &&
+    final latestHrAt =
+        latestHrIso == null ? null : DateTime.tryParse(latestHrIso)?.toUtc();
+    final lastAttemptIsAfterHr =
+        latestHrAt == null || recordedAt.isAfter(latestHrAt);
+    if (lastAttemptIsAfterHr &&
         !_isStale(lastState.recordedAtIso,
             seconds: settings.latestSyncSeconds)) {
       return false;
@@ -1733,20 +1933,45 @@ class BackgroundRuntime {
     return true;
   }
 
-  static String? _latestHealthSampleIso({
+  @visibleForTesting
+  static bool healthConnectBackgroundDueForTesting({
     required DeviceVitalRecord? lastVital,
     required DeviceMetricRecord? lastMetric,
+    required DeviceStateRecord? lastState,
+    required AppSettings settings,
   }) {
-    final vitalAt = DateTime.tryParse(lastVital?.measuredAtIso ?? '')?.toUtc();
-    final metricAt =
-        DateTime.tryParse(lastMetric?.measuredAtIso ?? '')?.toUtc();
-    if (vitalAt == null && metricAt == null) {
+    return _isHealthConnectBackgroundDue(
+      lastVital: lastVital,
+      lastMetric: lastMetric,
+      lastState: lastState,
+      settings: settings,
+    );
+  }
+
+  static String? _latestHrSampleIso({
+    required DeviceVitalRecord? lastVital,
+  }) {
+    if (lastVital == null || lastVital.pulse <= 0) {
       return null;
     }
-    if (metricAt == null || (vitalAt != null && vitalAt.isAfter(metricAt))) {
-      return lastVital?.measuredAtIso;
+    return lastVital.measuredAtIso;
+  }
+
+  static bool _isHealthConnectAttemptState(DeviceStateRecord? lastState) {
+    if (lastState == null) {
+      return false;
     }
-    return lastMetric?.measuredAtIso;
+    final sourceAdapterId = lastState.sourceAdapterId.trim();
+    if (sourceAdapterId == 'android_health_background' ||
+        sourceAdapterId == 'android_health_layer' ||
+        sourceAdapterId == 'android_collectors_background' ||
+        sourceAdapterId == 'android_collectors') {
+      return true;
+    }
+    final syncState = lastState.syncState.toLowerCase();
+    final statusText = lastState.statusText.toLowerCase();
+    return syncState.contains('health') ||
+        statusText.contains('health connect');
   }
 
   static DeviceBinding? _resolveActiveDevice(DeviceRuntimeState runtime) {

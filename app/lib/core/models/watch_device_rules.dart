@@ -32,7 +32,7 @@ class WatchDeviceRules {
       'xiaomi_wearable_sdk' =>
         'Нормальная свежесть: Xiaomi Wearable SDK должен отдавать latest health и history sync напрямую через поддерживаемый Xiaomi watch/app bridge. Пока SDK-доступ не подтверждён, рабочий fallback — Mi Fitness -> Health Connect.',
       'zepp_app_sdk' =>
-        'Нормальная свежесть: часы синхронизируются в Zepp app, а Zepp SDK отдаёт данные нашему приложению или серверу напрямую. Health Connect здесь только fallback.',
+        'Нормальная свежесть: Watch Guard всегда проверяет Health Connect как L1-маршрут, а Zepp SDK/API используется только если реальный native bridge отдаёт данные. Steps-only не закрывает health-задачу без HR.',
       'health_layer' =>
         'Нормальная свежесть: системный health-слой обновляет summary пакетно. Если данные старые, открой companion app и затем запроси sync.',
       'haylou_fitcloud_sdk' =>
@@ -103,6 +103,25 @@ class WatchDeviceRules {
         identity.contains('haylou') ||
         identity.contains('fitcloud') ||
         identity.contains('yingsheng');
+  }
+
+  static bool isZeppHealthSource({
+    String? sourcePackageName,
+    String? sourceLabel,
+    Iterable<String?> sampleSourcePackageNames = const <String?>[],
+    Iterable<String?> sampleSourceLabels = const <String?>[],
+  }) {
+    final identity = <String>[
+      sourcePackageName ?? '',
+      sourceLabel ?? '',
+      ...sampleSourcePackageNames.map((item) => item ?? ''),
+      ...sampleSourceLabels.map((item) => item ?? ''),
+    ].join(' ').toLowerCase();
+    return identity.contains('com.huami.watch.hmwatchmanager') ||
+        identity.contains('com.zepp') ||
+        identity.contains('zepp') ||
+        identity.contains('amazfit') ||
+        identity.contains('huami');
   }
 
   static bool isXiaomiCompanionIdentity({

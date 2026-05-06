@@ -592,20 +592,8 @@ extension AppControllerRuntime on AppController {
       _restartPolicyDrivenLoops();
     }
 
-    if (notifyUser && result.revisionChanged) {
-      await NotificationsLayer.notifyEventIfAllowed(
-        _notificationsLayerContext,
-        key: 'server_policy_changed',
-        marker: _serverSyncState.lastPolicyRevision,
-        title: 'Watch Guard',
-        body:
-            'Серверный конфиг активирован: GPS ${settings.gpsIntervalSeconds} сек, upload ${settings.uploadIntervalSeconds} сек.',
-        notificationId: 8812,
-      );
-    }
-
-    if (notifyUser && result.notice != null) {
-      await NotificationsLayer.notifyEventIfAllowed(
+    if (result.notice != null) {
+      final noticeResult = await NotificationsLayer.notifyEventIfAllowed(
         _notificationsLayerContext,
         key: 'server_notice',
         marker: result.notice!.id,
@@ -613,6 +601,12 @@ extension AppControllerRuntime on AppController {
         body: result.notice!.body,
         notificationId: 8813,
       );
+      if (noticeResult.shown || noticeResult.skipped) {
+        _serverSyncState = _serverSyncState.copyWith(
+          lastServerNoticeId: result.notice!.id,
+        );
+        await StorageLayer.saveServerSyncState(_serverSyncState);
+      }
     }
   }
 

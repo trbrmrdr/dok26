@@ -111,6 +111,8 @@ Runtime log chunk:
   "clientSentAtIso": "2026-04-30T10:00:05.000Z",
   "events": [
     {
+      "eventId": "rt-1778072613848305-432",
+      "localRecordId": "rt-1778072613848305-432",
       "t": "2026-04-30T10:00:00.000Z",
       "level": "info",
       "scope": "upload",
@@ -127,7 +129,7 @@ Runtime log chunk:
 }
 ```
 
-Runtime events keep canonical diagnostic fields when they arrive at the top level or inside `context`: `tags`, `operation`, `stage`, `result`, `durationMs`, `adapterId`, `sourcePackageName`, `sentAtIso`, `measuredAtIso`, `receivedAtIso`, `localRecordId`, `chunkKey`, `snapshotKey`, `error`, `stackTrace`.
+Runtime events keep canonical diagnostic fields when they arrive at the top level or inside `context`: `eventId`, `tags`, `operation`, `stage`, `result`, `durationMs`, `adapterId`, `sourcePackageName`, `sentAtIso`, `measuredAtIso`, `receivedAtIso`, `localRecordId`, `chunkKey`, `snapshotKey`, `error`, `stackTrace`.
 
 Device snapshot:
 

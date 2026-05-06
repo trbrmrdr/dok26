@@ -372,6 +372,7 @@ class UploadService {
             body: <String, Object?>{
               'deviceId': serverDeviceId,
               'chunkKey': chunkKey,
+              'clientSentAtIso': _nowIso(),
               if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
               ..._sourceAppPayload(sourceAppIdentity),
               'sourceAdapterId': _sourceAdapterId(locationChunk),
@@ -399,6 +400,17 @@ class UploadService {
           runtimeLog(
             'upload',
             'Location chunk upload failed.',
+            tags: const <String>['upload', 'location'],
+            context: <String, Object?>{
+              'operation': 'upload_chunk',
+              'stage': 'post_location_chunk',
+              'result': 'error',
+              'syncScope': 'location',
+              'chunkKey': chunkKey,
+              'rowCount': locationChunk.length,
+              'pendingCount': max(0, locations.length - locationChunk.length),
+              'willRetry': true,
+            },
             error: error,
             stackTrace: stackTrace,
           );
@@ -418,6 +430,7 @@ class UploadService {
             body: <String, Object?>{
               'deviceId': serverDeviceId,
               'chunkKey': chunkKey,
+              'clientSentAtIso': _nowIso(),
               if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
               ..._sourceAppPayload(sourceAppIdentity),
               'sourceAdapterId': _healthSourceAdapterId(healthChunk),
@@ -455,6 +468,17 @@ class UploadService {
           runtimeLog(
             'upload',
             'Health chunk upload failed.',
+            tags: const <String>['upload', 'health'],
+            context: <String, Object?>{
+              'operation': 'upload_chunk',
+              'stage': 'post_health_chunk',
+              'result': 'error',
+              'syncScope': 'health',
+              'chunkKey': chunkKey,
+              'rowCount': healthChunk.length,
+              'pendingCount': max(0, healthItems.length - healthChunk.length),
+              'willRetry': true,
+            },
             error: error,
             stackTrace: stackTrace,
           );
@@ -500,6 +524,17 @@ class UploadService {
           runtimeLog(
             'upload',
             'Device state upload failed.',
+            tags: const <String>['upload', 'device_state'],
+            context: <String, Object?>{
+              'operation': 'upload_chunk',
+              'stage': 'post_device_snapshot',
+              'result': 'error',
+              'syncScope': 'device_state',
+              'chunkKey': deviceStateChunk.last.id,
+              'rowCount': deviceStateChunk.length,
+              'pendingCount': max(0, deviceStates.length - deviceStateChunk.length),
+              'willRetry': true,
+            },
             error: error,
             stackTrace: stackTrace,
           );
@@ -520,6 +555,7 @@ class UploadService {
             body: <String, Object?>{
               'deviceId': serverDeviceId,
               'chunkKey': chunkKey,
+              'clientSentAtIso': _nowIso(),
               if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
               ..._sourceAppPayload(sourceAppIdentity),
               'events':
@@ -553,6 +589,17 @@ class UploadService {
           runtimeLog(
             'upload',
             'Runtime log chunk upload failed.',
+            tags: const <String>['upload', 'runtime_logs'],
+            context: <String, Object?>{
+              'operation': 'upload_chunk',
+              'stage': 'post_runtime_log_chunk',
+              'result': 'error',
+              'syncScope': 'runtime_logs',
+              'chunkKey': chunkKey,
+              'rowCount': runtimeLogChunk.length,
+              'pendingCount': max(0, runtimeLogs.length - runtimeLogChunk.length),
+              'willRetry': true,
+            },
             error: error,
             stackTrace: stackTrace,
           );
@@ -607,6 +654,18 @@ class UploadService {
       runtimeLog(
         'upload',
         'Upload failed.',
+        tags: const <String>['upload'],
+        context: <String, Object?>{
+          'operation': 'upload_pending',
+          'stage': 'upload_run',
+          'result': 'error',
+          'locationRows': uploadedLocations,
+          'healthRows': uploadedHealth,
+          'deviceStateRows': uploadedDeviceStates,
+          'runtimeLogRows': uploadedRuntimeLogs,
+          'uploadedChunkKeys': uploadedChunkKeys,
+          'willRetry': true,
+        },
         error: error,
         stackTrace: stackTrace,
       );
@@ -1148,6 +1207,16 @@ class UploadService {
       runtimeLog(
         'upload',
         'Sync ack failed for $scope/$chunkKey.',
+        tags: const <String>['upload', 'sync_ack'],
+        context: <String, Object?>{
+          'operation': 'sync_ack',
+          'stage': 'post_sync_ack',
+          'result': 'error',
+          'syncScope': scope,
+          'chunkKey': chunkKey,
+          'pendingCount': pendingCount,
+          'willRetry': false,
+        },
         error: error,
         stackTrace: stackTrace,
       );
@@ -1297,6 +1366,8 @@ class UploadService {
 
   static Map<String, Object?> _runtimeLogEvent(RuntimeLogRecord record) {
     return <String, Object?>{
+      'eventId': record.id,
+      'localRecordId': _runtimeLogLocalRecordId(record),
       't': record.recordedAtIso,
       'createdAtIso': record.createdAtIso,
       'level': record.level,
@@ -1305,6 +1376,15 @@ class UploadService {
       'tags': record.tags,
       'context': record.context,
     };
+  }
+
+  static String _runtimeLogLocalRecordId(RuntimeLogRecord record) {
+    final value = record.context['localRecordId'] ??
+        record.context['local_record_id'] ??
+        record.context['recordId'] ??
+        record.context['record_id'];
+    final text = value?.toString().trim();
+    return text == null || text.isEmpty ? record.id : text;
   }
 
   static List<T> _sameSourceAppChunk<T>(
@@ -1576,6 +1656,7 @@ class UploadService {
     final legacySourceAdapterId = record.sourceAdapterId.trim();
     return <String, Object?>{
       't': record.measuredAtIso,
+      'receivedAtIso': record.receivedAtIso,
       'lat': record.latitude,
       'lon': record.longitude,
       'acc': record.accuracyM,
@@ -1608,6 +1689,7 @@ class UploadService {
       if (deviceKey.isNotEmpty) 'deviceKey': deviceKey,
       'snapshotKey': state.id,
       'recordedAt': state.recordedAtIso,
+      'clientSentAtIso': _nowIso(),
       ..._sourceAppPayload(_sourceAppIdentity(state)),
       'runtimeState': <String, Object?>{
         'wardId': state.wardId,
@@ -1667,6 +1749,7 @@ class UploadService {
           metricId: null,
           sample: <String, Object?>{
             't': item.measuredAtIso,
+            'receivedAtIso': item.receivedAtIso,
             if (item.pulse > 0) 'hr': item.pulse,
             if (item.spo2 > 0) 'spo2': item.spo2,
             if (item.batteryPct > 0) 'battery': item.batteryPct,
@@ -1688,6 +1771,7 @@ class UploadService {
               metricId: item.id,
               sample: <String, Object?>{
                 't': item.measuredAtIso,
+                'receivedAtIso': item.receivedAtIso,
                 'steps': item.valueInt ?? item.valueDouble?.round(),
                 'sourceAdapterId': item.sourceAdapterId,
                 if (item.sourceLabel.isNotEmpty) 'source': item.sourceLabel,

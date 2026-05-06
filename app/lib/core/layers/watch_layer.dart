@@ -471,7 +471,7 @@ class _WatchLayerRuntime {
 
     if (!currentBinding.isTestDevice &&
         currentBinding.adapterId == 'zepp_app_sdk') {
-      await _refreshSelectedWardFromZeppAppSdk(currentBinding);
+      await _refreshSelectedWardFromZeppLayers(currentBinding);
       return;
     }
 
@@ -850,80 +850,157 @@ class _WatchLayerRuntime {
     );
   }
 
-  Future<void> _refreshSelectedWardFromZeppAppSdk(
+  Future<void> _refreshSelectedWardFromZeppLayers(
     DeviceBinding currentBinding,
   ) async {
     context.setWardSyncState(
       syncing: true,
-      progress: 0.16,
-      status: 'Запрашиваем свежий пакет из Zepp App SDK...',
+      progress: 0.12,
+      status: 'Проверяем Zepp/Amazfit через Health Connect...',
     );
     runtimeLog(
       'watch',
-      'Device layer Zepp App SDK start: device=${_shortDeviceId(currentBinding.deviceId)}, model=${currentBinding.watchModel}.',
+      'Zepp/Amazfit multi-layer sync start: device=${_shortDeviceId(currentBinding.deviceId)}, model=${currentBinding.watchModel}, healthEnabled=${_prefsState.settings.healthConnectEnabled}, healthAvailable=${context.readHealthConnectAvailable()}.',
     );
 
-    final result = await _zeppAppSdkService.collectLatest(
+    var healthResult = DeviceMetricsResult.error(
+      _zeppHealthConnectSkippedMessage(),
+    );
+    var healthRowCount = 0;
+    final healthConnectAttempted = _currentPlatform == DebugPlatform.android &&
+        _prefsState.settings.healthConnectEnabled &&
+        context.readHealthConnectAvailable();
+    if (healthConnectAttempted) {
+      healthResult = await context.deviceScanService.collectSystemHealthMetrics(
+        maxLookbackHours: 24,
+        expandLookback: true,
+      );
+      healthResult = _zeppHealthConnectMetricsOnly(healthResult);
+      runtimeLog(
+        'health',
+        'Zepp Health Connect route result: ${_metricsResultDebugLine(healthResult)}',
+      );
+      if (healthResult.isSuccess) {
+        healthRowCount = await _persistAndroidSystemHealthMetrics(
+          currentBinding,
+          healthResult,
+        );
+      }
+    } else {
+      runtimeLog('health', healthResult.message);
+    }
+
+    context.setWardSyncState(
+      syncing: true,
+      progress: 0.56,
+      status: 'Проверяем прямой Zepp SDK/API слой...',
+    );
+    final sdkResult = await _zeppAppSdkService.collectLatest(
       deviceId: currentBinding.deviceId,
       watchModel: currentBinding.watchModel,
       maxLookbackHours: 24,
     );
     runtimeLog(
       'health',
-      'Zepp App SDK collector result: ${_metricsResultDebugLine(result)}',
+      'Zepp SDK/API collector result: ${_metricsResultDebugLine(sdkResult)}',
     );
 
-    final rowCount = await _persistZeppAppSdkMetrics(
+    final sdkRowCount = await _persistZeppAppSdkMetrics(
       currentBinding,
-      result,
+      sdkResult,
+    );
+    final totalRowCount = healthRowCount + sdkRowCount;
+    final healthHasHr = _resultHasHeartRate(healthResult);
+    final sdkHasHr = _resultHasHeartRate(sdkResult);
+    final hasHr = healthHasHr || sdkHasHr;
+    final combinedMessage = _zeppLayerSyncMessage(
+      healthResult: healthResult,
+      sdkResult: sdkResult,
+      healthRowCount: healthRowCount,
+      sdkRowCount: sdkRowCount,
+      healthConnectAttempted: healthConnectAttempted,
     );
     final nowIso = DateTime.now().toUtc().toIso8601String();
+    final latestSyncIso = _latestSyncIsoFromResults(
+      <DeviceMetricsResult>[healthResult, sdkResult],
+    );
     final nextBinding = currentBinding.copyWith(
-      isConnected: result.isSuccess,
-      batteryPct: result.batteryPct ?? currentBinding.batteryPct,
-      statusText: result.message,
-      lastSyncAtIso: result.sampledAtIso.isEmpty ? nowIso : result.sampledAtIso,
+      isConnected: healthResult.isSuccess || sdkResult.isSuccess,
+      batteryPct: sdkResult.batteryPct ??
+          healthResult.batteryPct ??
+          currentBinding.batteryPct,
+      statusText: combinedMessage,
+      lastSyncAtIso: latestSyncIso.isEmpty ? nowIso : latestSyncIso,
     );
     context.applyConnectedDevice(nextBinding, shouldNotify: false);
     await context.persistDeviceStateRecord(
       nextBinding,
-      syncState: rowCount > 0
-          ? 'zepp_app_sdk_saved'
-          : result.isSuccess
-              ? 'zepp_app_sdk_empty'
-              : 'zepp_app_sdk_failed',
-      sourceAdapterId: 'zepp_app_sdk',
-      statusText: result.message,
+      syncState: _syncStateForZeppSync(
+        sdkRowCount: sdkRowCount,
+        healthRowCount: healthRowCount,
+        healthHasHr: healthHasHr,
+        sdkHasHr: sdkHasHr,
+        healthConnectAttempted: healthConnectAttempted,
+        healthResult: healthResult,
+        sdkResult: sdkResult,
+      ),
+      sourceAdapterId: _sourceAdapterIdForZeppSync(
+        sdkRowCount: sdkRowCount,
+        healthRowCount: healthRowCount,
+        healthConnectAttempted: healthConnectAttempted,
+      ),
+      statusText: combinedMessage,
     );
     await context.refreshLocalDatabaseState();
 
     final latestVital = context.readLatestVitalRecord();
     final nextWard = _selectedWard.copyWith(
       id: _currentWardStorageId,
-      online: result.isSuccess,
+      online: healthResult.isSuccess || sdkResult.isSuccess,
       lastPulse: latestVital != null && latestVital.pulse > 0
           ? latestVital.pulse
           : _selectedWard.lastPulse,
       spo2: latestVital != null && latestVital.spo2 > 0
           ? latestVital.spo2
           : _selectedWard.spo2,
-      batteryPct: result.batteryPct ?? currentBinding.batteryPct,
-      syncAge: rowCount > 0 ? 'только что' : 'ожидаем Zepp SDK data',
+      batteryPct: sdkResult.batteryPct ??
+          healthResult.batteryPct ??
+          currentBinding.batteryPct,
+      syncAge: totalRowCount > 0
+          ? hasHr
+              ? 'только что'
+              : 'есть метрики, HR нет'
+          : 'ожидаем Zepp HR',
       locationAge: _selectedWard.locationAge,
-      note: result.message,
+      note: combinedMessage,
       pulseHistory: context.readPulseSeries().take(7).toList(growable: false),
     );
     context.replaceWard(nextWard);
     context.setWardSyncState(
       syncing: false,
-      progress: rowCount > 0 ? 1 : 0,
-      status: result.message,
+      progress: totalRowCount > 0 ? 1 : 0,
+      status: combinedMessage,
     );
+
+    if (_prefsState.settings.notifyNewData && totalRowCount > 0) {
+      await NotificationsLayer.notifyEventIfAllowed(
+        context.notificationsContext,
+        key: 'watch_new_data',
+        marker: nextBinding.lastSyncAtIso,
+        title: 'Watch Guard',
+        body: combinedMessage,
+        notificationId: 8804,
+        minMinutes: 2,
+      );
+    }
+
     context.commit(
-      rowCount > 0
-          ? 'Zepp App SDK обновил данные. Сохранено $rowCount новых измерений.'
-          : result.message,
-      tone: rowCount > 0 ? FlashTone.success : FlashTone.info,
+      totalRowCount > 0
+          ? hasHr
+              ? 'Zepp/Amazfit обновил HR. Сохранено $totalRowCount новых измерений.'
+              : 'Zepp/Amazfit дал только частичные метрики без HR. Сохранено $totalRowCount строк, но задача пульса ещё не закрыта.'
+          : combinedMessage,
+      tone: hasHr && totalRowCount > 0 ? FlashTone.success : FlashTone.info,
     );
   }
 
@@ -1295,6 +1372,211 @@ class _WatchLayerRuntime {
     }
     samples.sort();
     return samples.last;
+  }
+
+  bool _resultHasHeartRate(DeviceMetricsResult result) {
+    return (result.heartRate ?? 0) > 0 ||
+        result.samples.any((sample) => (sample.heartRate ?? 0) > 0);
+  }
+
+  String _zeppHealthConnectSkippedMessage() {
+    if (_currentPlatform != DebugPlatform.android) {
+      return 'Health Connect для Zepp не запускался: текущая платформа не Android.';
+    }
+    if (!_prefsState.settings.healthConnectEnabled) {
+      return 'Health Connect для Zepp отключён политикой сервера или локальными настройками.';
+    }
+    if (!context.readHealthConnectAvailable()) {
+      return 'Health Connect для Zepp недоступен на этом Android-устройстве.';
+    }
+    return 'Health Connect для Zepp не запускался.';
+  }
+
+  DeviceMetricsResult _zeppHealthConnectMetricsOnly(
+    DeviceMetricsResult result,
+  ) {
+    if (!_resultHasAnyMetrics(result)) {
+      return result;
+    }
+
+    if (result.samples.isEmpty) {
+      if (WatchDeviceRules.isZeppHealthSource(
+        sourcePackageName: result.sourcePackageName,
+        sourceLabel: result.sourceLabel,
+      )) {
+        return result;
+      }
+      return DeviceMetricsResult.error(
+        _zeppHealthConnectRejectedMessage(result),
+      );
+    }
+
+    final filteredSamples = result.samples
+        .where(_sampleMatchesZeppHealthSource)
+        .toList(growable: false);
+    if (filteredSamples.isEmpty) {
+      return DeviceMetricsResult.error(
+        _zeppHealthConnectRejectedMessage(result),
+      );
+    }
+
+    final heartRateSample = _latestSampleWith(
+      filteredSamples,
+      (sample) => (sample.heartRate ?? 0) > 0,
+    );
+    final spo2Sample = _latestSampleWith(
+      filteredSamples,
+      (sample) => (sample.spo2 ?? 0) > 0,
+    );
+    final stepsSample = _latestSampleWith(
+      filteredSamples,
+      (sample) => (sample.steps ?? 0) > 0,
+    );
+    final sourceSample =
+        heartRateSample ?? spo2Sample ?? stepsSample ?? filteredSamples.first;
+    final messageSuffix = filteredSamples.length == result.samples.length
+        ? ''
+        : ' Для Zepp сохранены только samples источника Zepp/Amazfit.';
+
+    return DeviceMetricsResult(
+      status: result.status,
+      message: '${result.message}$messageSuffix',
+      device: result.device,
+      services: result.services,
+      samples: filteredSamples,
+      missingPermissions: result.missingPermissions,
+      sampledAtIso: _latestSampleIso(filteredSamples, result.sampledAtIso),
+      batteryPct: null,
+      heartRate: heartRateSample?.heartRate,
+      spo2: spo2Sample?.spo2,
+      steps: stepsSample?.steps,
+      activeCaloriesKcal: null,
+      totalCaloriesKcal: null,
+      sourcePackageName: sourceSample.sourcePackageName,
+      sourceLabel: sourceSample.sourceLabel,
+      hasBatteryService: false,
+      hasHeartRateService: heartRateSample != null,
+      hasPulseOxService: spo2Sample != null,
+    );
+  }
+
+  bool _sampleMatchesZeppHealthSource(BleMetricSample sample) {
+    return WatchDeviceRules.isZeppHealthSource(
+      sourcePackageName: sample.sourcePackageName,
+      sourceLabel: sample.sourceLabel,
+      sampleSourceLabels: <String?>[sample.source],
+    );
+  }
+
+  String _zeppHealthConnectRejectedMessage(DeviceMetricsResult result) {
+    final source = _healthConnectSourceLabel(result);
+    return 'Health Connect найден, но источник $source не относится к Zepp/Amazfit; данные не сохраняем под Zepp device.';
+  }
+
+  BleMetricSample? _latestSampleWith(
+    List<BleMetricSample> samples,
+    bool Function(BleMetricSample sample) predicate,
+  ) {
+    final candidates = samples.where(predicate).toList(growable: false);
+    if (candidates.isEmpty) {
+      return null;
+    }
+    candidates.sort((left, right) {
+      return left.sampledAtIso.compareTo(right.sampledAtIso);
+    });
+    return candidates.last;
+  }
+
+  String _latestSampleIso(
+    List<BleMetricSample> samples,
+    String fallbackIso,
+  ) {
+    final timestamps = samples
+        .map((sample) => sample.sampledAtIso)
+        .where((item) => item.trim().isNotEmpty)
+        .toList(growable: false);
+    if (timestamps.isEmpty) {
+      return fallbackIso;
+    }
+    timestamps.sort();
+    return timestamps.last;
+  }
+
+  String _sourceAdapterIdForZeppSync({
+    required int sdkRowCount,
+    required int healthRowCount,
+    required bool healthConnectAttempted,
+  }) {
+    if (sdkRowCount > 0) {
+      return 'zepp_app_sdk';
+    }
+    if (healthRowCount > 0 || healthConnectAttempted) {
+      return 'android_health_layer';
+    }
+    return 'zepp_app_sdk';
+  }
+
+  String _syncStateForZeppSync({
+    required int sdkRowCount,
+    required int healthRowCount,
+    required bool healthHasHr,
+    required bool sdkHasHr,
+    required bool healthConnectAttempted,
+    required DeviceMetricsResult healthResult,
+    required DeviceMetricsResult sdkResult,
+  }) {
+    if (sdkRowCount > 0) {
+      return sdkHasHr ? 'zepp_app_sdk_hr_saved' : 'zepp_app_sdk_metrics_saved';
+    }
+    if (healthRowCount > 0) {
+      return healthHasHr
+          ? 'zepp_android_health_hr_saved'
+          : 'zepp_android_health_partial_saved';
+    }
+    if (healthConnectAttempted &&
+        sdkResult.status == DeviceMetricsStatus.unsupported) {
+      return healthResult.isSuccess
+          ? 'zepp_android_health_empty_sdk_unsupported'
+          : 'zepp_multilayer_empty_sdk_unsupported';
+    }
+    if (healthConnectAttempted) {
+      return healthResult.isSuccess
+          ? 'zepp_android_health_empty'
+          : 'zepp_android_health_failed';
+    }
+    return sdkResult.isSuccess ? 'zepp_app_sdk_empty' : 'zepp_app_sdk_failed';
+  }
+
+  String _zeppLayerSyncMessage({
+    required DeviceMetricsResult healthResult,
+    required DeviceMetricsResult sdkResult,
+    required int healthRowCount,
+    required int sdkRowCount,
+    required bool healthConnectAttempted,
+  }) {
+    final parts = <String>[];
+    final healthMessage = healthResult.message.trim();
+    if (healthMessage.isNotEmpty) {
+      parts.add('L1 Health Connect: $healthMessage');
+    } else if (!healthConnectAttempted) {
+      parts.add(_zeppHealthConnectSkippedMessage());
+    }
+    final sdkMessage = sdkResult.message.trim();
+    if (sdkMessage.isNotEmpty) {
+      parts.add('L2 Zepp SDK/API: $sdkMessage');
+    }
+
+    final totalRowCount = healthRowCount + sdkRowCount;
+    if (totalRowCount > 0 &&
+        !_resultHasHeartRate(healthResult) &&
+        !_resultHasHeartRate(sdkResult)) {
+      parts.add(
+        'HR не получен: сохранены только частичные метрики, задача пульса остаётся открытой.',
+      );
+    }
+    return parts.isEmpty
+        ? 'Zepp/Amazfit layers завершили sync без новых данных.'
+        : parts.join(' ');
   }
 
   String _sourceAdapterIdForHaylouSync({

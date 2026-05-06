@@ -291,7 +291,7 @@ class AppUpdateService {
 
   static const String _stateKey = 'watch_guard.app_update_state.v1';
   static const int _availableNotificationId = 8811;
-  static const int _progressNotificationId = 8812;
+  static const int _progressNotificationId = 8814;
   static const Duration _firstAutoDownloadRetryDelay = Duration(minutes: 2);
   static const Duration _nextAutoDownloadRetryDelay = Duration(minutes: 5);
   static const Duration _downloadStallTimeout = Duration(minutes: 6);
@@ -535,7 +535,7 @@ class AppUpdateService {
           marker: '${apk.versionCode}:${apk.fileName}',
           title: 'Watch Guard update',
           body:
-              'Доступна новая версия ${apk.versionLabel}. ${settings.appUpdateAutoDownload && settings.appUpdateAutoInstall ? 'Начинаю загрузку и открою установку.' : 'Открой приложение, чтобы установить APK.'}',
+              'Найдена новая версия ${apk.versionLabel}. ${settings.appUpdateAutoDownload && settings.appUpdateAutoInstall ? 'Скачиваю APK и подготовлю установку.' : 'Открой приложение, чтобы скачать и установить APK.'}',
           notificationId: _availableNotificationId,
           minMinutes: 1,
         );
@@ -810,7 +810,7 @@ class AppUpdateService {
     await NotificationsLayer.showProgressNotification(
       notificationsContext,
       title: 'Watch Guard update',
-      body: 'Подготовка загрузки ${apk.versionLabel}...',
+      body: 'Найдена новая версия ${apk.versionLabel}. Начинаю скачивание APK.',
       notificationId: _progressNotificationId,
       progress: 0,
       indeterminate: true,
@@ -882,7 +882,7 @@ class AppUpdateService {
               notificationsContext,
               title: 'Watch Guard update',
               body:
-                  'APK скачан. Подтверди Update/Install для ${apk.versionLabel} в системном окне Android.',
+                  'APK скачан. Нажми уведомление или открой приложение, затем подтверди установку ${apk.versionLabel}.',
               notificationId: _progressNotificationId,
               progress: 100,
               ongoing: false,
@@ -1042,7 +1042,7 @@ class AppUpdateService {
       notificationsContext,
       title: 'Watch Guard update',
       body:
-          'Системный установщик открыт повторно. Подтверди установку ${apk.versionLabel} в Android.',
+          'APK уже скачан. Нажми уведомление или открой приложение, затем подтверди установку ${apk.versionLabel}.',
       notificationId: _progressNotificationId,
       progress: 100,
       ongoing: false,

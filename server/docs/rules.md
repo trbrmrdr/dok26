@@ -55,6 +55,7 @@ Mobile ingest принимает chunks:
 
 Runtime log events нормализуются без потери диагностических полей. Сервер должен сохранять поля, пришедшие на верхнем уровне event или внутри `context`:
 
+- `eventId`;
 - `tags`;
 - `operation`;
 - `stage`;

@@ -65,12 +65,33 @@ Foreground UI и background/headless runtime должны работать че�
 
 Старые экраны не развиваются дальше. Если их логика нужна, она переносится в один из четырёх основных табов.
 
-Debug UI живёт внутри соответствующего экрана слоя:
+Основные UI-правила:
 
-- watch/debug -> `Часы`;
-- GPS/debug -> `GPS`;
-- storage/debug -> `Данные`;
-- release-настройки и системные доступы -> `Профиль`.
+- не добавлять пятый bottom-nav tab для логов;
+- top-right app/version badge открывает app-owned окно `Логи`, а не stock Logarte dashboard;
+- stock Logarte остаётся внутренним buffer/network collector, но его `Database`/`Navigation` tabs не являются пользовательским диагностическим UX;
+- product screens не должны дублировать raw/log lists, если эти данные уже доступны в окне `Логи`;
+- нижний левый sync/status control открывает status/update sheet, а не разворачивается длинной inline-плашкой;
+- app update operations живут в status/update sheet, а не в `Профиль`;
+- `Профиль` остаётся экраном настроек и системных доступов;
+- Permission Center остаётся главным местом подробного permission-flow;
+- вне Permission Center показываются только missing/partial/problem permissions, granted permissions не создают noise;
+- продуктовые экраны используют компактные expandable sections;
+- пустые data-only sections должны быть визуально muted/disabled и не должны приглашать к раскрытию;
+- section нельзя помечать пустой, если внутри есть полезное действие: refresh, permission request, GPS capture, watch check.
+- приложение поддерживает light/dark темы через системный режим `ThemeMode.system`;
+- `MaterialApp` должен получать `theme`, `darkTheme` и не должен фиксировать приложение только в `Brightness.light`;
+- размеры, radius, spacing и breakpoints остаются в `AppTokens`;
+- цвета UI должны браться из контекстной палитры `AppThemeColors` через `Theme.of(context)`/`context.appColors`, а не зашиваться напрямую в новых общих виджетах;
+- ручной переключатель темы не является частью текущего product flow, пока явно не принят отдельной задачей.
+
+Отладочная информация слоя показывается там, где она помогает принять действие:
+
+- watch/module checks -> `Часы`;
+- GPS status/actions -> `GPS`;
+- storage/server queue summary -> `Данные`;
+- release-настройки и системные доступы -> `Профиль`;
+- подробные runtime/local diagnostics -> top-right `Логи`.
 
 ## AppController
 

@@ -136,6 +136,9 @@ object HealthConnectBridge {
                     },
                 ).maxByOrNull { item -> item.time }?.sourcePackageName
                     ?: preferredSourcePackageName?.takeIf { steps != null }
+
+        val primaryHealthSourcePackageName: String?
+            get() = heartRate?.sourcePackageName ?: spo2?.sourcePackageName ?: sourcePackageName
     }
 
     fun runtimeStatus(
@@ -423,26 +426,14 @@ object HealthConnectBridge {
 
                 for (windowHours in lookbackWindows) {
                     val start = now.minus(Duration.ofHours(windowHours))
-                    val preferredWindow =
-                        readWindowMetrics(
+                    val resolvedWindow =
+                        resolveWindowMetrics(
                             client = client,
                             start = start,
                             end = now,
                             grantedPermissions = grantedPermissions,
                             preferredSourcePackageName = preferredSourcePackageName,
                         )
-                    val resolvedWindow =
-                        if (preferredSourcePackageName != null && !preferredWindow.hasAnyMetric) {
-                            readWindowMetrics(
-                                client = client,
-                                start = start,
-                                end = now,
-                                grantedPermissions = grantedPermissions,
-                                preferredSourcePackageName = null,
-                            )
-                        } else {
-                            preferredWindow
-                        }
 
                     if (!resolvedWindow.hasAnyMetric) {
                         Log.i(
@@ -452,7 +443,7 @@ object HealthConnectBridge {
                         continue
                     }
 
-                    val resolvedSourcePackageName = resolvedWindow.sourcePackageName
+                    val resolvedSourcePackageName = resolvedWindow.primaryHealthSourcePackageName
                     val resolvedSourceLabel =
                         resolvedSourcePackageName?.let { sourceLabel(context, it) }
                     if (!resolvedSourcePackageName.isNullOrBlank()) {
@@ -501,7 +492,7 @@ object HealthConnectBridge {
                         )
                     Log.i(
                         logTag,
-                        "collectMetrics success window=${windowHours}h hr=${payload.heartRate} spo2=${payload.spo2} steps=${payload.steps} source=${payload.sourcePackageName}",
+                            "collectMetrics success window=${windowHours}h hr=${payload.heartRate} spo2=${payload.spo2} steps=${payload.steps} source=${payload.sourcePackageName} preferredSource=${preferredSourcePackageName ?: "none"}",
                     )
                     return payload
                 }
@@ -627,6 +618,50 @@ object HealthConnectBridge {
             spo2 = spo2,
             steps = steps,
             stepsOrigin = stepsOrigin,
+            preferredSourcePackageName = preferredSourcePackageName,
+        )
+    }
+
+    private suspend fun resolveWindowMetrics(
+        client: HealthConnectClient,
+        start: Instant,
+        end: Instant,
+        grantedPermissions: Set<String>,
+        preferredSourcePackageName: String?,
+    ): WindowMetrics {
+        val preferredWindow =
+            readWindowMetrics(
+                client = client,
+                start = start,
+                end = end,
+                grantedPermissions = grantedPermissions,
+                preferredSourcePackageName = preferredSourcePackageName,
+            )
+        if (preferredSourcePackageName == null) {
+            return preferredWindow
+        }
+        val shouldReadAllSources =
+            !preferredWindow.hasAnyMetric ||
+                preferredWindow.heartRate == null ||
+                preferredWindow.spo2 == null ||
+                preferredWindow.steps == null
+        if (!shouldReadAllSources) {
+            return preferredWindow
+        }
+        val allSourcesWindow =
+            readWindowMetrics(
+                client = client,
+                start = start,
+                end = end,
+                grantedPermissions = grantedPermissions,
+                preferredSourcePackageName = null,
+            )
+        return WindowMetrics(
+            windowHours = preferredWindow.windowHours,
+            heartRate = preferredWindow.heartRate ?: allSourcesWindow.heartRate,
+            spo2 = preferredWindow.spo2 ?: allSourcesWindow.spo2,
+            steps = preferredWindow.steps ?: allSourcesWindow.steps,
+            stepsOrigin = preferredWindow.stepsOrigin ?: allSourcesWindow.stepsOrigin,
             preferredSourcePackageName = preferredSourcePackageName,
         )
     }

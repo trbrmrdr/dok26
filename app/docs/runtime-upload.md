@@ -34,6 +34,18 @@ Runtime-последовательность задаёт policy dispatcher:
 - при отсутствии сети данные остаются pending;
 - строка помечается uploaded только после успешного ответа сервера;
 - разные типы данных отправляются независимо: сбой health не блокирует GPS.
+- один автоматический upload-run дренирует pending-очередь несколькими server chunks подряд, пока очередь не опустеет или сеть/сервер не вернут ошибку.
+
+## Transfer timestamps
+
+Upload payloads разделяют несколько временных отметок:
+
+- `measuredAtIso` / `recordedAtIso` - исходное время измерения или события;
+- `receivedAtIso` в GPS/health/device-state local records - когда приложение получило запись от OS/health/watch layer;
+- `clientSentAtIso` на уровне GPS/health/runtime chunk и snapshot - когда клиент начал HTTP upload;
+- server `received_at` выставляется сервером и не присылается клиентом.
+
+Эти поля нужны для диагностики задержек и не должны использоваться как замена времени измерения.
 
 ## Runtime logs outbox
 
@@ -44,12 +56,36 @@ Runtime logs являются длинным локальным потоком �
 - `runtimeLog(...)`, прямые `AppDebugConsole.log(...)` и `AppDebugConsole.network(...)` пишут события в устойчивый outbox;
 - текущая Logarte/debug-консоль остаётся визуальным отображением и не заменяет локальное хранилище;
 - pending upload читает runtime logs oldest-first, максимум по 30 events;
+- лимит 30 относится к одному server chunk, а не ко всему автоматическому run;
+- при восстановлении сети накопленные runtime logs выгружаются до пустой очереди; клиент не оставляет часть данных на следующий интервал, если сервер продолжает принимать chunks;
 - после успешного upload строки не удаляются, а помечаются `upload_state=uploaded` и получают `uploaded_at_iso`;
 - retry использует стабильный `chunkKey = runtime:<firstEventId>:<lastEventId>:<count>`;
 - `tags` и `context` отправляются вместе с событием, а чувствительные ключи/headers редактируются до записи и отправки;
 - module events пишутся в едином формате `module`, `step`, `status`, `reason`, `context`;
 - повторяющиеся info-level tick/skipped/no-pending события троттлятся локально, warn/error/fatal не троттлятся;
 - успешный flush, в котором были только runtime logs, не создаёт новые info-level self-logs о загрузке логов.
+
+## Diagnostic logs window
+
+Top-right app/version badge открывает app-owned окно `Логи`. Это основной локальный diagnostic UX; stock Logarte dashboard не должен быть видимым основным экраном для пользователя.
+
+Окно `Логи` объединяет локальные диагностические потоки:
+
+- persisted runtime logs;
+- device-state records;
+- GPS/location records;
+- Health vital records;
+- Health metric records.
+
+Правила:
+
+- вверху показываются upload status, last upload, next upload и действие `Выгрузить`;
+- список фильтруется по upload status, source/type, level, scope, tags и search;
+- logical types/tags должны явно показывать слои: GPS, Health, Layer, Permission, Upload, Server, Network, Watch, Update, Runtime, Device;
+- row expansion показывает context, tags, error, stackTrace или детали device/local record;
+- `clear` из этого окна очищает только persisted runtime logs;
+- GPS/Health/device-state/database rows нельзя удалять через logs window без отдельного явно принятого destructive flow;
+- после manual upload или automatic upload diagnostics list должен обновляться, чтобы были видны новые `upload_state` и `uploaded_at_iso`.
 
 ## Upload defaults
 
@@ -112,6 +148,8 @@ Flutter-клиент использует `/api/mobile/*`:
 
 Production URL берётся из `AppEnvironment.productionServerBaseUrl`, либо из build-time `WATCH_GUARD_SERVER_URL`. Старые persisted profile overrides не управляют каналом отправки.
 
+Для локальной отладки с физического телефона нельзя использовать `localhost`, потому что он указывает на сам телефон. Если сервер запущен на компьютере, приложение на телефоне должно использовать LAN URL компьютера, например `http://192.168.1.10:4100/`. Server startup logs печатает `Local server URL`, `Phone debug URL` и все найденные LAN URLs.
+
 ## Chunk keys
 
 `chunkKey` должен быть стабильным для retry одной и той же пачки:
@@ -161,6 +199,23 @@ Policy может управлять:
 - notice/local notification.
 
 Unsupported modules на web или другой платформе пропускаются без ошибки.
+
+## App auto-update
+
+Автообновление приложения является частью app runtime, но не меняет серверную модель хранения APK.
+
+Правила:
+
+- после установки текущего server build состояние update должно сбрасываться в `up_to_date`;
+- если установленный `versionCode` равен server metadata или выше, UI не должен снова показывать кнопку установки той же версии;
+- cooldown не может возвращать старый active update state без проверки текущей установленной версии;
+- ручная установка перед действием должна обновлять metadata и не держаться за старый `latestDownloadUrl`;
+- перед повторным открытием установщика клиент проверяет локальный APK-файл через platform bridge;
+- если APK URL недоступен, клиент проверяет свежую metadata и переключается на новый fingerprint либо показывает понятную ошибку;
+- download progress должен обновляться в UI во время операции, а не только после завершения;
+- progress/error notification не должна исчезать молча при ошибке скачивания;
+- auto prompt key привязан к APK fingerprint/version/fileName, а не к промежуточному `status`, чтобы возврат из системного installer не создавал prompt-loop;
+- UI-действия разделяются по смыслу: `Проверить`, `Скачать`, `Обновить`, `Разрешить установку`, `Не сейчас`.
 
 ## Demo/sample path
 

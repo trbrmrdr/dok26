@@ -17,7 +17,7 @@ object AndroidNotificationHelper {
     private const val CHANNEL_NAME = "Watch Guard Runtime"
     private const val CHANNEL_DESCRIPTION =
         "Локальные уведомления клиента Watch Guard для разработки и runtime."
-    private const val UPDATE_CHANNEL_ID = "watch_guard_updates"
+    private const val UPDATE_CHANNEL_ID = "watch_guard_updates_v2"
     private const val UPDATE_CHANNEL_NAME = "Watch Guard Updates"
     private const val UPDATE_CHANNEL_DESCRIPTION =
         "Тихий прогресс загрузки APK-обновлений Watch Guard."
@@ -135,7 +135,7 @@ object AndroidNotificationHelper {
         val updateChannel = NotificationChannel(
             UPDATE_CHANNEL_ID,
             UPDATE_CHANNEL_NAME,
-            NotificationManager.IMPORTANCE_LOW,
+            NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
             description = UPDATE_CHANNEL_DESCRIPTION
             enableLights(false)
